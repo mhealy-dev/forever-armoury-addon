@@ -27,8 +27,16 @@ local window, state, scroll = nil, nil, 0
 local function win()
   local db = FA.db.ledger or Ledger.Init()
   if type(db.win) ~= "table" then db.win = {} end
-  for key, value in pairs(DEFAULT) do if type(db.win[key]) ~= type(value) then db.win[key] = value end end
-  return db.win
+  local w = db.win
+  for key, value in pairs(DEFAULT) do if type(w[key]) ~= type(value) then w[key] = value end end
+  -- of the right kind is not enough: a number of days the window has no words for, a tab there isn't, a window faded to nothing
+  if not SPAN[w.days] then w.days = DEFAULT.days end
+  local tab = false
+  for _, t in ipairs(TABS) do if t[1] == w.tab then tab = true end end
+  if not tab then w.tab = DEFAULT.tab end
+  w.alpha = math.max(0.25, math.min(1, w.alpha))
+  w.w, w.h = math.max(MIN_W, w.w), math.max(MIN_H, w.h)
+  return w
 end
 local function days() local d = win().days; return d > 0 and d or nil end
 local function short(ch) return (ch or ""):match("^[^-]+") or "" end
@@ -798,7 +806,11 @@ local function refreshWindow()
     window.rep.group.label:SetText("By: " .. group)
     local _, saved = Ledger.SavedReport(w.rm, w.rg)
     window.rep.save.label:SetText(saved and "Remove" or "Save")
-    window.rep.name:SetText(saved and saved.name or Ledger.ReportName(w.rm, w.rg))
+    local box = window.rep.name
+    if not (box.HasFocus and box:HasFocus() == true) then   -- not while a name is being typed: a redraw would wipe it
+      box:SetText(saved and saved.name or Ledger.ReportName(w.rm, w.rg))
+      if box.SetCursorPosition then box:SetCursorPosition(0) end   -- a long name shows its start
+    end
   end
   for _, b in pairs(window.rep) do b:SetShown(reports) end
   local home = w.tab == "home"
@@ -903,6 +915,7 @@ local function build()
   f:SetSize(w.w, w.h)
   f:SetPoint("CENTER")
   f:SetFrameStrata("MEDIUM")
+  if f.SetToplevel then f:SetToplevel(true) end   -- a click brings it over the game's windows, as theirs do
   f:SetAlpha(w.alpha)
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -1033,6 +1046,7 @@ local function build()
   view:SetScript("OnMouseWheel", function(_, delta)
     if type(delta) ~= "number" then return end
     scroll = math.max(0, scroll - delta * 44)
+    state.pick, state.rules = nil, nil   -- the lists hang from a row: they go as the rows move
     FA.RefreshLedger()
   end)
   f.content = CreateFrame("Frame", nil, view)
@@ -1074,8 +1088,12 @@ local function build()
     local a, b = m.grip:CreateTexture(nil, "OVERLAY"), m.grip:CreateTexture(nil, "OVERLAY")
     paint(a, C.gold); a:SetSize(10, 2); a:SetPoint("BOTTOMRIGHT")
     paint(b, C.gold); b:SetSize(2, 10); b:SetPoint("BOTTOMRIGHT")
+    m.grip:SetScript("OnMouseDown", function() m.gripX, m.gripY = pointer() end)
     m.grip:SetScript("OnMouseUp", function()
       local px, py = pointer()
+      local moved = px and type(m.gripX) == "number" and math.abs(px - m.gripX) + math.abs(py - m.gripY) or 0
+      m.gripX, m.gripY = nil, nil
+      if moved < 6 then return end   -- a click on the corner changes nothing: it overhangs the module, so a click would grow it
       if px and Home.Span(m.key, px, py, win().w - PAD * 2) then FA.RefreshLedger() end
     end)
     m.editing[#m.editing + 1] = m.grip
@@ -1108,7 +1126,7 @@ local function build()
   name:SetAutoFocus(false)
   name:SetFontObject("GameFontHighlightSmall")
   name:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
-  name:SetMaxLetters(40)
+  name:SetMaxLetters(60)
   name:SetSize(150, 20)
   name:SetPoint("TOPLEFT", PAD + 325, -BAR_H - 8)
   local line = name:CreateTexture(nil, "ARTWORK")
@@ -1243,7 +1261,11 @@ end
 
 function FA.ToggleLedger()
   if not window then state = {}; window = build() end
-  if window:IsShown() then window:Hide() else window:Show(); FA.RefreshLedger() end
+  if window:IsShown() then window:Hide() else
+    window:Show()
+    if window.Raise then window:Raise() end   -- over what is open, the auction house too
+    FA.RefreshLedger()
+  end
 end
 
 --[[ ---- the Ledger tab in the auction house ----
@@ -1500,8 +1522,10 @@ local function placeTab()
 end
 FA.PlaceLedgerTab = placeTab
 
+local ahFailed
 function FA.HookAuctionHouse()
-  if ahTab or not AuctionHouseFrame then return end
+  if ahTab or ahFailed or not AuctionHouseFrame then return end
+  ahFailed = true   -- till it is made: a second try after half a tab would make its frames and hooks twice
   local ok = pcall(function()
     -- The tab's template adds each tab to its parent's list of tabs. Ours has a parent of its own, so the game's list
     -- stays the game's.

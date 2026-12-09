@@ -839,10 +839,10 @@ end
 function Ledger.SavedReport(m, g)
   for i, r in ipairs(Ledger.Reports()) do if r.m == m and r.g == g then return i, r end end
 end
---[[ A name as typed, made fit to keep: no | (the game reads it as a code), no space at either end, 40 letters at most;
+--[[ A name as typed, made fit to keep: no | (the game reads it as a code), no space at either end, 60 letters at most;
      nil for nothing left. ]]
 local function cleanName(name)
-  name = tostring(name or ""):gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 40)
+  name = tostring(name or ""):gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 60)
   return name ~= "" and name or nil
 end
 function Ledger.SaveReport(m, g, name)

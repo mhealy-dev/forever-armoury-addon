@@ -6062,8 +6062,8 @@ class UILedgerReports(unittest.TestCase):
         # the name: typed and Enter saves the report under it; typed again renames it; nothing typed gives it its own name back
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return '  Where it |comes from  ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual((label("save"), name(), L.eval("FA.Ledger.Reports()[5].name")), ("Remove", "Where it comes from", "Where it comes from"))
-        L.run("ForeverArmouryLedger.rep.name.GetText = function() return string.rep('x', 60) end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
-        self.assertEqual((L.eval("#FA.Ledger.Reports()"), len(name())), (5, 40))
+        L.run("ForeverArmouryLedger.rep.name.GetText = function() return string.rep('x', 90) end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
+        self.assertEqual((L.eval("#FA.Ledger.Reports()"), len(name())), (5, 60))
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return ' | ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual(name(), "Gold in by kind")
         L.run("ForeverArmouryLedger.rep.name.text = 'half typed'; ForeverArmouryLedger.rep.name.scripts.OnEscapePressed(ForeverArmouryLedger.rep.name)")
@@ -6381,7 +6381,9 @@ class UILedgerHome(unittest.TestCase):
         L.run("ForeverArmouryLedger.GetEffectiveScale = function() return 2 end; ForeverArmouryLedger.content.GetLeft = function() return 100 end; ForeverArmouryLedger.content.GetTop = function() return 900 end")
         L.run("GetCursorPosition = function() return 2 * (100 + 20), 2 * (900 - 20) end; ForeverArmouryLedger.mods[3].scripts.OnDragStop()")
         self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "net"))
-        L.run("GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")
+        L.run("GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); local was = FA.RefreshLedger; local n = 0; FA.RefreshLedger = function() n = n + 1 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp(); FA.RefreshLedger = was; CLICKED = n")
+        self.assertEqual(L.eval("CLICKED"), 0)                                       # a click on the corner, no drag: nothing changes
+        L.run("GetCursorPosition = function() return 2 * 100, 2 * 900 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")
         self.assertEqual((L.eval("FA.db.ledger.win.size.cout[1]"), L.eval("FA.db.ledger.win.size.cout[2]")), (2, 2))
         L.run("GetCursorPosition = nil; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")   # a game that won't say where the pointer is: nothing
         # a module's rows that its slots don't hold are left out
@@ -6811,6 +6813,25 @@ class UILedgerRules(unittest.TestCase):
         L.run("%s.scripts.OnMouseWheel(%s, 1); %s.rows[%d].hits[6].scripts.OnClick()" % (page, page, page, tools))
         self.assertEqual([bool(L.eval("%s.rows[%d].unders[%d] and %s.rows[%d].unders[%d].shown" % (page, tools, i, page, tools, i))) for i in range(1, 7)], [True, False, False, False, False, True])
         L.run("%s.rows[%d].hits[6].scripts.OnClick(); FA.ShowLedgerTab(false)" % (page, tools))
+
+    def test_saved_settings_the_window_cant_use_are_put_right(self):
+        L.run("FA.ToggleLedger(); local w = FA.db.ledger.win; w.days, w.tab, w.alpha, w.w, w.h = 14, 'nowhere', 0, 10, 10; FA.RefreshLedger()")
+        w = L.eval("FA.db.ledger.win")
+        self.assertEqual((w.days, w.tab, w.alpha, w.w, w.h), (30, "home", 0.25, 560, 360))
+        L.run("local w = FA.db.ledger.win; w.alpha, w.w, w.h = 1, 760, 520; FA.ToggleLedger()")
+
+    def test_a_name_being_typed_is_left_alone_and_the_lists_go_as_the_rows_scroll(self):
+        L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[5].scripts.OnClick()")
+        box = "ForeverArmouryLedger.rep.name"
+        L.run(box + ".HasFocus = function() return true end; " + box + ":SetText('My rep'); FA.RefreshLedger()")
+        self.assertEqual(L.eval(box + ".text"), "My rep")
+        L.run(box + ".HasFocus = function() return false end; FA.RefreshLedger()")
+        self.assertNotEqual(L.eval(box + ".text"), "My rep")
+        L.run("ForeverArmouryLedger.tabs[4].scripts.OnClick(); for i, r in ipairs(ForeverArmouryLedger.shownRows) do if r.tools then for j, wd in ipairs(r.words) do if wd[1] == 'Columns' then ForeverArmouryLedger.rows[i].hits[j].scripts.OnClick() end end end end")
+        self.assertTrue(L.eval("ForeverArmouryLedger.pick.shown"))
+        L.run("ForeverArmouryLedger.view.scripts.OnMouseWheel(ForeverArmouryLedger.view, -1)")
+        self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))
+        L.run("ForeverArmouryLedger.view.scripts.OnMouseWheel(ForeverArmouryLedger.view, 1); ForeverArmouryLedger.tabs[1].scripts.OnClick(); FA.ToggleLedger()")
 
     def test_a_row_used_again_keeps_no_width_from_before(self):
         L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
