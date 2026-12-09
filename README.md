@@ -71,7 +71,7 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 
 `/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades, Auctions, Reports), the character (a click goes to the next, then back to all), and the stretch of days.
 
-- **Overview**: net gold with "more than last week" (or last month, or the last 3 months), gold on hand across the account, where gold came from and where it went, and gold by character.
+- **Overview**: modules in a grid four slots across. It starts with net gold with "more than last week" (or last month, or the last 3 months), gold on hand, gold in, gold out, where gold came from, where it went, and gold by character. **Customize** shows each module's outline: Remove takes one off, dragging one onto another puts it in that one's place, and dragging its gold corner sets how many slots it fills (up to 4 by 4). "Add a module" under the grid lists the rest, a click each: latest gold, latest trades, the auction figures, and every saved report. Reset puts the Overview back as it started.
 - **Gold**: every change of gold, newest first, with what it was, when, and whose.
 - **Trades**: each trade with the items given and got, an enchant cast in the trade with the item it went on, and the gold.
 - **Auctions**: Summary (gold earned, how many in ten sold, deposits paid, the share of checks that found you undercut, and Your items: what happened to each item's auctions, its price trend, undercut share, deposits and gold), Sales (every auction that ended), and Items (each item's record, price trend and undercut share).
@@ -85,7 +85,7 @@ Undercut and price trend come from searches: whenever the auction house shows pr
 
 The auction house window has a **Ledger** tab after its own (Buy, Sell, Auctions): your auctions as they stand right now. Across the top: how many are up and what they ask, how many are undercut, how many sold and are not yet collected, and how many end within 2 hours. Under that, each auction with your price, the lowest other price, its 7-day trend, its standing (Cheapest, Undercut by so much, or Not checked yet) and the time it has left, the soonest to end first. "Open the Ledger window" brings up the full Ledger. The tab lays its page over the window and leaves the game's own frames as they are; a click on one of the game's tabs puts it away.
 
-Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, naming a saved report, pinning one to the Overview, the Overview's modules that can be moved and resized, and the same choice of sections and columns for the Ledger tab. Not yet tried in the game.
+Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, naming a saved report, a calendar module, and the same choice of sections and columns for the Ledger tab. Not yet tried in the game.
 
 ## The code
 

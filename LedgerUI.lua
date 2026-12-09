@@ -38,28 +38,205 @@ local function signed(amt) return (amt < 0 and "-" or "+") .. Ledger.Money(amt) 
 
 --[[ The rows of a page. A row is { kind = "stat" | "head" | "line" | "note", left, right, sub, color, bar (0 to 1), icon,
      at = column, of = columns }: rows that share "of" stand side by side, each column filling downward. ]]
-local function sideRows(rows, title, list, total, column)
-  rows[#rows + 1] = { kind = "head", left = title, at = column, of = 2 }
-  if #list == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. ".", at = column, of = 2 } end
+--[[ ---- the Overview's modules ----
+     The Overview is a grid four slots across. A module fills one slot or more (across by down); the modules stand in
+     the order they are kept in, each in the first slots that hold it. Customize adds and removes them, moves one by
+     dragging it onto another, and resizes one by dragging its corner. A saved report can be a module ("rep:measure:grouping").
+     ForeverArmouryDB.ledger.win.home is the list of modules, .size the sizes that were changed. ]]
+local CELL_H, CELL_GAP, GUTTER = 70, 10, 24
+local HOME_START = { "net", "hand", "cin", "cout", "from", "went", "chars" }
+local MOD_ORDER = { "net", "hand", "cin", "cout", "from", "went", "chars", "look", "trades", "agold", "sold", "adep", "under", "up" }
+
+local function listRows(title, list, total, right, color)
+  local rows = { { kind = "head", left = title, right = right, color = color } }
+  if #list == 0 then rows[2] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. "." } end
   for _, r in ipairs(list) do
-    rows[#rows + 1] = { kind = "line", left = r.name, right = Ledger.Money(r.amt), bar = total > 0 and r.amt / total or 0, at = column, of = 2 }
+    rows[#rows + 1] = { kind = "line", left = r.name, right = r.text or Ledger.Money(r.amt), bar = total > 0 and math.abs(r.amt) / total or 0, gold = r.gold, color = r.color }
   end
+  return rows
+end
+local function stat(left, right, sub, color) return { { kind = "stat", left = left, right = right, sub = sub, color = color } } end
+
+--[[ A module: { title, slots across, slots down, its rows for a character, a stretch of days and that stretch in words }. ]]
+local MODS = {
+  net = { "Net gold", 1, 1, function(ch, d, span)
+    local sum = Ledger.Totals(d, ch)
+    return stat("Net gold", signed(sum.net), Ledger.Compare(d, ch) or span, sum.net < 0 and C.bad or C.good)
+  end },
+  hand = { "Gold on hand", 1, 1, function()
+    local total, chars = Ledger.OnHand()
+    return stat("Gold on hand", Ledger.Money(total), #chars == 1 and "1 character" or (#chars .. " characters"))
+  end },
+  cin = { "Gold in", 1, 1, function(ch, d, span) return stat("Gold in", Ledger.Money(Ledger.Totals(d, ch).earned), span) end },
+  cout = { "Gold out", 1, 1, function(ch, d, span) return stat("Gold out", Ledger.Money(Ledger.Totals(d, ch).spent), span) end },
+  from = { "Where gold came from", 2, 3, function(ch, d)
+    local sum = Ledger.Totals(d, ch)
+    return listRows("Where gold came from", Ledger.Rows(sum, "inn"), sum.earned)
+  end },
+  went = { "Where it went", 2, 3, function(ch, d)
+    local sum = Ledger.Totals(d, ch)
+    return listRows("Where it went", Ledger.Rows(sum, "out"), sum.spent)
+  end },
+  chars = { "Gold by character", 2, 2, function()
+    local _, chars = Ledger.OnHand()
+    local list = {}
+    for i, r in ipairs(chars) do list[i] = { name = short(r.ch), amt = r.amt, gold = true } end
+    return listRows("Gold by character", list, chars[1] and chars[1].amt or 0)
+  end },
+  look = { "Latest gold", 2, 3, function(ch, d)
+    local log, list = Ledger.Log(d, ch), {}
+    for i = 1, math.min(#log, 12) do list[i] = { name = Ledger.Words(log[i]), amt = 0, text = signed(log[i].amt), color = log[i].amt < 0 and C.bad or C.good } end
+    local rows = listRows("Latest gold", list, 0)
+    for _, r in ipairs(rows) do r.bar = nil end
+    return rows
+  end },
+  trades = { "Latest trades", 2, 2, function(ch, d)
+    local trades, list = Ledger.Trades(d, ch), {}
+    for i = 1, math.min(#trades, 8) do
+      local t = trades[i]
+      local things = #t.gave + #t.got + (t.cast and 1 or 0)
+      list[i] = { name = t.who, amt = 0, text = t.money ~= 0 and signed(t.money) or (things == 1 and "1 item" or (things .. " items")), color = t.money < 0 and C.bad or (t.money > 0 and C.good or C.mut) }
+    end
+    local rows = listRows("Latest trades", list, 0)
+    for _, r in ipairs(rows) do r.bar = nil end
+    return rows
+  end },
+  agold = { "Earned from auctions", 1, 1, function(ch, d, span) return stat("Earned from auctions", Ledger.Money(Ledger.AuctionSum(d, ch).earned), span) end },
+  sold = { "Auctions sold", 1, 1, function(ch, d)
+    local sum = Ledger.AuctionSum(d, ch)
+    return stat("Auctions sold", Ledger.InTen(sum.rate) or "None ended", sum.sold .. " of " .. (sum.sold + sum.expired + sum.cancelled) .. " ended")
+  end },
+  adep = { "Deposits paid", 1, 1, function(ch, d, span) return stat("Deposits paid", Ledger.Money(Ledger.AuctionSum(d, ch).dep), span) end },
+  under = { "Time undercut", 1, 1, function(ch, d)
+    local sum = Ledger.AuctionSum(d, ch)
+    return stat("Time undercut", sum.uc and (sum.uc .. "%") or "No checks", sum.checks == 1 and "from 1 check" or ("from " .. sum.checks .. " checks"), sum.uc and sum.uc >= 50 and C.bad or nil)
+  end },
+  up = { "Up for sale now", 1, 1, function(ch)
+    local sum = Ledger.LiveSum(ch)
+    return stat("Up for sale now", sum.up == 1 and "1 auction" or (sum.up .. " auctions"), "asking " .. Ledger.Money(sum.asking) .. " in all")
+  end },
+}
+local function modOf(key)
+  if MODS[key] then return MODS[key] end
+  local m, g = tostring(key):match("^rep:(%w+):(%w+)$")
+  if not m then return nil end
+  local _, saved = Ledger.SavedReport(m, g)
+  local title = saved and saved.name or Ledger.ReportName(m, g)
+  return { title, 2, 3, function(ch, d)
+    local report = Ledger.Report(m, g, d, ch)
+    local list = {}
+    for i, r in ipairs(report.rows) do list[i] = { name = r.name, amt = m == "pct" and r.value * (report.top > 0 and 1 or 0) or r.value, text = r.text, gold = true, color = r.value < 0 and C.bad or nil } end
+    return listRows(title, list, m == "pct" and 100 or report.top, report.text, C.hi)
+  end }
+end
+
+local Home = {}
+FA.LedgerHome = Home
+local function homeList()
+  local w = win()
+  if type(w.home) ~= "table" then w.home = {}; for i, key in ipairs(HOME_START) do w.home[i] = key end end
+  if type(w.size) ~= "table" then w.size = {} end
+  return w.home, w.size
+end
+local function indexOf(key) for i, k in ipairs((homeList())) do if k == key then return i end end end
+function Home.Has(key) return indexOf(key) ~= nil end
+function Home.Add(key) if modOf(key) and not indexOf(key) then local list = homeList(); list[#list + 1] = key end end
+function Home.Remove(key) local i = indexOf(key); if i then table.remove((homeList()), i) end end
+--[[ Dropped onto another module: it takes that one's place, and that one and the rest move along. ]]
+function Home.Move(key, onto)
+  local from, to = indexOf(key), indexOf(onto)
+  if not (from and to) or from == to then return end
+  local list = homeList()
+  table.remove(list, from)
+  table.insert(list, to, key)
+end
+function Home.Size(key)
+  local _, sizes = homeList()
+  local mod, size = modOf(key), sizes[key]
+  if type(size) == "table" and tonumber(size[1]) and tonumber(size[2]) then return math.max(1, math.min(4, size[1])), math.max(1, math.min(4, size[2])) end
+  return mod[2], mod[3]
+end
+function Home.Resize(key, across, down)
+  if not indexOf(key) then return end
+  local _, sizes = homeList()
+  sizes[key] = { math.max(1, math.min(4, math.floor(across + 0.5))), math.max(1, math.min(4, math.floor(down + 0.5))) }
+end
+function Home.Reset() local w = win(); w.home, w.size = nil, nil; homeList() end
+--[[ The modules that aren't on the Overview, to add: the Ledger's own, then the saved reports. ]]
+function Home.Tray()
+  local tray = {}
+  for _, key in ipairs(MOD_ORDER) do if not indexOf(key) then tray[#tray + 1] = { key = key, title = MODS[key][1] } end end
+  for _, r in ipairs(Ledger.Reports()) do
+    local key = "rep:" .. r.m .. ":" .. r.g
+    if not indexOf(key) then tray[#tray + 1] = { key = key, title = "Report: " .. r.name } end
+  end
+  return tray
+end
+--[[ Where each module stands: the first slots, row by row, that hold it. { { key, col, row, across, down, x, y, w, h }, ... }, and the grid's height. ]]
+function Home.Place(width)
+  local list, taken, placed, bottom = homeList(), {}, {}, 0
+  local cw = (width - GUTTER * 3) / 4
+  local function free(col, row, across, down)
+    for r = row, row + down - 1 do for c = col, col + across - 1 do if taken[r * 4 + c] then return false end end end
+    return true
+  end
+  for _, key in ipairs(list) do
+    if modOf(key) then
+      local across, down = Home.Size(key)
+      local row, col = 0, nil
+      while not col do
+        for c = 0, 4 - across do if free(c, row, across, down) then col = c; break end end
+        if not col then row = row + 1 end
+      end
+      for r = row, row + down - 1 do for c = col, col + across - 1 do taken[r * 4 + c] = true end end
+      placed[#placed + 1] = { key = key, col = col, row = row, across = across, down = down, x = col * (cw + GUTTER), y = row * (CELL_H + CELL_GAP),
+        w = across * cw + (across - 1) * GUTTER, h = down * CELL_H + (down - 1) * CELL_GAP }
+      bottom = math.max(bottom, (row + down) * (CELL_H + CELL_GAP) - CELL_GAP)
+    end
+  end
+  return placed, bottom
+end
+--[[ The module at a point of the grid (from its top left), and what a drop or a pull of the corner there does. ]]
+function Home.At(px, py, width)
+  for _, p in ipairs((Home.Place(width))) do
+    if px >= p.x and px <= p.x + p.w and py >= p.y and py <= p.y + p.h then return p.key end
+  end
+end
+function Home.Drop(key, px, py, width)
+  local onto = Home.At(px, py, width)
+  if onto and onto ~= key then Home.Move(key, onto); return true end
+end
+function Home.Span(key, px, py, width)
+  local cw = (width - GUTTER * 3) / 4
+  for _, p in ipairs((Home.Place(width))) do
+    if p.key == key then
+      Home.Resize(key, math.ceil((px - p.x + GUTTER) / (cw + GUTTER)), math.ceil((py - p.y + CELL_GAP) / (CELL_H + CELL_GAP)))
+      return true
+    end
+  end
+end
+--[[ The Overview's modules, placed, each with its title and its rows. ]]
+function FA.LedgerModules(ch, width)
+  local d, span = days(), SPAN[win().days]
+  local placed, bottom = Home.Place(width or (win().w - PAD * 2))
+  for _, p in ipairs(placed) do
+    local mod = modOf(p.key)
+    p.title, p.rows = mod[1], mod[4](ch, d, span)
+  end
+  return placed, bottom
 end
 
 local PAGE = {}
-function PAGE.home(rows, ch)
-  local d = days()
-  local sum, onHand, chars = Ledger.Totals(d, ch), Ledger.OnHand()
-  local span = SPAN[win().days]
-  rows[#rows + 1] = { kind = "stat", left = "Net gold", right = signed(sum.net), color = sum.net < 0 and C.bad or C.good, sub = Ledger.Compare(d, ch) or span, at = 1, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Gold on hand", right = Ledger.Money(onHand), sub = #chars == 1 and "1 character" or (#chars .. " characters"), at = 2, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Gold in", right = Ledger.Money(sum.earned), sub = span, at = 3, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Gold out", right = Ledger.Money(sum.spent), sub = span, at = 4, of = 4 }
-  sideRows(rows, "Where gold came from", Ledger.Rows(sum, "inn"), sum.earned, 1)
-  sideRows(rows, "Where it went", Ledger.Rows(sum, "out"), sum.spent, 2)
-  rows[#rows + 1] = { kind = "head", left = "Gold by character" }
-  local top = chars[1] and chars[1].amt or 0
-  for _, r in ipairs(chars) do rows[#rows + 1] = { kind = "line", left = short(r.ch), right = Ledger.Money(r.amt), bar = top > 0 and r.amt / top or 0, gold = true } end
+--[[ Under the grid while Customize is on: the modules that can be added, a click each. ]]
+function PAGE.home(rows)
+  if not (state and state.edit) then return end
+  rows[#rows + 1] = { kind = "head", left = "Add a module" }
+  local tray = Home.Tray()
+  if #tray == 0 then rows[#rows + 1] = { kind = "note", left = "Every module is on the Overview." } end
+  for i, t in ipairs(tray) do
+    rows[#rows + 1] = { kind = "line", left = t.title, right = "Add", color = C.gold, at = (i - 1) % 3 + 1, of = 3,
+      click = function() Home.Add(t.key); FA.RefreshLedger() end }
+  end
 end
 function PAGE.gold(rows, ch)
   local log = Ledger.Log(days(), ch)
@@ -175,6 +352,7 @@ function PAGE.auctions(rows, ch) AUCTIONS[AUCTIONS[win().sub] and win().sub or "
 
 function FA.LedgerRows(tab, ch)
   local rows = {}
+  win()   -- the saved choices, filled in
   PAGE[PAGE[tab] and tab or "home"](rows, ch)
   return rows
 end
@@ -286,7 +464,6 @@ local function drawRow(f, r, width)
 end
 
 --[[ The rows put on the page: a band of rows that share "of" stands in columns, and the next full row starts under the tallest. ]]
-local GUTTER = 24
 local function layout(rows, width)
   local y, band, placed = 0, nil, {}
   for i, r in ipairs(rows) do
@@ -333,13 +510,49 @@ local function refreshWindow()
     window.rep.save.label:SetText(Ledger.SavedReport(w.rm, w.rg) and "Remove" or "Save")
   end
   for _, b in pairs(window.rep) do b:SetShown(reports) end
-  local top = BAR_H + PAD + ((subs or reports) and SUB_H or 0)
+  local home = w.tab == "home"
+  window.edit:SetShown(home)
+  window.edit.label:SetText(state.edit and "Done" or "Customize")
+  window.edit:Light(home and state.edit == true)
+  window.reset:SetShown(home and state.edit == true)
+  local top = BAR_H + PAD + ((subs or reports or home) and SUB_H or 0)
   window.view:ClearAllPoints()
   window.view:SetPoint("TOPLEFT", PAD, -top)
   window.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
   local rows = FA.LedgerRows(w.tab, state.ch)
   local width, height = w.w - PAD * 2, w.h - top - PAD
   local placed, total = layout(rows, width)
+  -- the Overview: its modules in their slots, and anything else on the page under them
+  local mods, under = {}, 0
+  if home then
+    mods, under = FA.LedgerModules(state.ch, width)
+    under = under + 16
+  end
+  for i, m in ipairs(mods) do
+    local f = window.mods[i]
+    if not f then f = window.makeMod(); window.mods[i] = f end
+    f.key = m.key
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", m.x, -m.y)
+    f:SetSize(m.w, m.h)
+    local at = layout(m.rows, m.w)
+    for n, r in ipairs(m.rows) do
+      local row = f.rows[n]
+      if not row then row = makeRow(f); f.rows[n] = row end
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", at[n].x, -at[n].y)
+      row:SetSize(at[n].w, at[n].h)
+      drawRow(row, r, at[n].w)
+      row:SetShown(at[n].y + at[n].h <= m.h + 1)   -- what the slots don't hold is left out
+    end
+    for n = #m.rows + 1, #f.rows do f.rows[n]:Hide() end
+    for _, part in ipairs(f.editing) do part:SetShown(state.edit == true) end
+    f:EnableMouse(state.edit == true)
+    f:Show()
+  end
+  for i = #mods + 1, #window.mods do window.mods[i]:Hide() end
+  window.shownMods = mods
+  total = total + under
   scroll = math.max(0, math.min(scroll, total - height))
   window.content:ClearAllPoints()
   window.content:SetPoint("TOPLEFT", 0, scroll)
@@ -349,7 +562,7 @@ local function refreshWindow()
     if not f then f = makeRow(window.content); window.rows[i] = f end
     local p = placed[i]
     f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", p.x, -p.y)
+    f:SetPoint("TOPLEFT", p.x, -p.y - under)
     f:SetSize(p.w, p.h)
     drawRow(f, r, p.w)
     f.click = r.click
@@ -461,6 +674,55 @@ local function build()
   end)
   f.content = CreateFrame("Frame", nil, view)
   f.view = view
+  -- the Overview's words under the bar: Customize (Done while it is on) and, while it is on, Reset
+  f.edit = word(f, "Customize", function() state.edit = not state.edit; FA.RefreshLedger() end)
+  f.edit:SetPoint("TOPLEFT", PAD, -BAR_H - 8)
+  f.reset = word(f, "Reset", function() Home.Reset(); FA.RefreshLedger() end)
+  f.reset:SetPoint("TOPLEFT", PAD + 90, -BAR_H - 8)
+  --[[ A module's frame. While Customize is on it has an outline, Remove, and a gold corner: the frame dragged onto
+       another module takes its place, the corner dragged sets how many slots it fills. Where the pointer is let go
+       is read against the grid's top left. ]]
+  f.mods = {}
+  local function pointer()
+    if not GetCursorPosition then return nil end
+    local x, y = GetCursorPosition()
+    local scale, left, top = f:GetEffectiveScale(), f.content:GetLeft(), f.content:GetTop()
+    if type(x) ~= "number" or type(scale) ~= "number" or type(left) ~= "number" or type(top) ~= "number" then return nil end
+    return x / scale - left, top - y / scale
+  end
+  function f.makeMod()
+    local m = CreateFrame("Frame", nil, f.content)
+    m.rows, m.editing = {}, {}
+    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+      local t = m:CreateTexture(nil, "BORDER")
+      paint(t, C.rule); t:SetPoint(e[1], e[3] > 0 and (e[1] == "TOPLEFT" and -8 or 8) or -8, e[4] > 0 and (e[1] == "TOPLEFT" and 4 or -4) or 4)
+      t:SetPoint(e[2], e[3] > 0 and (e[1] == "TOPLEFT" and -8 or 8) or 8, e[4] > 0 and (e[1] == "TOPLEFT" and 4 or -4) or -4)
+      if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+      m.editing[#m.editing + 1] = t
+    end
+    m.remove = word(m, "Remove", function() Home.Remove(m.key); FA.RefreshLedger() end)
+    m.remove:SetPoint("TOPRIGHT", 0, 2)
+    m.remove:SetFrameLevel(20)
+    m.editing[#m.editing + 1] = m.remove
+    m.grip = CreateFrame("Button", nil, m)
+    m.grip:SetSize(14, 14)
+    m.grip:SetPoint("BOTTOMRIGHT", 8, -4)
+    m.grip:SetFrameLevel(20)
+    local a, b = m.grip:CreateTexture(nil, "OVERLAY"), m.grip:CreateTexture(nil, "OVERLAY")
+    paint(a, C.gold); a:SetSize(10, 2); a:SetPoint("BOTTOMRIGHT")
+    paint(b, C.gold); b:SetSize(2, 10); b:SetPoint("BOTTOMRIGHT")
+    m.grip:SetScript("OnMouseUp", function()
+      local px, py = pointer()
+      if px and Home.Span(m.key, px, py, win().w - PAD * 2) then FA.RefreshLedger() end
+    end)
+    m.editing[#m.editing + 1] = m.grip
+    m:RegisterForDrag("LeftButton")
+    m:SetScript("OnDragStop", function()
+      local px, py = pointer()
+      if px and Home.Drop(m.key, px, py, win().w - PAD * 2) then FA.RefreshLedger() end
+    end)
+    return m
+  end
   -- the Reports tab's words under the bar: what is measured, what it is added up by, and Save or Remove
   local function nextOf(list, key)
     for i, k in ipairs(list) do if k == key then return list[i % #list + 1] end end

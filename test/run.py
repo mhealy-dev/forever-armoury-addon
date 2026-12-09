@@ -5457,24 +5457,6 @@ class UILedger(unittest.TestCase):
         rows = L.eval("FA.LedgerRows('%s')" % tab)
         return [rows[i] for i in range(1, len(rows) + 1)]
 
-    def test_the_overview(self):
-        rows = self.rows("home")
-        stats = [(r.left, r.right, r.sub) for r in rows if r.kind == "stat"]
-        self.assertEqual(stats, [("Net gold", "+2g", "the last 30 days"), ("Gold on hand", "102g", "1 character"),
-                                 ("Gold in", "5g", "the last 30 days"), ("Gold out", "3g", "the last 30 days")])
-        lines = [(r.left, r.right, r.at) for r in rows if r.kind in ("head", "line")]
-        self.assertEqual(lines, [("Where gold came from", None, 1), ("Sold to vendors", "5g", 1),
-                                 ("Where it went", None, 2), ("Bought from vendors", "2g", 2), ("Training", "1g", 2),
-                                 ("Gold by character", None, None), ("Aldwyn", "102g", None)])
-        bars = [round(r.bar, 2) for r in rows if r.kind == "line"]
-        self.assertEqual(bars, [1.0, 0.67, 0.33, 1.0])
-
-    def test_the_overview_names_the_stretch_before(self):
-        L.run("NOW = NOW + 31 * 86400; EVENT('MERCHANT_SHOW'); PAY(80000)")
-        self.assertEqual(self.rows("home")[0].sub, "6g more than last month")
-        L.run("FA.db.ledger.win.days = 0")
-        self.assertEqual(self.rows("home")[0].sub, "all time")
-
     def test_the_gold_page(self):
         rows = self.rows("gold")
         self.assertEqual([(r.left, r.right) for r in rows[1:]], [("Training", "-1g"), ("Bought from vendors", "-2g"), ("Sold to vendors", "+5g")])
@@ -5496,24 +5478,16 @@ class UILedger(unittest.TestCase):
             ("Crusader", "You got", None, "cast on your Krol Blade")])
         self.assertEqual(self.rows("gold")[1].left, "To Ilyra")
 
-    def test_rows_side_by_side_and_the_next_under_the_tallest(self):
-        placed, total = L.eval("FA.LedgerLayout(FA.LedgerRows('home'), 724)")
-        at = [(round(placed[i].x), placed[i].y) for i in range(1, 12)]
-        self.assertEqual(at[:4], [(0, 0), (187, 0), (374, 0), (561, 0)])            # four stats across
-        self.assertEqual(at[4:9], [(0, 70), (0, 100), (374, 70), (374, 100), (374, 129)])   # two columns under them
-        self.assertEqual(at[9], (0, 158))                                           # the full row starts under the taller column
-        self.assertEqual(total, 158 + 30 + 29)
-
     def test_the_window_opens_draws_and_closes(self):
         L.run("FA.ToggleLedger()")
         self.assertTrue(L.eval("ForeverArmouryLedger.shown"))
-        self.assertEqual(L.eval("#ForeverArmouryLedger.shownRows"), 11)
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].big.text"), "+2g")
+        self.assertEqual(L.eval("#ForeverArmouryLedger.shownMods"), 7)
+        self.assertEqual(L.eval("ForeverArmouryLedger.mods[1].rows[1].big.text"), "+2g")
         self.assertEqual(L.eval("ForeverArmouryLedger.who.label.text"), "All characters")
         L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         self.assertEqual(L.eval("FA.db.ledger.win.tab"), "gold")
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Training")
-        self.assertFalse(L.eval("ForeverArmouryLedger.rows[11].shown"))            # the rows the page no longer has are put away
+        self.assertFalse(L.eval("ForeverArmouryLedger.mods[1].shown"))             # the Overview's modules are put away
         L.run("PAY(-100)")                                                           # a change while it is open is drawn
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Other")
         L.run("ForeverArmouryLedger.who.scripts.OnClick()")
@@ -6033,6 +6007,149 @@ class UILedgerTab(unittest.TestCase):
         left = L.eval("function(s) return FA.Ledger.TimeLeft({ ends = s and NOW + s }) end")
         self.assertEqual([left(s) for s in (None, -5, 600, 1800, 5399, 5400, 7200, 86400, 172800)],
                          ["-", "Ended", "Under 30 minutes", "1 hour", "1 hour", "2 hours", "2 hours", "24 hours", "48 hours"])
+
+
+class UILedgerHome(unittest.TestCase):
+    """The Overview's modules: what each shows, the slots they stand in, and Customize adding, removing, moving and resizing them."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then if ForeverArmouryLedger.edit.label.text == 'Done' then ForeverArmouryLedger.edit.scripts.OnClick() end; ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
+        L.run("EVENT('MERCHANT_SHOW'); PAY(50000); PAY(-20000); EVENT('MERCHANT_CLOSED'); EVENT('TRAINER_SHOW'); PAY(-10000); EVENT('TRAINER_CLOSED')")
+
+    def mods(self, width=724):
+        mods = L.eval("(FA.LedgerModules(nil, %d))" % width)
+        return [mods[i] for i in range(1, len(mods) + 1)]
+
+    def keys(self):
+        return [m.key for m in self.mods()]
+
+    def lines(self, m):
+        return [(m.rows[i].left, m.rows[i].right) for i in range(1, len(m.rows) + 1)]
+
+    def test_the_modules_it_starts_with(self):
+        mods = self.mods()
+        self.assertEqual([(m.key, m.col, m.row, m.across, m.down) for m in mods], [
+            ("net", 0, 0, 1, 1), ("hand", 1, 0, 1, 1), ("cin", 2, 0, 1, 1), ("cout", 3, 0, 1, 1),
+            ("from", 0, 1, 2, 3), ("went", 2, 1, 2, 3), ("chars", 0, 4, 2, 2)])
+        self.assertEqual([(m.rows[1].left, m.rows[1].right, m.rows[1].sub) for m in mods[:4]], [
+            ("Net gold", "+2g", "the last 30 days"), ("Gold on hand", "102g", "1 character"),
+            ("Gold in", "5g", "the last 30 days"), ("Gold out", "3g", "the last 30 days")])
+        self.assertEqual(self.lines(mods[4]), [("Where gold came from", None), ("Sold to vendors", "5g")])
+        self.assertEqual(self.lines(mods[5]), [("Where it went", None), ("Bought from vendors", "2g"), ("Training", "1g")])
+        self.assertEqual([round(mods[5].rows[i].bar, 2) for i in (2, 3)], [0.67, 0.33])
+        self.assertEqual(self.lines(mods[6]), [("Gold by character", None), ("Aldwyn", "102g")])
+        # where they stand, in pixels: four slots across with a gutter, a module spanning two takes the gutter between
+        self.assertEqual([(round(m.x), m.y, round(m.w), m.h) for m in mods[:5]], [(0, 0, 163, 70), (187, 0, 163, 70), (374, 0, 163, 70), (561, 0, 163, 70), (0, 80, 350, 230)])
+        self.assertEqual(L.eval("select(2, FA.LedgerModules(nil, 724))"), 6 * 80 - 10)
+
+    def test_net_gold_names_the_stretch_before(self):
+        L.run("NOW = NOW + 31 * 86400; EVENT('MERCHANT_SHOW'); PAY(80000)")
+        self.assertEqual(self.mods()[0].rows[1].sub, "6g more than last month")
+        L.run("FA.db.ledger.win.days = 0")
+        self.assertEqual(self.mods()[0].rows[1].sub, "all time")
+
+    def test_the_other_modules(self):
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); LIST(); OWNED[1].status = 1; LIST(); FA.Ledger.Seen(12360, 300000)")
+        L.run("TRADE = { who = 'Ilyra', give = 0, get = 0, theirs = {}, mine = { { name = 'Large Brilliant Shard', count = 4, id = 14344 } } }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
+        L.run("FA.LedgerRows('home'); FA.db.ledger.win.home = { 'look', 'trades', 'agold', 'sold', 'adep', 'under', 'up', 'rep:gout:kind', 'rep:pct:item', 'gone' }")
+        mods = self.mods()
+        self.assertEqual([m.key for m in mods], ["look", "trades", "agold", "sold", "adep", "under", "up", "rep:gout:kind", "rep:pct:item"])   # one it doesn't know is left out
+        self.assertEqual(self.lines(mods[0]), [("Latest gold", None), ("Training", "-1g"), ("Bought from vendors", "-2g"), ("Sold to vendors", "+5g")])
+        self.assertEqual(self.lines(mods[1]), [("Latest trades", None), ("Ilyra", "1 item")])
+        stats = [(m.rows[1].left, m.rows[1].right, m.rows[1].sub) for m in mods[2:7]]
+        self.assertEqual(stats, [("Earned from auctions", "31g", "the last 30 days"), ("Auctions sold", "All sold", "1 of 1 ended"),
+                                 ("Deposits paid", "0c", "the last 30 days"), ("Time undercut", "100%", "from 1 check"), ("Up for sale now", "1 auction", "asking 32g in all")])
+        self.assertEqual(self.lines(mods[7]), [("Where gold goes", "3g"), ("Bought from vendors", "2g"), ("Training", "1g")])
+        self.assertEqual(self.lines(mods[8]), [("Share sold by item", "100%"), ("Arcanite Bar", "100%")])
+        self.assertEqual(mods[8].rows[2].bar, 1)
+
+    def test_add_remove_move_and_resize(self):
+        home = L.eval("FA.LedgerHome")
+        home.Remove("hand"); home.Remove("nothing")
+        self.assertEqual(self.keys(), ["net", "cin", "cout", "from", "went", "chars"])
+        home.Add("up"); home.Add("up"); home.Add("nonsense"); home.Add("rep:gnet:week")
+        self.assertEqual(self.keys()[6:], ["up", "rep:gnet:week"])
+        home.Move("up", "net")                                   # dropped on the first: it takes that place
+        self.assertEqual(self.keys()[:3], ["up", "net", "cin"])
+        home.Move("up", "cout")                                  # and forward: it takes the place the other had
+        self.assertEqual(self.keys()[:4], ["net", "cin", "cout", "up"])
+        home.Move("up", "up"); home.Move("up", "gone")
+        self.assertEqual(self.keys()[:4], ["net", "cin", "cout", "up"])
+        home.Resize("net", 2, 2); home.Resize("cin", 9, 0); home.Resize("gone", 2, 2)
+        mods = self.mods()
+        self.assertEqual([(m.key, m.col, m.row, m.across, m.down) for m in mods[:4]], [("net", 0, 0, 2, 2), ("cin", 0, 2, 4, 1), ("cout", 2, 0, 1, 1), ("up", 3, 0, 1, 1)])
+        tray = home.Tray()
+        self.assertEqual([tray[i].title for i in range(1, len(tray) + 1)], ["Gold on hand", "Latest gold", "Latest trades", "Earned from auctions", "Auctions sold", "Deposits paid",
+                         "Time undercut", "Report: Where gold goes", "Report: Best sellers", "Report: Share sold by item"])
+        home.Reset()
+        self.assertEqual(self.keys(), ["net", "hand", "cin", "cout", "from", "went", "chars"])
+        self.assertEqual(self.mods()[0].across, 1)
+
+    def test_a_drop_and_a_pull_of_the_corner_by_where_the_pointer_is(self):
+        home = L.eval("FA.LedgerHome")
+        self.assertEqual((home.At(10, 10, 724), home.At(600, 30, 724), home.At(400, 200, 724), home.At(175, 30, 724), home.At(600, 400, 724)), ("net", "cout", "went", None, None))
+        self.assertTrue(home.Drop("chars", 200, 30, 724))        # onto Gold on hand
+        self.assertEqual(self.keys()[:3], ["net", "chars", "hand"])
+        self.assertFalse(home.Drop("chars", 175, 30, 724))       # onto the gutter: nothing
+        home.Reset()
+        self.assertTrue(home.Span("net", 300, 100, 724))         # the corner let go in the second slot across, the second down
+        self.assertEqual((self.mods()[0].across, self.mods()[0].down), (2, 2))
+        home.Span("net", 700, 40, 724)
+        self.assertEqual((self.mods()[0].across, self.mods()[0].down), (4, 1))
+        home.Span("net", -50, -50, 724)
+        self.assertEqual((self.mods()[0].across, self.mods()[0].down), (1, 1))   # never less than a slot
+        self.assertFalse(home.Span("gone", 10, 10, 724))
+
+    def test_customize_in_the_window(self):
+        L.run("FA.ToggleLedger()")
+        label = lambda: L.eval("ForeverArmouryLedger.edit.label.text")
+        self.assertEqual((label(), L.eval("ForeverArmouryLedger.edit.shown"), L.eval("ForeverArmouryLedger.reset.shown")), ("Customize", True, False))
+        self.assertFalse(L.eval("ForeverArmouryLedger.mods[1].remove.shown"))
+        self.assertEqual(L.eval("#ForeverArmouryLedger.shownRows"), 0)
+        self.assertTrue(L.eval("ForeverArmouryLedger.mods[5].rows[2].shown"))
+        L.run("ForeverArmouryLedger.edit.scripts.OnClick()")
+        self.assertEqual((label(), L.eval("ForeverArmouryLedger.reset.shown")), ("Done", True))
+        self.assertTrue(L.eval("ForeverArmouryLedger.mods[1].remove.shown"))
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.text"), "ADD A MODULE")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Latest gold")
+        L.run("ForeverArmouryLedger.rows[2].scripts.OnMouseUp(ForeverArmouryLedger.rows[2])")       # the tray's first, clicked
+        self.assertEqual(L.eval("FA.db.ledger.win.home[8]"), "look")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Latest trades")
+        L.run("ForeverArmouryLedger.mods[2].remove.scripts.OnClick()")
+        self.assertEqual(L.eval("FA.db.ledger.win.home[2]"), "cin")
+        # dragged: the pointer let go over the first module, read against the grid's top left
+        L.run("ForeverArmouryLedger.GetEffectiveScale = function() return 2 end; ForeverArmouryLedger.content.GetLeft = function() return 100 end; ForeverArmouryLedger.content.GetTop = function() return 900 end")
+        L.run("GetCursorPosition = function() return 2 * (100 + 20), 2 * (900 - 20) end; ForeverArmouryLedger.mods[3].scripts.OnDragStop()")
+        self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "net"))
+        L.run("GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")
+        self.assertEqual((L.eval("FA.db.ledger.win.size.cout[1]"), L.eval("FA.db.ledger.win.size.cout[2]")), (2, 2))
+        L.run("GetCursorPosition = nil; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")   # a game that won't say where the pointer is: nothing
+        # a module's rows that its slots don't hold are left out
+        L.run("FA.LedgerHome.Resize('went', 2, 1); FA.RefreshLedger()")
+        i = L.eval("(function() for i, m in ipairs(ForeverArmouryLedger.shownMods) do if m.key == 'went' then return i end end end)()")
+        self.assertTrue(L.eval("ForeverArmouryLedger.mods[%d].rows[2].shown" % i))
+        self.assertFalse(L.eval("ForeverArmouryLedger.mods[%d].rows[3].shown" % i))
+        L.run("ForeverArmouryLedger.reset.scripts.OnClick(); ForeverArmouryLedger.edit.scripts.OnClick()")
+        self.assertEqual((label(), L.eval("#ForeverArmouryLedger.shownMods"), L.eval("#ForeverArmouryLedger.shownRows")), ("Customize", 7, 0))
+        L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.edit.shown"))
+        L.run("ForeverArmouryLedger.tabs[1].scripts.OnClick(); FA.ToggleLedger()")
+
+    def test_rows_side_by_side_and_the_next_under_the_tallest(self):
+        L.run("""ROWS = { { kind = 'stat', at = 1, of = 4 }, { kind = 'stat', at = 2, of = 4 }, { kind = 'stat', at = 3, of = 4 }, { kind = 'stat', at = 4, of = 4 },
+          { kind = 'head', at = 1, of = 2 }, { kind = 'line', bar = 1, at = 1, of = 2 }, { kind = 'head', at = 2, of = 2 }, { kind = 'line', bar = 1, at = 2, of = 2 },
+          { kind = 'line', bar = 1, at = 2, of = 2 }, { kind = 'head' }, { kind = 'line', bar = 1 } }""")
+        placed, total = L.eval("FA.LedgerLayout(ROWS, 724)")
+        at = [(round(placed[i].x), placed[i].y) for i in range(1, 12)]
+        self.assertEqual(at[:4], [(0, 0), (187, 0), (374, 0), (561, 0)])
+        self.assertEqual(at[4:9], [(0, 70), (0, 100), (374, 70), (374, 100), (374, 129)])
+        self.assertEqual(at[9], (0, 158))
+        self.assertEqual(total, 158 + 30 + 29)
 
 
 if __name__ == "__main__":
