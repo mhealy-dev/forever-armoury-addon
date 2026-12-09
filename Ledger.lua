@@ -75,6 +75,7 @@ function Ledger.Init()
   local db = FA.db
   if type(db.ledger) ~= "table" then db.ledger = {} end
   for _, key in ipairs({ "gold", "trades", "chars", "auctions", "prices" }) do if type(db.ledger[key]) ~= "table" then db.ledger[key] = {} end end
+  for _, rec in ipairs(db.ledger.auctions) do if type(rec) == "table" then rec.trend = nil end end   -- left there by an earlier build
   local oldest = math.floor((time and time() or 0) / 86400) - 90
   for _, days in pairs(db.ledger.prices) do
     if type(days) == "table" then for day in pairs(days) do if type(day) ~= "number" or day < oldest then days[day] = nil end end end
@@ -255,6 +256,8 @@ function Ledger.ReadOwned()
         if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
         list[#list + 1] = rec
       end
+      -- listed after all: an ending that was only worked out (another auction house's list, a list that came empty) is taken back
+      if rec.out and rec.guess and o.status ~= 1 then rec.out, rec.done, rec.guess = nil, nil, nil end
       if o.timeLeftSeconds then rec.ends = t + o.timeLeftSeconds end
       if not rec.out and o.status == 1 then finish(rec, "sold") end
     end
@@ -308,6 +311,19 @@ local function asked(itemID)   -- sent: not asked again until CHECK_EVERY has go
   local list, t = data().auctions, time()
   for i = #list, math.max(1, #list - 800), -1 do if list[i].id == itemID and not list[i].out then list[i].ck = t end end
 end
+--[[ Whether a search of the Ledger's own would go unseen. The game's lists of an item's or a commodity's auctions are
+     redrawn from the top by any search's answer, so none is sent while the player has one of them up; the Ledger's own
+     page over them counts as not up. ]]
+function Ledger.Quiet()
+  local f = AuctionHouseFrame
+  if type(f) ~= "table" then return true end
+  if type(ForeverArmouryLedgerTabPage) == "table" and ForeverArmouryLedgerTabPage.IsShown and ForeverArmouryLedgerTabPage:IsShown() == true then return true end
+  for _, name in ipairs({ "CommoditiesBuyFrame", "CommoditiesSellFrame", "ItemBuyFrame", "ItemSellFrame" }) do
+    local list = f[name]
+    if type(list) == "table" and list.IsShown and list:IsShown() == true then return false end
+  end
+  return true
+end
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
   if not (open.auction and Ledger.ChecksOn() and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
@@ -318,9 +334,9 @@ function Ledger.PlanChecks()
   local sorts = Enum and Enum.AuctionHouseSortOrder and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {}
   local function step()
     if mine ~= chain then return end
-    if not (open.auction and Ledger.ChecksOn()) then running = false; return end
+    if not (open.auction and Ledger.ChecksOn() and (not FA.PartOn or FA.PartOn("ledger"))) then running = false; return end
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
-    if #queue > 0 and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+    if #queue > 0 and Ledger.Quiet() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
       asked(key.itemID)
       pcall(AH.SendSearchQuery, key, sorts, false)
@@ -340,7 +356,8 @@ local function lowestOther(count, get)
   for i = 1, count or 0 do
     local r = get(i)
     if r and not r.containsOwnerItem then
-      local each = tonumber(r.unitPrice) or (tonumber(r.buyoutAmount) and tonumber(r.buyoutAmount) / math.max(1, r.quantity or 1))
+      -- a commodity's row has its price for one; an item's row has the buyout of one item (its quantity is how many such auctions there are)
+      local each = tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
       if each and each > 0 and (not low or each < low) then low = each end
     end
   end
@@ -361,7 +378,16 @@ paid = function(item, got)
 end
 
 function Ledger.OnEvent(event, a, b, c)
-  if FA.PartOn and not FA.PartOn("ledger") then last = nil; return end   -- off: nothing is written, and what it missed is not made up after
+  if FA.PartOn and not FA.PartOn("ledger") then   -- off: nothing is written, and what it missed is not made up after
+    last = nil
+    -- the windows are still followed, so that switched on again the Ledger knows what is open and what has closed
+    local window, shut = event:match("^(%u+)_SHOW$") or event:match("^(%u+)_OPENED$"), event:match("^(%u+)_CLOSED$")
+    local key = { MERCHANT = "merchant", TRAINER = "trainer", TAXIMAP = "taxi", MAIL = "mail", AUCTION_HOUSE = "auction" }
+    if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then open.auction = event == "AUCTION_HOUSE_SHOW" or nil
+    elseif window and key[window] then open[key[window]] = true
+    elseif shut and key[shut] then open[key[shut]] = nil end
+    return
+  end
   if event == "PLAYER_MONEY" or event == "PLAYER_ENTERING_WORLD" then
     local have = GetMoney()
     if event == "PLAYER_MONEY" and last and have ~= last then
@@ -807,7 +833,7 @@ end
 --[[ How an auction stands against the others' lowest price: "cheapest", "undercut" (by = copper each), or nil when its
      price hasn't been checked. ]]
 function Ledger.Standing(rec)
-  if not rec.ck then return nil end
+  if (rec.checks or 0) == 0 then return nil end   -- asked is not answered
   if rec.low and rec.low > 0 and rec.low < rec.price then return "undercut", rec.price - rec.low end
   return "cheapest"
 end

@@ -5566,6 +5566,52 @@ class LedgerAuctions(unittest.TestCase):
     def setUp(self):
         L.run("AUCTION_RESET()")
 
+    def test_a_guessed_ending_is_taken_back_when_the_auction_is_listed_again(self):
+        # another auction house's list, or one that came empty: the auctions look gone, and are back in the next list
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12359, 'Thorium Bar', 27500, 20); LIST()")
+        L.run("KEPT = OWNED; OWNED = {}; LIST()")
+        self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(1).guess"), L.eval("FA.Ledger.LiveSum().up")), ("sold", True, 0))
+        L.run("OWNED = KEPT; LIST()")
+        self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(1).done"), L.eval("AUC(1).guess"), L.eval("FA.Ledger.LiveSum().up"), L.eval("#FA.db.ledger.auctions")), (None, None, None, 2, 2))
+        # one the game itself said was sold, or whose letter came, is not taken back
+        L.run("OWNED[1].status = 1; LIST(); OWNED[1].status = 0; LIST()")
+        self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(1).guess")), ("sold", None))
+
+    def test_an_items_row_is_priced_as_it_stands_and_cheapest_waits_for_an_answer(self):
+        # five like auctions at 85g each in one row: 85g each, not 17g
+        L.run("UP(103, 2244, 'Krol Blade', 900000); LIST(); RESULTS[2244] = { { buyoutAmount = 850000, quantity = 5, containsOwnerItem = false } }")
+        self.assertEqual(L.eval("FA.Ledger.Standing(AUC())"), None)
+        L.run("AUC().ck = NOW")                                                    # asked, no answer yet: still not known
+        self.assertEqual(L.eval("FA.Ledger.Standing(AUC())"), None)
+        L.run("EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
+        self.assertEqual((L.eval("AUC().low"), L.eval("select(2, FA.Ledger.Standing(AUC()))")), (850000, 50000))
+        L.run("RESULTS[2244] = {}; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
+        self.assertEqual(L.eval("FA.Ledger.Standing(AUC())"), "cheapest")
+
+    def test_switched_off_the_windows_are_still_followed_and_the_checks_stop(self):
+        L.run("SENT = {}; C_AuctionHouse.SendSearchQuery = function(key) SENT[#SENT + 1] = key.itemID end; UP(1, 12360, 'Arcanite Bar', 310000); LIST()")
+        L.run("FA.SetPart('ledger', false); EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MERCHANT_SHOW'); EVENT('MERCHANT_CLOSED'); FLUSH(); FLUSH()")
+        self.assertEqual(L.eval("#SENT"), 0)                                         # the house closed while off: no search after
+        L.run("FA.SetPart('ledger', true); EVENT('PLAYER_MONEY'); PAY(-500)")
+        self.assertEqual(L.eval("GOLD().cat"), "other")                              # not "vendor": the vendor's window closed while off
+        L.run("FA.SetPart('ledger', false); EVENT('MAIL_SHOW'); FA.SetPart('ledger', true); EVENT('PLAYER_MONEY'); PAY(700)")
+        self.assertEqual(L.eval("GOLD().cat"), "mail")                               # and one opened while off is known
+        L.run("EVENT('MAIL_CLOSED'); C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
+
+    def test_no_search_of_its_own_while_a_list_of_the_games_is_up(self):
+        L.run("SENT = {}; C_AuctionHouse.SendSearchQuery = function(key) SENT[#SENT + 1] = key.itemID end; UP(1, 12360, 'Arcanite Bar', 310000); LIST()")
+        L.run("local shown = { IsShown = function() return true end }; AuctionHouseFrame = { CommoditiesBuyFrame = shown }; ForeverArmouryLedgerTabPage = nil")
+        self.assertFalse(L.eval("FA.Ledger.Quiet()"))
+        L.run("FLUSH(); FLUSH()")
+        self.assertEqual(L.eval("#SENT"), 0)
+        L.run("ForeverArmouryLedgerTabPage = { IsShown = function() return true end }")   # the Ledger's page is over it
+        self.assertTrue(L.eval("FA.Ledger.Quiet()"))
+        L.run("ForeverArmouryLedgerTabPage = nil; AuctionHouseFrame.CommoditiesBuyFrame = { IsShown = function() return false end }; FLUSH(); FLUSH()")
+        self.assertEqual(list(L.eval("SENT").values()), [12360])
+        L.run("AuctionHouseFrame = nil")
+        self.assertTrue(L.eval("FA.Ledger.Quiet()"))
+        L.run("C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
+
     def test_an_item_the_game_has_not_loaded_is_named_when_it_has(self):
         # the game's list has no link, and the item isn't loaded: a stand-in name, and the item asked for
         L.run("ASKED = {}; NAMES = {}; C_Item = { GetItemNameByID = function(id) return NAMES[id] end, RequestLoadItemDataByID = function(id) ASKED[#ASKED + 1] = id end }")
