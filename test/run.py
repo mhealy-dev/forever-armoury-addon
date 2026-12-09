@@ -6797,8 +6797,9 @@ class UILedgerRules(unittest.TestCase):
         total = L.eval(page + ".total")
         self.assertGreater(total, 459)
         self.assertEqual((L.eval(page + ".scroll"), L.eval(page + ".mouseWheel") is not False), (0, True))
-        L.run(page + ".scripts.OnMouseWheel(" + page + ", -1)")
+        L.run("ROWS = " + page + ".shownRows; " + page + ".scripts.OnMouseWheel(" + page + ", -1)")
         self.assertEqual((L.eval(page + ".scroll"), L.eval(page + ".content.points[1][3]")), (44, 44))
+        self.assertTrue(L.eval("rawequal(ROWS, " + page + ".shownRows)"))            # moved, not read and drawn again
         L.run("for i = 1, 60 do " + page + ".scripts.OnMouseWheel(" + page + ", -1) end")
         self.assertEqual(L.eval(page + ".scroll"), total - 459)
         L.run("for i = 1, 60 do " + page + ".scripts.OnMouseWheel(" + page + ", 1) end")
@@ -6832,6 +6833,21 @@ class UILedgerRules(unittest.TestCase):
         L.run("ForeverArmouryLedger.view.scripts.OnMouseWheel(ForeverArmouryLedger.view, -1)")
         self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))
         L.run("ForeverArmouryLedger.view.scripts.OnMouseWheel(ForeverArmouryLedger.view, 1); ForeverArmouryLedger.tabs[1].scripts.OnClick(); FA.ToggleLedger()")
+
+    def test_the_wheel_moves_the_rows_and_draws_nothing_again(self):
+        L.run("for i = 1, 60 do UP(i, 5000 + i, 'Thing ' .. i, 27500 + i, 20) end; LIST(); OWNED = {}; LIST(); FA.ToggleLedger(); ForeverArmouryLedger.tabs[4].scripts.OnClick()")
+        for sub in range(1, 4):
+            L.run("if ForeverArmouryLedger.subs and ForeverArmouryLedger.subs[%d] then ForeverArmouryLedger.subs[%d].scripts.OnClick() end" % (sub, sub))
+            if L.eval("ForeverArmouryLedger.total > ForeverArmouryLedger.viewH"): break
+        self.assertGreater(L.eval("ForeverArmouryLedger.total"), L.eval("ForeverArmouryLedger.viewH"))
+        L.run("ROWS = ForeverArmouryLedger.shownRows; local v = ForeverArmouryLedger.view; v.scripts.OnMouseWheel(v, -1)")
+        self.assertEqual(L.eval("ForeverArmouryLedger.content.points[1][3]"), 44)
+        self.assertTrue(L.eval("rawequal(ROWS, ForeverArmouryLedger.shownRows)"))
+        L.run("local v = ForeverArmouryLedger.view; for i = 1, 200 do v.scripts.OnMouseWheel(v, -1) end")   # and stops at the last row
+        self.assertEqual(L.eval("ForeverArmouryLedger.content.points[1][3]"), L.eval("ForeverArmouryLedger.total - ForeverArmouryLedger.viewH"))
+        L.run("local v = ForeverArmouryLedger.view; for i = 1, 200 do v.scripts.OnMouseWheel(v, 1) end")
+        self.assertEqual(L.eval("ForeverArmouryLedger.content.points[1][3]"), 0)
+        L.run("ForeverArmouryLedger.tabs[1].scripts.OnClick(); FA.ToggleLedger()")
 
     def test_a_row_used_again_keeps_no_width_from_before(self):
         L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")

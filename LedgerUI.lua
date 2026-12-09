@@ -857,6 +857,7 @@ local function refreshWindow()
   window.shownMods = mods
   total = total + under
   scroll = math.max(0, math.min(scroll, total - height))
+  window.total, window.viewH = total, height   -- for the wheel: how far the rows can go
   window.content:ClearAllPoints()
   window.content:SetPoint("TOPLEFT", 0, scroll)
   window.content:SetSize(width, math.max(1, total))
@@ -1046,8 +1047,15 @@ local function build()
   view:SetScript("OnMouseWheel", function(_, delta)
     if type(delta) ~= "number" then return end
     scroll = math.max(0, scroll - delta * 44)
-    state.pick, state.rules = nil, nil   -- the lists hang from a row: they go as the rows move
-    FA.RefreshLedger()
+    if state.pick or state.rules or state.menu or type(f.total) ~= "number" then
+      state.pick, state.rules = nil, nil   -- the lists hang from a row: they go as the rows move
+      refreshWindow()
+      return
+    end
+    -- The rows are drawn already: the wheel only moves them. Nothing is read or laid out again.
+    scroll = math.max(0, math.min(scroll, f.total - f.viewH))
+    f.content:ClearAllPoints()
+    f.content:SetPoint("TOPLEFT", 0, scroll)
   end)
   f.content = CreateFrame("Frame", nil, view)
   f.view = view
@@ -1552,8 +1560,11 @@ function FA.HookAuctionHouse()
     page:SetScript("OnMouseWheel", function(_, delta)
       if type(delta) ~= "number" then return end
       tabScroll = math.max(0, tabScroll - delta * 44)
-      tabState.open = nil
-      FA.RefreshLedger()
+      if tabState.open or type(page.total) ~= "number" then tabState.open = nil; refreshTab(); return end   -- an open list goes with the rows
+      tabScroll = math.max(0, math.min(tabScroll, page.total - TAB_VIEW_H))   -- else the drawn rows are only moved
+      page.content:ClearAllPoints()
+      page.content:SetPoint("TOPLEFT", 0, tabScroll)
+      page.scroll = tabScroll
     end)
     local bg = page:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(); paint(bg, C.bg)
