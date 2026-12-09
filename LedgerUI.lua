@@ -539,6 +539,7 @@ local function word(parent, label, onClick)
   local b = CreateFrame("Button", nil, parent)
   b.label = text(b, "GameFontHighlightSmall", C.mut)
   b.label:SetPoint("LEFT")
+  if b.label.SetWordWrap then b.label:SetWordWrap(false) end
   b.label:SetText(label)
   b.line = b:CreateTexture(nil, "ARTWORK")
   paint(b.line, C.gold)
@@ -566,12 +567,17 @@ local function makeRow(parent)
   f.left, f.right, f.sub = text(f, "GameFontHighlight", C.tx), text(f, "GameFontHighlight", C.tx), text(f, "GameFontHighlightSmall", C.mut)
   f.big = text(f, "GameFontHighlightLarge", C.hi)
   f.right:SetJustifyH("RIGHT")
+  for _, fs in ipairs({ f.left, f.right, f.big }) do if fs.SetWordWrap then fs:SetWordWrap(false) end end   -- one line: a long one is cut, not run onto the row below
+  f.unders = {}   -- the line under each lit word of a row of words
   f.rule, f.track, f.fill = f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "ARTWORK")
   paint(f.rule, C.rule); paint(f.track, C.track)
   f.rule:SetHeight(1); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
   f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
-  for i = 1, CELLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
+  for i = 1, CELLS do
+    f.cells[i] = text(f, "GameFontHighlightSmall", C.tx)
+    if f.cells[i].SetWordWrap then f.cells[i]:SetWordWrap(false) end
+  end
   f.lines = {}   -- the strokes of a chart
   f.dayBg, f.dayText = {}, {}   -- a calendar week's squares and their days of the month
   f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
@@ -630,6 +636,8 @@ local function drawRow(f, r, width)
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
+  for _, fs in ipairs({ f.left, f.right, f.big }) do fs:SetWidth(0) end   -- as wide as its words, unless this kind of row says otherwise
+  for _, line in pairs(f.unders) do line:Hide() end   -- pairs: only the lit words have one
   local c = r.color or C.tx
   if r.kind == "words" then   -- controls that are only their words, left to right; one marked right stands at the right edge
     local x, rx = 0, width
@@ -645,7 +653,11 @@ local function drawRow(f, r, width)
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
       hit(f, i, at, w, 24, wd[3])
-      if wd[2] then paint(f.rule, C.gold); f.rule:SetPoint("TOPLEFT", at, -22); f.rule:SetWidth(w); f.rule:Show() end
+      if wd[2] then   -- a line of its own under each lit word
+        local line = f.unders[i]
+        if not line then line = f:CreateTexture(nil, "ARTWORK"); line:SetHeight(1); f.unders[i] = line end
+        paint(line, C.gold); line:ClearAllPoints(); line:SetPoint("TOPLEFT", at, -22); line:SetWidth(w); line:Show()
+      end
       if not wd.right then x = x + w + 16 end
     end
     return
@@ -1243,6 +1255,8 @@ end
      the top and the lists under the table; a heading clicked sorts, and the words above the table narrow it.
      ForeverArmouryDB.ledger.win keeps tcols, tsecs, tsort, tdesc and tquick. ]]
 local ahTab, ahPage
+local TREND = setmetatable({}, { __mode = "k" })   -- an auction's price trend, kept beside its record: the records are the saved ones
+local tabScroll = 0
 local tabState = {}   -- which of the two lists is open: "cols" or "secs"
 local function standingOf(rec)
   local standing, by = Ledger.Standing(rec)
@@ -1252,7 +1266,7 @@ end
 local TCOL = {
   price = { "Your price", function(r) return r.price end, function(r) return { Ledger.Money(r.price), C.hi } end },
   low = { "Lowest other", function(r) return r.low or 0 end, function(r) return { r.low and Ledger.Money(r.low) or "-" } end },
-  trend = { "Trend, 7 days", function(r) return r.trend and r.trend.pct or -math.huge end, function(r) return { trendWords(r.trend), trendColor(r.trend), spark = r.trend } end },
+  trend = { "Trend, 7 days", function(r) return TREND[r] and TREND[r].pct or -math.huge end, function(r) return { trendWords(TREND[r]), trendColor(TREND[r]), spark = TREND[r] } end },
   stand = { "Standing", function(r) local st, by = Ledger.Standing(r); return st == "undercut" and by or (st and 0 or -1) end, standingOf },
   left = { "Time left", function(r) return r.ends or math.huge end, function(r) return { Ledger.TimeLeft(r), r.ends and r.ends - time() <= 7200 and C.gold or nil } end },
   total = { "Asking in all", function(r) return r.price * (r.qty or 1) end, function(r) return { Ledger.Money(r.price * (r.qty or 1)) } end },
@@ -1341,7 +1355,7 @@ function FA.LedgerTabRows()
   words[#words + 1] = { "Columns", tabState.open == "cols", function() tabState.open = tabState.open ~= "cols" and "cols" or nil; redraw() end, right = true }
   words[#words + 1] = { "Sections", tabState.open == "secs", function() tabState.open = tabState.open ~= "secs" and "secs" or nil; redraw() end, right = true }
   rows[#rows + 1] = { kind = "words", words = words, tools = true }
-  for _, rec in ipairs(live) do rec.trend = Ledger.Trend(rec.id, 7) end
+  for _, rec in ipairs(live) do TREND[rec] = Ledger.Trend(rec.id, 7) end
   if #live == 0 then
     rows[#rows + 1] = { kind = "note", left = "Nothing up for sale on " .. short(ch) .. "." }
   else
@@ -1376,7 +1390,7 @@ function FA.LedgerTabRows()
       rows[#rows + 1] = row
     end
     if chosen then   -- about the auction clicked: its price over the week, how the item has sold, what is worth knowing
-      local trend, it = chosen.trend, nil
+      local trend, it = TREND[chosen], nil
       for _, x in ipairs(Ledger.Items(30, ch)) do if x.name == chosen.name then it = x end end
       rows[#rows + 1] = { kind = "head", left = "About " .. chosen.name }
       rows[#rows + 1] = { kind = trend and "chart" or "line", left = "Lowest price, last 7 days", spark = trend, color = trendColor(trend),
@@ -1395,19 +1409,20 @@ function FA.LedgerTabRows()
     rows[#rows + 1] = { kind = "head", left = TSEC.movers[1] }
     local moved, had = {}, {}
     for _, rec in ipairs(live) do
-      if rec.trend and rec.trend.pct ~= 0 and not had[rec.id] then had[rec.id] = true; moved[#moved + 1] = rec end
+      if TREND[rec] and TREND[rec].pct ~= 0 and not had[rec.id] then had[rec.id] = true; moved[#moved + 1] = rec end
     end
     table.sort(moved, function(x, y) return math.abs(x.trend.pct) > math.abs(y.trend.pct) end)
     if #moved == 0 then rows[#rows + 1] = { kind = "note", left = "No price of yours has moved." } end
     for i = 1, math.min(#moved, 6) do
       local rec = moved[i]
-      rows[#rows + 1] = { kind = "line", icon = itemIcon(rec.id), left = rec.name, right = trendWords(rec.trend) .. ", from " .. Ledger.Money(rec.trend.from) .. " to " .. Ledger.Money(rec.trend.to), color = trendColor(rec.trend) }
+      rows[#rows + 1] = { kind = "line", icon = itemIcon(rec.id), left = rec.name, right = trendWords(TREND[rec]) .. ", from " .. Ledger.Money(TREND[rec].from) .. " to " .. Ledger.Money(TREND[rec].to), color = trendColor(TREND[rec]) }
     end
   end
   return rows
 end
 
-local AH_W, AH_H = 800, 538   -- the auction house window's size, from the game's layout
+local AH_W, AH_H = 800, 538
+local TAB_VIEW_H = AH_H - 25 - 36 - PAD   -- the page is the window less its title; the rows start 36 down and stop PAD short   -- the auction house window's size, from the game's layout
 local function refreshTab()
   if not ahPage or ahPage:IsShown() == false then return end
   if not FA.PartOn("ledger") then ahPage:Hide(); return end
@@ -1415,6 +1430,10 @@ local function refreshTab()
   local width = AH_W - 6 - PAD * 2
   local placed, total = layout(rows, width)
   ahPage.content:SetSize(width, math.max(1, total))
+  tabScroll = math.max(0, math.min(tabScroll, total - TAB_VIEW_H))
+  ahPage.content:ClearAllPoints()
+  ahPage.content:SetPoint("TOPLEFT", 0, tabScroll)
+  ahPage.scroll, ahPage.total = tabScroll, total
   for i, r in ipairs(rows) do
     local f = ahPage.rows[i]
     if not f then f = makeRow(ahPage.content); ahPage.rows[i] = f end
@@ -1434,7 +1453,7 @@ local function refreshTab()
   for key, list in pairs(ahPage.lists) do
     list:SetShown(tabState.open == key)
     list:ClearAllPoints()
-    list:SetPoint("TOPRIGHT", ahPage, "TOPRIGHT", -PAD, -(36 + toolsY + 26))
+    list:SetPoint("TOPRIGHT", ahPage, "TOPRIGHT", -PAD, -(36 + toolsY - tabScroll + 26))
     for _, b in ipairs(list.words) do b:Light(list.isOn(b.key) ~= nil) end
   end
 end
@@ -1501,19 +1520,32 @@ function FA.HookAuctionHouse()
     local page = CreateFrame("Frame", "ForeverArmouryLedgerTabPage", AuctionHouseFrame)
     page:SetPoint("TOPLEFT", 3, -22)
     page:SetPoint("BOTTOMRIGHT", -3, 3)
-    page:SetFrameLevel(100)
+    -- over everything of the auction house's: its sell page's buttons are at levels 300 and 350, its favourite stars in HIGH
+    if page.SetFrameStrata then page:SetFrameStrata("HIGH") end
+    page:SetFrameLevel(600)
     page:EnableMouse(true)   -- clicks stop here, not on the game's buttons underneath
+    page:EnableMouseWheel(true)   -- and the wheel: the rows that don't fit are scrolled to
+    page:SetScript("OnMouseWheel", function(_, delta)
+      if type(delta) ~= "number" then return end
+      tabScroll = math.max(0, tabScroll - delta * 44)
+      tabState.open = nil
+      FA.RefreshLedger()
+    end)
     local bg = page:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(); paint(bg, C.bg)
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
-    page.content = CreateFrame("Frame", nil, page)
-    page.content:SetPoint("TOPLEFT", PAD, -36)
+    page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge
+    page.view:SetPoint("TOPLEFT", PAD, -36)
+    page.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+    if page.view.SetClipsChildren then page.view:SetClipsChildren(true) end
+    page.content = CreateFrame("Frame", nil, page.view)
+    page.content:SetPoint("TOPLEFT", 0, 0)
     page.rows = {}
     -- the two lists: the table's columns and the tab's sections, a word each, lit while it is shown
     local function listOf(keys, title, isOn, set)
       local list = CreateFrame("Frame", nil, page)
-      list:SetFrameLevel(150)
+      list:SetFrameLevel(650)
       list:EnableMouse(true)
       list:SetSize(180, #keys * 20 + 40)
       local lbg = list:CreateTexture(nil, "BACKGROUND")

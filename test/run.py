@@ -6735,6 +6735,42 @@ class UILedgerRules(unittest.TestCase):
         L.run("DOWN(7); LIST()")
         self.assertFalse(any(str(x).startswith("About") for x in self.lefts()))
 
+    def test_the_tab_scrolls_keeps_the_saved_records_clean_and_lines_every_lit_word(self):
+        L.run("for i = 20, 49 do UP(i, 12359, 'Thorium Bar', 27500 + i, 20) end; LIST(); FA.Ledger.Seen(12359, 240000); NOW = NOW - 6 * 86400; FA.Ledger.Seen(12359, 300000); NOW = NOW + 6 * 86400")
+        L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
+        page = "ForeverArmouryLedgerTabPage"
+        # the trend is drawn, and is not left on the records that are saved
+        self.assertTrue(L.eval("(function() for _, r in ipairs(%s.shownRows) do if r.kind == 'cells' and not r.header and r.cells[4].spark then return true end end end)()" % page))
+        self.assertFalse(L.eval("(function() for _, rec in ipairs(FA.db.ledger.auctions) do if rec.trend ~= nil then return true end end return false end)()"))
+        L.run("AUC().trend = { pct = 1 }; FA.Ledger.Init()")                       # one an earlier build left there
+        self.assertEqual(L.eval("AUC().trend"), None)
+        # 31 auctions are more than the page holds: the wheel brings the rest up, and stops at the last
+        total = L.eval(page + ".total")
+        self.assertGreater(total, 459)
+        self.assertEqual((L.eval(page + ".scroll"), L.eval(page + ".mouseWheel") is not False), (0, True))
+        L.run(page + ".scripts.OnMouseWheel(" + page + ", -1)")
+        self.assertEqual((L.eval(page + ".scroll"), L.eval(page + ".content.points[1][3]")), (44, 44))
+        L.run("for i = 1, 60 do " + page + ".scripts.OnMouseWheel(" + page + ", -1) end")
+        self.assertEqual(L.eval(page + ".scroll"), total - 459)
+        L.run("for i = 1, 60 do " + page + ".scripts.OnMouseWheel(" + page + ", 1) end")
+        self.assertEqual(L.eval(page + ".scroll"), 0)
+        # a list that is open is put away by the wheel
+        tools = L.eval("(function() for i, r in ipairs(%s.shownRows) do if r.tools then return i end end end)()" % page)
+        L.run("%s.rows[%d].hits[5].scripts.OnClick()" % (page, tools))
+        self.assertTrue(L.eval(page + ".lists.cols.shown"))
+        L.run(page + ".scripts.OnMouseWheel(" + page + ", -1)")
+        self.assertFalse(L.eval(page + ".lists.cols.shown"))
+        # every lit word has its line: the filter in force and an open list at once
+        L.run("%s.scripts.OnMouseWheel(%s, 1); %s.rows[%d].hits[6].scripts.OnClick()" % (page, page, page, tools))
+        self.assertEqual([bool(L.eval("%s.rows[%d].unders[%d] and %s.rows[%d].unders[%d].shown" % (page, tools, i, page, tools, i))) for i in range(1, 7)], [True, False, False, False, False, True])
+        L.run("%s.rows[%d].hits[6].scripts.OnClick(); FA.ShowLedgerTab(false)" % (page, tools))
+
+    def test_a_row_used_again_keeps_no_width_from_before(self):
+        L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        L.run("ForeverArmouryLedger.rows[1].left:SetWidth(115); FA.RefreshLedger()")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.width"), 0)
+        L.run("FA.ToggleLedger()")
+
     def test_a_row_of_the_tab_takes_the_click(self):
         L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
         page = "ForeverArmouryLedgerTabPage"
