@@ -5684,6 +5684,11 @@ class LedgerAuctions(unittest.TestCase):
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().out"), L.eval("FA.Ledger.Left(AUC())")), (1, None, 83))   # no sale taken for a post
         s = L.eval("FA.Ledger.LiveSum()")
         self.assertEqual((s.up, s.waiting, s.owed, s.asking), (1, 2, 13821, 813 * 83))
+        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95))         # 5% until a letter states the cut
+        # a sale's letter states this house's cut: it is the one used from then on
+        L.run("EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Grilled Squid', bid = 10000, cut = 1500 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85)))
+        L.run("FA.db.ledger.cuts = nil")
         self.assertEqual(L.eval("FA.db.ledger.lastList.rows[2].s"), 1)
         # the hour gone, the gold is in the mailbox: no longer on its way
         L.run("NOW = NOW + 3600")
@@ -6155,7 +6160,7 @@ class UILedgerTab(unittest.TestCase):
         rows = self.rows()
         self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
             ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
-            ("Sold, gold on its way", "1 sale", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
+            ("Sold, gold on its way", "47s 50c", "1 sale, after the 5% cut"), ("Ending soon", "2 auctions", "within 2 hours")])
         self.assertEqual(rows[4].left, "Your auctions right now")
         self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Cheapest", "Ending soon", "Columns", "Sections"])
         self.assertEqual(self.cells(rows[6]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])

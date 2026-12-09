@@ -213,7 +213,10 @@ function Ledger.MailTaken(index)
   if kind == "seller" and item then
     mark("invoice", "Sold", item)
     local _, _, _, bid, _, deposit, cut = GetInboxInvoiceInfo(index)
-    paid(item, (tonumber(bid) or 0) + (tonumber(deposit) or 0) - (tonumber(cut) or 0), tonumber(bid))
+    bid, cut = tonumber(bid) or 0, tonumber(cut) or 0
+    -- the house's cut as the letter states it, kept for the character: the share of the sale price it takes
+    if bid >= 100 then data().cuts = data().cuts or {}; data().cuts[Ledger.Char()] = cut / bid end
+    paid(item, bid + (tonumber(deposit) or 0) - cut, bid)
   end   -- a "buyer" invoice is an item bought: its letter has the item and no gold
 end
 
@@ -300,8 +303,10 @@ function Ledger.ReadOwned()
       -- any more is sold as a whole. A sale is never taken for an auction posted.
       local id = o.itemKey and o.itemKey.itemID
       local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id) or ("Item " .. tostring(id))
-      incoming[#incoming + 1] = { name = name, id = id, qty = o.quantity or 1, amt = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, by = t + (tonumber(o.timeLeftSeconds) or 3600) }
       local rec = auctionById(o.auctionID, ch)
+      -- the sale's share of its stack's deposit, which its letter gives back
+      local dep = rec and rec.dep and rec.qty and rec.qty > 0 and math.floor(rec.dep * math.min(1, (o.quantity or 1) / rec.qty) + 0.5) or 0
+      incoming[#incoming + 1] = { name = name, id = id, qty = o.quantity or 1, amt = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, dep = dep, by = t + (tonumber(o.timeLeftSeconds) or 3600) }
       if rec and not up[o.auctionID] and (not rec.out or rec.guess) then finish(rec, "sold") end
     else
       local rec = auctionById(o.auctionID, ch)
@@ -952,6 +957,17 @@ function Ledger.Incoming(ch)
   return out
 end
 
+--[[ The share of a sale the auction house keeps: the character's, as its last sale letter stated it, else 5%. The second
+     value is true when it is the letter's. ]]
+Ledger.CUT = 0.05
+function Ledger.CutRate(ch)
+  local rate = (data().cuts or {})[ch or Ledger.Char()]
+  if type(rate) == "number" and rate >= 0 and rate < 1 then return rate, true end
+  return Ledger.CUT, false
+end
+--[[ What a sale's letter will carry: its price less the cut, and its deposit back. ]]
+function Ledger.AfterCut(amt, dep, ch) return math.floor(amt * (1 - (Ledger.CutRate(ch))) + 0.5) + (dep or 0) end
+
 function Ledger.LiveSum(ch)
   local sum, t = { up = 0, asking = 0, checked = 0, under = 0, soon = 0, waiting = 0, owed = 0 }, time()
   for _, rec in ipairs(Ledger.Auctions(nil, ch)) do
@@ -963,7 +979,8 @@ function Ledger.LiveSum(ch)
       if rec.ends and rec.ends - t <= 7200 then sum.soon = sum.soon + 1 end
     end
   end
-  for _, r in ipairs(Ledger.Incoming(ch)) do sum.waiting, sum.owed = sum.waiting + 1, sum.owed + r.amt end
+  sum.net = 0
+  for _, r in ipairs(Ledger.Incoming(ch)) do sum.waiting, sum.owed, sum.net = sum.waiting + 1, sum.owed + r.amt, sum.net + Ledger.AfterCut(r.amt, r.dep, ch) end
   return sum
 end
 

@@ -1318,7 +1318,11 @@ local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
 local TSEC = {
   up = { "Up for sale now", function(sum) return { right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all" } end },
   under = { "Undercut right now", function(sum) return { right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil, sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far") } end },
-  waiting = { "Sold, gold on its way", function(sum) return { right = sum.waiting == 1 and "1 sale" or (sum.waiting .. " sales"), sub = Ledger.Money(sum.owed) .. " before the auction house's cut" } end },
+  waiting = { "Sold, gold on its way", function(sum, _, ch)
+    local rate = Ledger.CutRate(ch)
+    local pct = (math.floor(rate * 1000 + 0.5) / 10) .. "%"
+    return { right = Ledger.Money(sum.net or 0),
+      sub = (sum.waiting == 1 and "1 sale" or (sum.waiting .. " sales")) .. ", after the " .. pct .. " cut" } end },
   soon = { "Ending soon", function(sum) return { right = count(sum.soon), sub = "within 2 hours" } end },
   stake = { "Deposits at stake", function(_, live) local dep = 0; for _, r in ipairs(live) do dep = dep + (r.dep or 0) end; return { right = Ledger.Money(dep), sub = "lost if they don't sell" } end },
   month = { "Earned from auctions", function(_, _, ch) return { right = Ledger.Money(Ledger.AuctionSum(30, ch).earned), sub = "the last 30 days" } end },
