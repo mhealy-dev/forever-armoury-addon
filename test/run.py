@@ -5490,6 +5490,13 @@ class UILedger(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.mods[1].shown"))             # the Overview's modules are put away
         L.run("PAY(-100)")                                                           # a change while it is open is drawn
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Other")
+        # the bar's two lines: neither meets itself at the window's least width (560)
+        self.assertLessEqual(L.eval("ForeverArmouryLedger.barFit"), 560)
+        self.assertEqual((L.eval("ForeverArmouryLedger.tabs[1].points[1][3]"), L.eval("ForeverArmouryLedger.close.points[1][1]")), (-8, "TOPRIGHT"))
+        self.assertEqual((L.eval("ForeverArmouryLedger.who.points[1][3]"), L.eval("ForeverArmouryLedger.periods[1].points[1][3]")), (-36, -36))
+        last = L.eval("ForeverArmouryLedger.periods[4]")
+        self.assertEqual(last.key, 0)
+        self.assertLessEqual(L.eval("ForeverArmouryLedger.periods[4].points[1][2]") + len("All time") * 6.4 + 4, 560 - 18)
         # the character: a list drops from the word, a click picks and shuts it
         self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
         L.run("ForeverArmouryLedger.who.scripts.OnClick()")

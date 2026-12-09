@@ -20,7 +20,7 @@ local SUB_H = 28
 local CELLS = 9   -- the most columns a table row has: the item and eight more
 local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
 local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
-local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 40
+local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 64
 local DEFAULT = { tab = "home", tsort = "left", tdesc = false, tquick = "all", sub = "summary", rm = "gout", rg = "kind", isort = "earned", idesc = true, quick = "all", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
@@ -906,7 +906,9 @@ local function build()
     if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
   end
 
-  -- the top bar: dragged to move the window; the name, the tabs, then the character, the stretch of days, the fade and the close
+  --[[ The top bar, dragged to move the window, in two lines so that nothing meets at the window's least width: the name,
+       the tabs, the fade and the close; under them the character and the stretch of days. BAR_FIT is the width the
+       first line needs, the second less. ]]
   local bar = CreateFrame("Frame", nil, f)
   bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(BAR_H)
   bar:EnableMouse(true)
@@ -916,23 +918,25 @@ local function build()
   local under = bar:CreateTexture(nil, "BORDER")
   paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); under:SetHeight(1)
   local name = text(bar, "GameFontNormal", C.hi)
-  name:SetPoint("LEFT", PAD, 0); name:SetText("Ledger")
+  name:SetPoint("TOPLEFT", PAD, -12); name:SetText("Ledger")
   f.tabs, f.periods = {}, {}
   local x = PAD + 64
   for _, t in ipairs(TABS) do
     local b = word(bar, t[2], function() win().tab = t[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = t[1]
-    b:SetPoint("LEFT", x, 0)
+    b:SetPoint("TOPLEFT", x, -8)
     x = x + #t[2] * 6.4 + 22
     f.tabs[#f.tabs + 1] = b
   end
+  f.barFit = x + 64 + 16 + 44 + PAD   -- the tabs, then the fade and the close
   local close = word(bar, "Close", function() f:Hide() end)
-  close:SetPoint("RIGHT", -PAD + 4, 0)
+  close:SetPoint("TOPRIGHT", -PAD + 4, -8)
+  f.close = close
   x = -PAD - 44
   local fade = CreateFrame("Slider", nil, bar)
   fade:SetOrientation("HORIZONTAL")
   fade:SetSize(64, 12)
-  fade:SetPoint("RIGHT", x, 0)
+  fade:SetPoint("TOPRIGHT", x, -12)
   fade:SetMinMaxValues(0.25, 1)
   fade:SetValueStep(0.05)
   local groove = fade:CreateTexture(nil, "BACKGROUND")
@@ -950,14 +954,12 @@ local function build()
   fade:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText("Fade the window", 1, 1, 1); GameTooltip:Show() end)
   fade:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.fade = fade
-  x = x - 64 - 16
-  for i = #PERIODS, 1, -1 do
-    local p = PERIODS[i]
+  x = PAD + 96 + 16   -- the second line: the character, then the stretches of days
+  for _, p in ipairs(PERIODS) do
     local b = word(bar, p[2], function() win().days = p[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = p[1]
-    x = x - #p[2] * 6.4 - 4
-    b:SetPoint("LEFT", bar, "RIGHT", x, 0)
-    x = x - 12
+    b:SetPoint("TOPLEFT", x, -36)
+    x = x + #p[2] * 6.4 + 4 + 12
     f.periods[#f.periods + 1] = b
   end
   -- the character whose gold is shown: a click goes to the next, and round to all of them
@@ -1008,7 +1010,7 @@ local function build()
     openMenu(f.who, entries, function(ch) state.ch = ch or nil end)
   end)
   f.who:SetSize(96, 20)
-  f.who:SetPoint("LEFT", bar, "RIGHT", x - 96, 0)
+  f.who:SetPoint("TOPLEFT", PAD, -36)
 
   -- the page: clipped to the window, scrolled with the wheel
   local view = CreateFrame("Frame", nil, f)
