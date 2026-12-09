@@ -3878,7 +3878,18 @@ class UI(unittest.TestCase):
         L.run("FA.SetPanelShown('plan', false); TOGGLED_TALENTS = 0; PlayerSpellsUtil = { ToggleClassTalentFrame = function() TOGGLED_TALENTS = TOGGLED_TALENTS + 1 end }")
         say("")
         self.assertEqual((L.eval("TOGGLED_TALENTS"), self.out("plan")), (0, (True, True)))
-        L.run("PlayerSpellsUtil = nil")
+        # the talent window shut: the addon never opens it (that would block the spell book's spells); it says where the builds are
+        frame = "PlayerSpellsFrame" if L.eval("FA.Talents.Frame() == PlayerSpellsFrame") else "FA.Talents.Frame()"
+        L.run("WAS_SHOWN = FA.Talents.Frame():IsShown(); FA.Talents.Frame():Hide(); PRINTED = ''; FA.SetPanelShown('plan', false)")
+        say("")
+        self.assertEqual((L.eval("TOGGLED_TALENTS"), L.eval("FA.PanelShown('plan')")), (0, True))
+        self.assertIn("Open your talents", L.eval("PRINTED"))
+        L.run("if WAS_SHOWN then FA.Talents.Frame():Show() end; PlayerSpellsUtil = nil")
+        # in a fight the other two commands leave the game's windows alone
+        L.run("COMBAT = true; TOGGLED = 0; LTOGGLED = 0; PRINTED = ''; WAS_C, WAS_L = CharacterFrame:IsShown(), LegacySystemFrame:IsShown(); CharacterFrame:Hide(); LegacySystemFrame:Hide()")
+        say("gear"); say("legacy")
+        self.assertEqual((L.eval("TOGGLED"), L.eval("LTOGGLED"), L.eval("PRINTED").count("Not in combat")), (0, 0, 2))
+        L.run("COMBAT = false; if WAS_C then CharacterFrame:Show() end; if WAS_L then LegacySystemFrame:Show() end; FA.RefreshGear()")
 
     def test_the_flag_is_saved_and_filled_in_for_an_older_save(self):
         self.press("plan")
@@ -5611,6 +5622,13 @@ class LedgerAuctions(unittest.TestCase):
         L.run("AuctionHouseFrame = nil")
         self.assertTrue(L.eval("FA.Ledger.Quiet()"))
         L.run("C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
+
+    def test_a_secret_name_is_no_name(self):
+        # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
+        L.run("SECRET = {}; issecretvalue = function(v) return v == SECRET end; WAS_ZONE = GetRealZoneText; GetRealZoneText = function(id) return id == 1 and SECRET or 'Deadmines' end")
+        self.assertEqual((L.eval("FA.Gear.SourceText({ from = { 'drop', 1, 3495 } })") or "").count("dungeon 1:"), 1)
+        self.assertIn("Deadmines", L.eval("FA.Gear.SourceText({ from = { 'drop', 2, 3495 } })") or "")
+        L.run("issecretvalue = nil; GetRealZoneText = WAS_ZONE")
 
     def test_an_item_the_game_has_not_loaded_is_named_when_it_has(self):
         # the game's list has no link, and the item isn't loaded: a stand-in name, and the item asked for

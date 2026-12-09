@@ -377,14 +377,18 @@ function FA.HookTalentFrame()
   FA.Refresh()
 end
 
---[[ /fa: the talent window, with the panel beside it; a panel that was put away comes back, as /fa gear's does. ]]
+--[[ /fa: the builds panel beside the talent window; a panel that was put away comes back, as /fa gear's does.
+     The addon does not open the talent window itself. The window is the spell book's too, and one opened by an addon
+     keeps the addon's mark on which of its pages is up: a spell clicked in the spell book afterwards is blocked
+     ("an action only available to the Blizzard UI") until the next reload. The player opens it; the panel is there. ]]
 function FA.ToggleTalents()
+  local f = Talents.Frame()
+  local open = f and f:IsShown() == true
   if not FA.PanelShown("plan") then
-    local f = Talents.Frame()
-    if f and f:IsShown() then FA.SetPanelShown("plan", true); return end
+    if open then FA.SetPanelShown("plan", true); return end
     FA.db.shown.plan = true
   end
-  Talents.Toggle()
+  if not open then FA.Print("Open your talents: your builds are beside them.") end
 end
 
 --[[ ---- the import box ---- ]]

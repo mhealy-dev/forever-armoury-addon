@@ -221,6 +221,9 @@ local scan   -- a tooltip of the addon's own, for the names the game only gives 
 
 local function ok(f, ...)
   local good, value = pcall(f, ...)
+  -- A name the game keeps secret (a creature's, in a fight or an instance) can't be compared or tested by an addon, and
+  -- to try is an error: it is as good as no name.
+  if good and issecretvalue and issecretvalue(value) then return nil end
   if good and type(value) == "string" and value ~= "" then return value end
   return nil
 end

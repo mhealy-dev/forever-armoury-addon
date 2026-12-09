@@ -492,6 +492,10 @@ function FA.ToggleLegacy()
     if was then FA.SetPanelShown("legacy", true); return end
     FA.db.shown.legacy = true
   end
+  if InCombatLockdown and InCombatLockdown() then   -- the game lets no addon open or shut its windows in a fight
+    FA.Print("Not in combat: open the Legacy window and your plan is beside it.")
+    return
+  end
   if type(ToggleLegacySystemUI) == "function" then ToggleLegacySystemUI()
   elseif _G.LegacySystemFrame then ToggleFrame(_G.LegacySystemFrame)
   else FA.Print("This client has no Legacy window to open."); return end

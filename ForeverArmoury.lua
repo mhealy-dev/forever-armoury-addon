@@ -244,7 +244,7 @@ end
 
 --[[ /fa: the panel, the import box, the switches. ]]
 local HELP = {
-  "/fa  the talent window with your builds beside it",
+  "/fa  your builds, beside the talent window when you open it",
   "/fa import  paste a build code from the site",
   "/fa apply  spend your unspent points as the build you follow says",
   "/fa export  the code for every build of your class, to paste into the site",
