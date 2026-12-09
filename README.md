@@ -89,7 +89,9 @@ The auction house window has a **Ledger** tab after its own (Buy, Sell, Auctions
 
 A price trend is drawn as well as said: a small line beside the words in the Price trend column of Your items and of the auction house tab (when the column has room for it; with eight columns the words stand alone), and a larger chart on each item's page. A price is placed across by the day it was seen, so days with no check leave a straight stretch.
 
-Still to build, from the mock-ups: a filter by your own rule for Your items, and a calendar module. Not yet tried in the game.
+Two more things to add from Customize and Columns. The Overview's **Net gold each day** module is a calendar: a square a day, a week a row from Monday, gold for a day that made money and red for one that cost more than it made, stronger the more it was. It covers the stretch the window is on, 30 days at most. Your items has a **Worth knowing** column: one sentence an item, from what the Ledger has seen of its auctions (a price it has not sold over, the day it sells best when posted, undercut most of the time, nearly always sells, expires more often than it sells), or a dash when there is too little to say.
+
+Still to build, from the mock-ups: a filter by your own rule for Your items, and an item panel on the auction house tab. Not yet tried in the game.
 
 ## The code
 

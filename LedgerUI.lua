@@ -44,13 +44,38 @@ local function signed(amt) return (amt < 0 and "-" or "+") .. Ledger.Money(amt) 
      ForeverArmouryDB.ledger.win.home is the list of modules, .size the sizes that were changed. ]]
 local CELL_H, CELL_GAP, GUTTER = 70, 10, 24
 local HOME_START = { "net", "hand", "cin", "cout", "from", "went", "chars" }
-local MOD_ORDER = { "net", "hand", "cin", "cout", "from", "went", "chars", "look", "trades", "agold", "sold", "adep", "under", "up" }
+local MOD_ORDER = { "net", "hand", "cin", "cout", "from", "went", "chars", "look", "trades", "agold", "sold", "adep", "under", "up", "cal" }
 
 local function listRows(title, list, total, right, color)
   local rows = { { kind = "head", left = title, right = right, color = color } }
   if #list == 0 then rows[2] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. "." } end
   for _, r in ipairs(list) do
     rows[#rows + 1] = { kind = "line", left = r.name, right = r.text or Ledger.Money(r.amt), bar = total > 0 and math.abs(r.amt) / total or 0, gold = r.gold, color = r.color }
+  end
+  return rows
+end
+--[[ Gold in a day's square, where there is room for a few letters: "118g", "40s", "-12g". ]]
+local function shortMoney(copper)
+  local a, sign = math.abs(copper), copper < 0 and "-" or ""
+  if a >= 10000 then return sign .. math.floor(a / 10000 + 0.5) .. "g" end
+  if a >= 100 then return sign .. math.floor(a / 100 + 0.5) .. "s" end
+  return sign .. a .. "c"
+end
+--[[ The calendar: a square a day, a week a row from Monday, gold for a day that made money and red for one that cost
+     more than it made, stronger the more it was. ]]
+local function calendarRows(title, ch, d)
+  local list = Ledger.Daily(math.min(d or 30, 30), ch)
+  local top = 0
+  for _, day in ipairs(list) do top = math.max(top, math.abs(day.net)) end
+  local first, last = list[1], list[#list]
+  local rows = { { kind = "head", left = title, right = first.day .. " " .. first.month .. " to " .. last.day .. " " .. last.month } }
+  local caps = { kind = "cells", header = true, cols = {}, cells = {} }
+  for i, name in ipairs({ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) do caps.cols[i], caps.cells[i] = 1 / 7, { name } end
+  rows[2] = caps
+  local week
+  for _, day in ipairs(list) do
+    if not week or day.wd == 1 then week = { kind = "week", days = {} }; rows[#rows + 1] = week end
+    week.days[day.wd] = { day = day.day, net = day.net, text = day.net ~= 0 and shortMoney(day.net) or "", alpha = day.net == 0 and 0.06 or (0.12 + 0.7 * math.abs(day.net) / top) }
   end
   return rows
 end
@@ -76,6 +101,7 @@ local MODS = {
     local sum = Ledger.Totals(d, ch)
     return listRows("Where it went", Ledger.Rows(sum, "out"), sum.spent)
   end },
+  cal = { "Net gold each day", 2, 3, function(ch, d) return calendarRows("Net gold each day", ch, d) end },
   chars = { "Gold by character", 2, 2, function()
     local _, chars = Ledger.OnHand()
     local list = {}
@@ -306,8 +332,10 @@ local ICOL = {
   live = { "Up now", function(it) return it.live end, function(it) return { tostring(it.live) } end },
   expired = { "Expired", function(it) return it.expired end, function(it) return { tostring(it.expired), it.expired > 0 and C.bad or nil } end },
   cancelled = { "Cancelled", function(it) return it.cancelled end, function(it) return { tostring(it.cancelled) } end },
+  say = { "Worth knowing", function(it) return it.say or "" end, function(it) return { it.say or "-", it.say and C.tx or C.mut } end },
 }
-local ICOL_ORDER = { "what", "auctions", "trend", "uc", "dep", "earned", "avg", "live", "expired", "cancelled" }
+local ICOL_WIDE = { trend = 1.5, say = 2.4 }   -- the columns that need more room than a number
+local ICOL_ORDER = { "what", "auctions", "trend", "uc", "dep", "earned", "avg", "live", "expired", "cancelled", "say" }
 local ICOL_START = { "what", "auctions", "trend", "uc", "dep", "earned" }
 local QUICK = {
   { "all", "All" },
@@ -357,8 +385,8 @@ function Items.Rows(rows, items, d)
   words[#words + 1] = { "Columns", state and state.pick == true, function() state.pick = not state.pick; FA.RefreshLedger() end, right = true }
   rows[#rows + 1] = { kind = "words", words = words, tools = true }
   local widths, shares = { 0.27 }, 0   -- the trend's column is half as wide again, for its line
-  for _, key in ipairs(cols) do shares = shares + (key == "trend" and 1.5 or 1) end
-  for i, key in ipairs(cols) do widths[i + 1] = 0.73 * (key == "trend" and 1.5 or 1) / math.max(1, shares) end
+  for _, key in ipairs(cols) do shares = shares + (ICOL_WIDE[key] or 1) end
+  for i, key in ipairs(cols) do widths[i + 1] = 0.73 * (ICOL_WIDE[key] or 1) / math.max(1, shares) end
   local function heading(key, title)
     local sorted = w.isort == key
     return { title, sorted and C.gold or nil, function() Items.Sort(key); FA.RefreshLedger() end, sorted = sorted and (w.idesc and "desc" or "asc") or nil }
@@ -476,7 +504,7 @@ local function word(parent, label, onClick)
   return b
 end
 
-local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74 }
+local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74, week = 29 }
 local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
 
 local function makeRow(parent)
@@ -493,6 +521,7 @@ local function makeRow(parent)
   f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
   for i = 1, CELLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
   f.lines = {}   -- the strokes of a chart
+  f.dayBg, f.dayText = {}, {}   -- a calendar week's squares and their days of the month
   f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
   f.arrow = f:CreateTexture(nil, "ARTWORK")
   f.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
@@ -544,6 +573,7 @@ local function drawRow(f, r, width)
   for _, b in pairs(f.hits) do b:Hide() end
   for _, line in ipairs(f.lines) do line:Hide() end
   f.drawn = 0
+  for i = 1, 7 do if f.dayBg[i] then f.dayBg[i]:Hide(); f.dayText[i]:Hide() end end
   f.arrow:Hide(); f.arrow:ClearAllPoints()
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
@@ -596,6 +626,25 @@ local function drawRow(f, r, width)
     if r.bar then
       f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
       paint(f.fill, C.good); f.fill:SetPoint("BOTTOMLEFT", 0, 3); f.fill:SetWidth(math.max(1, width * math.min(1, r.bar))); f.fill:Show()
+    end
+    return
+  end
+  if r.kind == "week" then   -- a week of the calendar: a square a day, its day of the month and what it made
+    local w = (width - 6 * 3) / 7
+    for i = 1, 7 do
+      local d = r.days[i]
+      if d then
+        if not f.dayBg[i] then f.dayBg[i], f.dayText[i] = f:CreateTexture(nil, "BACKGROUND"), text(f, "GameFontHighlightSmall", C.mut) end
+        local bg, num, amt = f.dayBg[i], f.dayText[i], f.cells[i]
+        local tint = d.net < 0 and C.bad or C.gold
+        local ink = d.alpha > 0.55 and C.deep or C.tx
+        bg:ClearAllPoints(); bg:SetPoint("TOPLEFT", (i - 1) * (w + 3), -1); bg:SetSize(w, ROW_H.week - 3)
+        paint(bg, tint, d.alpha); bg:Show()
+        num:ClearAllPoints(); num:SetPoint("TOPLEFT", bg, "TOPLEFT", 3, -2); num:SetText(tostring(d.day))
+        num:SetTextColor(ink[1], ink[2], ink[3]); num:Show()
+        amt:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", -3, 2); amt:SetWidth(w - 6); amt:SetJustifyH("RIGHT"); amt:SetText(d.text)
+        amt:SetTextColor(ink[1], ink[2], ink[3]); amt:Show()
+      end
     end
     return
   end

@@ -6238,7 +6238,7 @@ class UILedgerHome(unittest.TestCase):
         self.assertEqual([(m.key, m.col, m.row, m.across, m.down) for m in mods[:4]], [("net", 0, 0, 2, 2), ("cin", 0, 2, 4, 1), ("cout", 2, 0, 1, 1), ("up", 3, 0, 1, 1)])
         tray = home.Tray()
         self.assertEqual([tray[i].title for i in range(1, len(tray) + 1)], ["Gold on hand", "Latest gold", "Latest trades", "Earned from auctions", "Auctions sold", "Deposits paid",
-                         "Time undercut", "Report: Where gold goes", "Report: Best sellers", "Report: Share sold by item"])
+                         "Time undercut", "Net gold each day", "Report: Where gold goes", "Report: Best sellers", "Report: Share sold by item"])
         home.Reset()
         self.assertEqual(self.keys(), ["net", "hand", "cin", "cout", "from", "went", "chars"])
         self.assertEqual(self.mods()[0].across, 1)
@@ -6461,6 +6461,101 @@ class UILedgerCharts(unittest.TestCase):
         L.run("ForeverArmouryLedger.tabs[4].scripts.OnClick(); for _, r in ipairs(ForeverArmouryLedger.rows) do r.CreateLine = false; r.lines = {} end; FA.RefreshLedger()")
         self.assertEqual((L.eval(row(3) + ".drawn"), L.eval(row(3) + ".right.text")), (0, "Up 10%, from 30g to 33g"))
         L.run("for _, r in ipairs(ForeverArmouryLedger.rows) do r.CreateLine = nil end; ForeverArmouryLedger.subs[1].scripts.OnClick(); FA.ToggleLedger()")
+
+
+class UILedgerCalendar(unittest.TestCase):
+    """The calendar module of the Overview and what is worth knowing about an item."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
+
+    def test_the_net_of_each_day(self):
+        L.run("FA.Ledger.Add('vendor', 50000); FA.Ledger.Add('repair', -20000); NOW = NOW + 86400; FA.Ledger.Add('repair', -70000); NOW = NOW + 2 * 86400; FA.Ledger.Add('quest', 1180000)")
+        days = L.eval("FA.Ledger.Daily(7)")
+        self.assertEqual([days[i].net for i in range(1, 8)], [0, 0, 0, 30000, -70000, 0, 1180000])
+        self.assertEqual([(days[i].wd - days[i - 1].wd) % 7 for i in range(2, 8)], [1] * 6)      # a day after a day
+        self.assertEqual(days[7].day, int(L.eval("date('%d', NOW)")))
+        self.assertEqual([L.eval("FA.Ledger.Daily(3, 'Nobody-Nowhere')")[i].net for i in (1, 2, 3)], [0, 0, 0])
+
+    def test_the_calendar_module(self):
+        L.run("FA.Ledger.Add('vendor', 50000); NOW = NOW + 86400; FA.Ledger.Add('repair', -70000); NOW = NOW + 86400; FA.Ledger.Add('quest', 1180000); FA.Ledger.Add('vendor', 40)")
+        home = L.eval("FA.LedgerHome")
+        self.assertFalse(L.eval("FA.LedgerHome.Has('cal')"))
+        home.Add("cal")
+        L.run("MODS_NOW = FA.LedgerModules(nil, 724); for _, m in ipairs(MODS_NOW) do if m.key == 'cal' then CAL = m end end")
+        rows = L.eval("CAL.rows")
+        self.assertEqual((L.eval("CAL.title"), rows[1].kind, rows[1].left), ("Net gold each day", "head", "Net gold each day"))
+        self.assertEqual(rows[1].right, L.eval("(function() local d = FA.Ledger.Daily(30); return d[1].day .. ' ' .. d[1].month .. ' to ' .. d[30].day .. ' ' .. d[30].month end)()"))
+        self.assertEqual([rows[2].cells[i][1] for i in (1, 7)], ["Mon", "Sun"])
+        weeks = [rows[i] for i in range(3, len(rows) + 1)]
+        self.assertTrue(all(w.kind == "week" for w in weeks) and 5 <= len(weeks) <= 6)
+        days = [d for w in weeks for d in (w.days[i] for i in range(1, 8)) if d]
+        self.assertEqual(len(days), 30)
+        self.assertEqual([(d.text, round(d.alpha, 2)) for d in days[-3:]], [("5g", 0.15), ("-7g", 0.16), ("118g", 0.82)])
+        self.assertEqual((days[0].text, days[0].alpha), ("", 0.06))                      # a day with nothing: faint, no figure
+        self.assertEqual(L.eval("FA.LedgerLayout(CAL.rows, CAL.w)") is not None, True)
+        self.assertLessEqual(30 + 24 + 29 * len(weeks), L.eval("CAL.h") + 1)             # the weeks fit the module
+        # the stretch the window is on: a week is a week
+        L.run("FA.db.ledger.win.days = 7; for _, m in ipairs(FA.LedgerModules(nil, 724)) do if m.key == 'cal' then CAL = m end end")
+        self.assertEqual(sum(1 for w in range(3, L.eval("#CAL.rows") + 1) for i in range(1, 8) if L.eval("CAL.rows[%d].days[%d]" % (w, i))), 7)
+
+    def test_the_calendar_drawn(self):
+        L.run("FA.Ledger.Add('quest', 1180000); FA.LedgerHome.Reset(); for _, k in ipairs({ 'net', 'hand', 'cin', 'cout', 'from', 'went', 'chars' }) do FA.LedgerHome.Remove(k) end; FA.LedgerHome.Add('cal'); FA.ToggleLedger()")
+        mod = "ForeverArmouryLedger.mods[1]"
+        self.assertEqual((L.eval(mod + ".key"), L.eval(mod + ".rows[1].left.text")), ("cal", "NET GOLD EACH DAY"))
+        last = L.eval("(function() local m = %s; for n = #m.rows, 1, -1 do if m.rows[n].shown then return n end end end)()" % mod)
+        wd = L.eval("FA.Ledger.Daily(1)[1].wd")
+        self.assertEqual(L.eval("%s.rows[%d].cells[%d].text" % (mod, last, wd)), "118g")
+        self.assertEqual(L.eval("%s.rows[%d].dayText[%d].text" % (mod, last, wd)), str(int(L.eval("date('%d', NOW)"))))
+        self.assertTrue(L.eval("%s.rows[%d].dayBg[%d].shown" % (mod, last, wd)))
+        # the row used for something else: its squares put away
+        L.run("FA.LedgerHome.Remove('cal'); FA.LedgerHome.Add('from'); FA.RefreshLedger()")
+        self.assertFalse(L.eval("%s.rows[%d].shown and %s.rows[%d].dayBg[%d].shown" % (mod, last, mod, last, wd)))
+        L.run("FA.LedgerHome.Reset(); FA.ToggleLedger()")
+
+    def say(self, name):
+        return L.eval("(function() for _, it in ipairs(FA.Ledger.Items(nil)) do if it.name == '%s' then return it.say end end end)()" % name)
+
+    def test_what_is_worth_knowing(self):
+        # sold at 3g and under, run out twice over it
+        L.run("UP(1, 12359, 'Thorium Bar', 30000); UP(2, 12359, 'Thorium Bar', 28000); UP(3, 12359, 'Thorium Bar', 35000); UP(4, 12359, 'Thorium Bar', 36000); LIST()")
+        self.assertEqual(self.say("Thorium Bar"), None)
+        L.run("DOWN(1); DOWN(2); LIST(); NOW = NOW + 2 * 86400; DOWN(3); DOWN(4); LIST()")
+        self.assertEqual(self.say("Thorium Bar"), "Has not sold over 3g")
+        # run out more often than sold
+        L.run("UP(5, 2244, 'Krol Blade', 900000); LIST(); DOWN(5); LIST(); for i = 6, 8 do UP(i, 2244, 'Krol Blade', 800000) end; LIST(); NOW = NOW + 2 * 86400; for i = 6, 8 do DOWN(i) end; LIST()")
+        self.assertEqual(self.say("Krol Blade"), "Expires more often than it sells")
+        # nearly always sells
+        L.run("for i = 10, 14 do UP(i, 12360, 'Arcanite Bar', 310000) end; LIST(); for i = 10, 14 do DOWN(i) end; LIST()")
+        self.assertEqual(self.say("Arcanite Bar"), "Nearly always sells")
+        # undercut most of the time comes before it
+        L.run("UP(20, 12360, 'Arcanite Bar', 310000); LIST(); for i = 1, 5 do AUC().checks = 5; AUC().under = 4 end")
+        self.assertEqual(self.say("Arcanite Bar"), "Undercut most of the time")
+        # the day it sells best: four sold posted today, four run out posted three days on
+        L.run("for i = 30, 33 do UP(i, 8, 'Runecloth', 19000) end; LIST(); for i = 30, 33 do DOWN(i) end; LIST(); NOW = NOW + 3 * 86400")
+        L.run("for i = 34, 37 do UP(i, 8, 'Runecloth', 19000) end; LIST(); NOW = NOW + 2 * 86400; for i = 34, 37 do DOWN(i) end; LIST()")
+        self.assertRegex(self.say("Runecloth"), r"^Sells best posted on \w+day$")
+
+    def test_the_worth_knowing_column(self):
+        L.run("UP(1, 12359, 'Thorium Bar', 30000); UP(2, 12359, 'Thorium Bar', 28000); UP(3, 12359, 'Thorium Bar', 35000); UP(4, 12359, 'Thorium Bar', 36000); UP(5, 2244, 'Krol Blade', 900000); LIST()")
+        L.run("DOWN(1); DOWN(2); LIST(); NOW = NOW + 2 * 86400; DOWN(3); DOWN(4); LIST()")
+        items = L.eval("FA.LedgerItems")
+        self.assertEqual(items.Title("say"), "Worth knowing")
+        self.assertFalse(items.Shown("say"))
+        items.Set("say", True)
+        L.run("FA.db.ledger.win.sub = 'summary'; ROWS = FA.LedgerRows('auctions')")
+        head = L.eval("(function() for i, r in ipairs(ROWS) do if r.kind == 'cells' and r.header then return i end end end)()")
+        n = L.eval("#ROWS[%d].cells" % head)
+        self.assertEqual(L.eval("ROWS[%d].cells[%d][1]" % (head, n)), "Worth knowing")
+        said = {L.eval("ROWS[%d].cells[1][1]" % i): L.eval("ROWS[%d].cells[%d][1]" % (i, n)) for i in (head + 1, head + 2)}
+        self.assertEqual(said, {"Thorium Bar": "Has not sold over 3g", "Krol Blade": "-"})
+        self.assertGreater(L.eval("ROWS[%d].cols[%d]" % (head, n)), 2 * L.eval("ROWS[%d].cols[2]" % head))    # room for a sentence
+        items.Reset()
 
 
 if __name__ == "__main__":

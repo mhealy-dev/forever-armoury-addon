@@ -566,6 +566,8 @@ function Ledger.Items(days, ch)
       it = { name = rec.name, id = rec.id, posted = 0, sold = 0, expired = 0, cancelled = 0, live = 0, earned = 0, dep = 0, checks = 0, under = 0 }
       by[rec.name] = it; rows[#rows + 1] = it
     end
+    it.recs = it.recs or {}
+    it.recs[#it.recs + 1] = rec
     it.posted = it.posted + 1
     it[rec.out or "live"] = it[rec.out or "live"] + 1
     if rec.out == "sold" then it.earned = it.earned + broughtIn(rec) end
@@ -573,6 +575,8 @@ function Ledger.Items(days, ch)
     it.checks, it.under = it.checks + (rec.checks or 0), it.under + (rec.under or 0)
   end
   for _, it in ipairs(rows) do
+    it.say = Ledger.Say(it, by[it.name].recs)
+    it.recs = nil
     local ended = it.sold + it.expired + it.cancelled
     it.rate = ended > 0 and math.floor(100 * it.sold / ended + 0.5) or nil
     it.uc = it.checks > 0 and math.floor(100 * it.under / it.checks + 0.5) or nil
@@ -642,6 +646,54 @@ function Ledger.ReportName(m, g) return (MEASURE[m] or MEASURE.gnet).name .. " b
 
 local DAYS = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
 local function weekday(t) return (tonumber(date("%w", t)) + 6) % 7 + 1 end   -- 1 Monday to 7 Sunday
+--[[ The one thing most worth knowing about an item's auctions, from what the Ledger has seen of them, or nil:
+     a price it has not sold over, the day it sells best when posted, undercut most of the time, nearly always sells,
+     expires more often than it sells. it is a row of Ledger.Items before its shares are worked out; recs its auctions. ]]
+function Ledger.Say(it, recs)
+  local ended = it.sold + it.expired + it.cancelled
+  local top = 0
+  for _, rec in ipairs(recs or {}) do if rec.out == "sold" then top = math.max(top, rec.price or 0) end end
+  local over = 0
+  for _, rec in ipairs(recs or {}) do if rec.out == "expired" and (rec.price or 0) > top then over = over + 1 end end
+  if it.sold >= 2 and over >= 2 then return "Has not sold over " .. Ledger.Money(top) end
+  local done = it.sold + it.expired
+  if done >= 8 and it.sold / done < 0.9 then   -- a day whose auctions sold a fifth more often than the rest
+    local by, best, share = {}, nil, it.sold / done + 0.2
+    for _, rec in ipairs(recs) do
+      if rec.out == "sold" or rec.out == "expired" then
+        local d = weekday(rec.t)
+        by[d] = by[d] or { 0, 0 }
+        by[d][1], by[d][2] = by[d][1] + (rec.out == "sold" and 1 or 0), by[d][2] + 1
+      end
+    end
+    for d = 1, 7 do
+      if by[d] and by[d][2] >= 3 and by[d][1] / by[d][2] >= share then best, share = d, by[d][1] / by[d][2] end
+    end
+    if best then return "Sells best posted on " .. DAYS[best] end
+  end
+  if it.checks >= 5 and it.under / it.checks >= 0.6 then return "Undercut most of the time" end
+  if ended >= 5 and it.sold / ended >= 0.9 then return "Nearly always sells" end
+  if ended >= 4 and it.expired > it.sold then return "Expires more often than it sells" end
+  return nil
+end
+
+--[[ The net gold of each of the last days, the oldest first, by the player's own clock:
+     { { day = of the month, month = "Dec", wd = 1 Monday to 7 Sunday, net = copper }, ... }. ]]
+function Ledger.Daily(days, ch)
+  local list, at, now = {}, {}, time()
+  for i = days - 1, 0, -1 do
+    local t = now - i * Ledger.DAY
+    local d = { day = tonumber(date("%d", t)), month = date("%b", t), wd = weekday(t), net = 0 }
+    list[#list + 1] = d
+    at[date("%Y%m%d", t)] = d
+  end
+  for _, e in ipairs(data().gold) do
+    local d = (not ch or e.ch == ch) and at[date("%Y%m%d", e.t)]
+    if d then d.net = d.net + e.amt end
+  end
+  return list
+end
+
 --[[ What a line or an auction is grouped under, and where that group sorts: by its size (nil), or in the calendar's order. ]]
 local function groupOf(g, t, ch, kind)
   if g == "ch" then return (ch or ""):match("^[^-]+") or "" end
