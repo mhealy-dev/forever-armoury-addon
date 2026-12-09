@@ -23,6 +23,7 @@ FA.Ledger = Ledger
 
 Ledger.MAX = 5000          -- lines of gold kept; the oldest go first
 Ledger.MAX_TRADES = 500
+Ledger.MAX_AUCTIONS = 3000 -- auctions kept; the oldest that have ended go first, one that is up never
 Ledger.DAY = 86400
 --[[ The categories, in the order the Ledger lists them, each with its name for gold coming in and gold going out. ]]
 Ledger.CATS = {
@@ -76,9 +77,24 @@ function Ledger.Init()
   if type(db.ledger) ~= "table" then db.ledger = {} end
   for _, key in ipairs({ "gold", "trades", "chars", "auctions", "prices" }) do if type(db.ledger[key]) ~= "table" then db.ledger[key] = {} end end
   for _, rec in ipairs(db.ledger.auctions) do if type(rec) == "table" then rec.trend = nil end end   -- left there by an earlier build
+  -- an entry that isn't one (a hand edit, a file cut short) is dropped: every list is read on the word of its fields
+  local function keep(list, good)
+    local n = 0
+    for i = 1, #list do
+      local e = list[i]
+      if type(e) == "table" and type(e.t) == "number" and good(e) then n = n + 1; list[n] = e end
+    end
+    for i = #list, n + 1, -1 do list[i] = nil end
+  end
+  keep(db.ledger.gold, function(e) return type(e.amt) == "number" and type(e.cat) == "string" end)
+  keep(db.ledger.trades, function(e) return type(e.gave) == "table" and type(e.got) == "table" and type(e.money) == "number" end)
+  keep(db.ledger.auctions, function(e) return type(e.name) == "string" and type(e.price) == "number" and type(e.qty) == "number" end)
   local oldest = math.floor((time and time() or 0) / 86400) - 90
-  for _, days in pairs(db.ledger.prices) do
-    if type(days) == "table" then for day in pairs(days) do if type(day) ~= "number" or day < oldest then days[day] = nil end end end
+  for item, days in pairs(db.ledger.prices) do
+    if type(days) == "table" then
+      for day, low in pairs(days) do if type(day) ~= "number" or day < oldest or type(low) ~= "number" then days[day] = nil end end
+      if next(days) == nil then db.ledger.prices[item] = nil end
+    else db.ledger.prices[item] = nil end
   end
   return db.ledger
 end
@@ -107,7 +123,11 @@ function Ledger.Add(cat, amt, note, item)
     for i = #gold, math.max(1, #gold - 50), -1 do
       local e = gold[i]
       if dayOf(e.t) ~= dayOf(t) then break end
-      if e.cat == "loot" and e.ch == ch and (e.amt > 0) == (amt > 0) then e.amt = e.amt + amt; e.t = t; return e end
+      if e.cat == "loot" and e.ch == ch and (e.amt > 0) == (amt > 0) then
+        e.amt = e.amt + amt; e.t = t
+        if i < #gold then table.remove(gold, i); gold[#gold + 1] = e end   -- last, as the newest: the list is in order of time
+        return e
+      end
     end
   end
   local e = { t = t, ch = ch, cat = CAT[cat] and cat or "other", amt = amt, note = note, item = item }
@@ -131,7 +151,8 @@ function Ledger.Why(delta)
     s = fresh("post")
     if s and delta < 0 then
       soon.post = nil
-      if wantDeposit then setDeposit(wantDeposit, -delta); wantDeposit = nil else lastDeposit = -delta end
+      if wantDeposit and wantDeposit.till >= now() then setDeposit(wantDeposit.a, -delta) else lastDeposit = -delta end
+      wantDeposit = nil
       return "auctions", "Deposit"
     end
     return "auctions", delta < 0 and "Paid at the auction house" or nil
@@ -139,7 +160,7 @@ function Ledger.Why(delta)
   if open.mail then
     s = fresh("invoice")
     if s then soon.invoice = nil; return "auctions", s.note, s.item end
-    return "mail", delta < 0 and "Postage" or nil
+    return "mail"   -- out: postage, gold sent or a C.O.D. paid; the game doesn't say which
   end
   if fresh("loot") and delta > 0 then return "loot" end
   return "other"
@@ -147,7 +168,9 @@ end
 
 --[[ The trade as it stands, read while its window is still up: both sides' six items, the enchant slot and the money. ]]
 function Ledger.ReadTrade()
-  local trade = { who = (GetUnitName and GetUnitName("NPC")) or (UnitName and UnitName("NPC")) or "?", gave = {}, got = {} }
+  local who = (GetUnitName and GetUnitName("NPC")) or (UnitName and UnitName("NPC"))
+  if issecretvalue and issecretvalue(who) then who = nil end   -- a name the game keeps secret can't be kept or written
+  local trade = { who = who or "?", gave = {}, got = {} }
   local slots = MAX_TRADE_ITEMS or 7
   for slot = 1, slots - 1 do
     local name, _, count, _, _, _, _, id = GetTradePlayerItemInfo(slot)
@@ -186,8 +209,8 @@ function Ledger.MailTaken(index)
   if kind == "seller" and item then
     mark("invoice", "Sold", item)
     local _, _, _, bid, _, deposit, cut = GetInboxInvoiceInfo(index)
-    paid(item, (tonumber(bid) or 0) + (tonumber(deposit) or 0) - (tonumber(cut) or 0))
-  elseif kind == "buyer" and item then mark("invoice", "Outbid, gold returned", item) end
+    paid(item, (tonumber(bid) or 0) + (tonumber(deposit) or 0) - (tonumber(cut) or 0), tonumber(bid))
+  end   -- a "buyer" invoice is an item bought: its letter has the item and no gold
 end
 
 local TRADE_DONE = ERR_TRADE_COMPLETE or "Trade complete."
@@ -199,7 +222,7 @@ local TRADE_DONE = ERR_TRADE_COMPLETE or "Trade complete."
      as told. A sale's letter settles a guess: an auction thought to have run out that the letter says sold. ]]
 local function auctionById(auctionID, ch)
   local list = data().auctions
-  for i = #list, math.max(1, #list - 800), -1 do
+  for i = #list, 1, -1 do
     if list[i].a == auctionID and list[i].ch == ch then return list[i] end
   end
 end
@@ -255,6 +278,10 @@ function Ledger.ReadOwned()
         rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
         if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
         list[#list + 1] = rec
+        local i = 1
+        while #list > Ledger.MAX_AUCTIONS and i <= #list do
+          if list[i].out then table.remove(list, i) else i = i + 1 end
+        end
       end
       -- listed after all: an ending that was only worked out (another auction house's list, a list that came empty) is taken back
       if rec.out and rec.guess and o.status ~= 1 then rec.out, rec.done, rec.guess = nil, nil, nil end
@@ -263,7 +290,7 @@ function Ledger.ReadOwned()
     end
   end
   if AH.HasFullOwnedAuctionResults and not AH.HasFullOwnedAuctionResults() then return end   -- part of the list: nothing can be called gone
-  for i = #list, math.max(1, #list - 800), -1 do
+  for i = #list, 1, -1 do
     local rec = list[i]
     if rec.ch == ch and not rec.out and not seen[rec.a] then
       if rec.ends and rec.ends <= t then finish(rec, "expired", true) else finish(rec, "sold", true) end
@@ -273,8 +300,9 @@ end
 
 --[[ Somebody else's lowest price for an item was seen (nil: nobody else is selling it). It is the day's price for the
      trend if it is the lowest seen that day, and a check of each auction of the item that is up: undercut or not. ]]
-function Ledger.Seen(itemID, low)
+function Ledger.Seen(itemID, low, suffix)
   if not itemID then return end
+  suffix = suffix or 0
   local db = data()
   if low and low > 0 then
     local day = dayOf(time())
@@ -282,9 +310,9 @@ function Ledger.Seen(itemID, low)
     local was = db.prices[itemID][day]
     if not was or low < was then db.prices[itemID][day] = low end
   end
-  for i = #db.auctions, math.max(1, #db.auctions - 800), -1 do
+  for i = #db.auctions, 1, -1 do
     local rec = db.auctions[i]
-    if rec.id == itemID and not rec.out then
+    if rec.id == itemID and not rec.out and ((rec.k and rec.k[3]) or 0) == suffix then   -- "of the Eagle" is not "of the Monkey"
       rec.checks, rec.low, rec.ck = (rec.checks or 0) + 1, low, time()
       if low and low > 0 and low < rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time() end
     end
@@ -298,18 +326,19 @@ Ledger.CHECK_GAP, Ledger.CHECK_EVERY = 3, 300
 function Ledger.ChecksOn() return data().checks ~= false end
 local function due()
   local list, ch, t, keys, had = data().auctions, Ledger.Char(), time(), {}, {}
-  for i = #list, math.max(1, #list - 800), -1 do
+  for i = #list, 1, -1 do
     local rec = list[i]
-    if rec.ch == ch and not rec.out and rec.k and not had[rec.id] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY) then
-      had[rec.id] = true
+    local one = rec.k and (rec.id .. ":" .. (rec.k[3] or 0))
+    if rec.ch == ch and not rec.out and rec.k and not had[one] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY) then
+      had[one] = true
       keys[#keys + 1] = { itemID = rec.k[1], itemLevel = rec.k[2], itemSuffix = rec.k[3], battlePetSpeciesID = rec.k[4] }
     end
   end
   return keys
 end
-local function asked(itemID)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not
+local function asked(itemID, suffix)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not
   local list, t = data().auctions, time()
-  for i = #list, math.max(1, #list - 800), -1 do if list[i].id == itemID and not list[i].out then list[i].ck = t end end
+  for i = #list, 1, -1 do if list[i].id == itemID and not list[i].out and ((list[i].k and list[i].k[3]) or 0) == (suffix or 0) then list[i].ck = t end end
 end
 --[[ Whether a search of the Ledger's own would go unseen. The game's lists of an item's or a commodity's auctions are
      redrawn from the top by any search's answer, so none is sent while the player has one of them up; the Ledger's own
@@ -338,7 +367,7 @@ function Ledger.PlanChecks()
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
     if #queue > 0 and Ledger.Quiet() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
-      asked(key.itemID)
+      asked(key.itemID, key.itemSuffix)
       pcall(AH.SendSearchQuery, key, sorts, false)
     end
     C_Timer.After(Ledger.CHECK_GAP, step)
@@ -365,13 +394,16 @@ local function lowestOther(count, get)
 end
 
 --[[ A sale's letter: the auction it pays for is marked sold, with the gold the letter carries. ]]
-paid = function(item, got)
-  local list, ch, found = data().auctions, Ledger.Char(), nil
-  for i = #list, math.max(1, #list - 800), -1 do
+paid = function(item, got, bid)
+  local list, ch, found, rank = data().auctions, Ledger.Char(), nil, 0
+  for i = #list, 1, -1 do
     local rec = list[i]
     if rec.ch == ch and rec.name == item and not rec.got then
-      if rec.out == "sold" then found = rec; break end                       -- the newest sale not yet paid
-      if rec.out == "expired" and rec.guess and not found then found = rec end   -- else one only thought to have run out
+      -- best: a sale at the letter's price; then the newest sale not yet paid; then one only thought to have run out
+      local same = bid and bid > 0 and math.abs(rec.price * rec.qty - bid) < 1
+      local r = (rec.out == "sold" and 2 or (rec.out == "expired" and rec.guess and 1 or 0))
+      if r > 0 and same then r = r + 2 end
+      if r > rank then found, rank = rec, r end
     end
   end
   if found then found.out, found.guess, found.got = "sold", nil, got end
@@ -430,7 +462,7 @@ function Ledger.OnEvent(event, a, b, c)
       local dep = lastDeposit
       lastDeposit = nil
       setDeposit(a, dep)
-    else wantDeposit = a end
+    else wantDeposit = { a = a, till = now() + GRACE } end   -- its deposit is the next gold out, if it comes at once
   elseif event == "AUCTION_CANCELED" or event == "AUCTION_HOUSE_AUCTIONS_EXPIRED" then
     local rec = auctionById(a, Ledger.Char())
     if rec and (not rec.out or rec.guess) then finish(rec, event == "AUCTION_CANCELED" and "cancelled" or "expired") end
@@ -442,7 +474,7 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
     if AH and AH.GetNumItemSearchResults and type(a) == "table" and a.itemID then
-      Ledger.Seen(a.itemID, lowestOther(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end))
+      Ledger.Seen(a.itemID, lowestOther(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end), a.itemSuffix)
     end
   end
 end

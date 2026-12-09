@@ -5334,7 +5334,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(), ("loot", 1500, None, None))
         L.run("EVENT('MERCHANT_SHOW'); PAY(40); EVENT('MERCHANT_CLOSED'); EVENT('CHAT_MSG_MONEY'); PAY(200)")
         self.assertEqual(self.count(), 2)            # joined across the vendor's line
-        self.assertEqual(self.gold(1)[1], 1700)
+        self.assertEqual((self.gold()[1], L.eval("FA.db.ledger.gold[1].cat")), (1700, "vendor"))   # and last, as the newest
         L.run("NOW = NOW + 86400; EVENT('CHAT_MSG_MONEY'); PAY(100)")
         self.assertEqual(self.count(), 3)            # the next day has its own
         L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD'); EVENT('CHAT_MSG_MONEY'); PAY(100)")
@@ -5347,9 +5347,9 @@ class Ledger(unittest.TestCase):
         L.run("TakeInboxMoney(5); PAY(700)")          # a letter with no invoice: a friend's gold
         self.assertEqual(self.gold(), ("mail", 700, None, None))
         L.run("PAY(-30)")
-        self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
+        self.assertEqual(self.gold(), ("mail", -30, None, None))             # postage, gold sent or a C.O.D.: the game doesn't say
         L.run("INVOICE[1] = { kind = 'buyer', item = 'Thorium Bar' }; AutoLootMailItem(1); PAY(27500)")
-        self.assertEqual(self.gold(), ("auctions", 27500, "Outbid, gold returned", "Thorium Bar"))
+        self.assertEqual(self.gold(), ("mail", 27500, None, None))           # a "buyer" invoice is an item bought: it names no gold
 
     def test_money_at_the_auction_house(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-1500); EVENT('AUCTION_HOUSE_CLOSED')")
@@ -5623,6 +5623,35 @@ class LedgerAuctions(unittest.TestCase):
         self.assertTrue(L.eval("FA.Ledger.Quiet()"))
         L.run("C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
 
+    def test_the_list_is_kept_to_a_size_and_an_auction_that_is_up_is_never_lost(self):
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); WAS_MAX = FA.Ledger.MAX_AUCTIONS; FA.Ledger.MAX_AUCTIONS = 20")
+        L.run("for i = 2, 40 do OWNED = { OWNED[1] }; UP(i, 12359, 'Thorium Bar', 27500, 20); LIST(); EVENT('AUCTION_CANCELED', i) end")
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC(1).a"), L.eval("AUC(1).out")), (20, 1, None))
+        L.run("OWNED = { OWNED[1] }; LIST()")                                        # found again, however far back: not written twice
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("FA.Ledger.LiveSum().up")), (20, 1))
+        L.run("FA.Ledger.MAX_AUCTIONS = WAS_MAX")
+
+    def test_a_damaged_save_is_put_right_on_load(self):
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); PAY(-5)")
+        L.run("local d = FA.db.ledger; table.insert(d.auctions, 1, 'x'); d.auctions[#d.auctions + 1] = { t = 1 }; table.insert(d.gold, 1, 7); d.gold[#d.gold + 1] = { t = 'x', amt = 1, cat = 'loot' }; d.trades[1] = { t = 5 }; d.prices[1] = 'x'; d.prices[2] = { [NOW / 86400 - NOW / 86400 % 1] = 'y' }")
+        L.run("FA.Ledger.Init()")
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().a"), L.eval("#FA.db.ledger.gold"), L.eval("#FA.db.ledger.trades"), L.eval("FA.db.ledger.prices[1]"), L.eval("FA.db.ledger.prices[2]")), (1, 1, 1, 0, None, None))
+
+    def test_a_check_answers_for_its_own_suffix_and_a_letter_for_its_own_price(self):
+        L.run("UP(1, 9999, 'Sage Robe of the Eagle', 50000); OWNED[1].itemKey.itemSuffix = 5; UP(2, 9999, 'Sage Robe of the Monkey', 90000); OWNED[2].itemKey.itemSuffix = 7; LIST()")
+        L.run("WAS_N, WAS_I = C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo; C_AuctionHouse.GetNumItemSearchResults = function() return 1 end; C_AuctionHouse.GetItemSearchResultInfo = function() return { buyoutAmount = 40000, quantity = 1 } end; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemSuffix = 5 })")
+        self.assertEqual((L.eval("AUC(1).low"), L.eval("AUC(2).low"), L.eval("AUC(2).checks")), (40000, None, 0))
+        L.run("C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo = WAS_N, WAS_I")
+        # two sales of one name: the letter for 31g settles the 31g one, not the newer
+        L.run("AUCTION_RESET(); UP(3, 12360, 'Arcanite Bar', 310000); UP(4, 12360, 'Arcanite Bar', 330000); LIST(); OWNED[1].status = 1; OWNED[2].status = 1; LIST()")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got")), (310000 + 0 - 15500, None))
+
+    def test_a_deposit_waits_only_a_moment_for_its_auction(self):
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); NOW = NOW + 60; C_AuctionHouse.PostItem = C_AuctionHouse.PostItem or function() end")
+        L.run("UP(2, 12359, 'Thorium Bar', 27500, 20); FA.Ledger.Hook(); C_AuctionHouse.PostItem(); PAY(-900); LIST()")
+        self.assertEqual((L.eval("AUC(1).dep"), L.eval("AUC(2).dep")), (None, 900))   # the minute-old auction didn't take the new one's deposit
+
     def test_a_secret_name_is_no_name(self):
         # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
         L.run("SECRET = {}; issecretvalue = function(v) return v == SECRET end; WAS_ZONE = GetRealZoneText; GetRealZoneText = function(id) return id == 1 and SECRET or 'Deadmines' end")
@@ -5735,7 +5764,7 @@ class LedgerAuctions(unittest.TestCase):
         self.assertEqual(L.eval("FA.Ledger.Trend(12360, 2)"), None)   # one day's price is no trend
         self.assertEqual(L.eval("FA.Ledger.Trend(999)"), None)
         L.run("NOW = NOW + 100 * 86400; FA.Ledger.Init()")
-        self.assertEqual(L.eval("next(FA.db.ledger.prices[12360])"), None)   # prices older than 90 days go
+        self.assertEqual(L.eval("FA.db.ledger.prices[12360]"), None)   # prices older than 90 days go
 
     def test_the_auctions_by_item_and_summed(self):
         L.run("C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); UP(1, 12360, 'Arcanite Bar', 310000); LIST()")
