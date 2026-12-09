@@ -229,7 +229,8 @@ local function makePanel()
   end)
 end
 
-StaticPopupDialogs = StaticPopupDialogs or {}
+-- Only entries are added to the game's table of dialogs. Assigning the table itself, even to itself, marks it as
+-- the addon's, and everything of the game's that then reads it (the Escape key first of all) is blocked.
 StaticPopupDialogs["FOREVERARMOURY_FORGET"] = {
   text = "Forget the build %s on this account?", button1 = YES or "Yes", button2 = NO or "No",
   OnAccept = function(self, data) if data then FA.ForgetBuild(data.cls, data.id); FA.Refresh() end end,

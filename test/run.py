@@ -4,10 +4,12 @@ a Legacy plan code read and written, the game's trait nodes turned into trees of
 talent tree, the next pieces of a gear route against what the character wears and carries, and a Legacy plan bought across
 the three Legacy trees' configs. Run with `python test/run.py` (needs `pip install lupa`). The game's Lua
 is 5.1; LuaJIT's is used when lupa has it, else lupa's default."""
+import glob
 import importlib.util
 import json
 import locale
 import os
+import re
 import sys
 import unittest
 
@@ -6697,6 +6699,31 @@ class UILedgerRules(unittest.TestCase):
         self.assertEqual(L.eval("%s.shownRows[%d].left" % (page, n + 1)), "About Krol Blade")
         self.assertEqual(L.eval("%s.rows[%d].left.text" % (page, n + 1)), "ABOUT KROL BLADE")
         L.run("%s.rows[%d].scripts.OnMouseUp(%s.rows[%d]); FA.ShowLedgerTab(false)" % (page, n, page, n))
+
+
+class Globals(unittest.TestCase):
+    """The addon writes no global of the game's. A global the addon assigns is marked as the addon's, and the game's own
+    code that reads it afterwards is blocked from protected actions (StaticPopupDialogs: the Escape key, logging out)."""
+
+    OWN = re.compile(r"^(ForeverArmoury\w*|SLASH_FOREVERARMOURY\d)$")
+
+    def test_no_file_assigns_a_global_of_the_games(self):
+        found = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "*.lua"))):
+            with open(path, encoding="utf-8") as f:
+                text = re.sub(r"--\[\[.*?\]\]", "", f.read(), flags=re.S)
+            own = set()     # the file's own locals named before they are given a value: local a, b
+            for names in re.findall(r"^local\s+(?!function)([\w\s,]+?)\s*(?:=|$)", text, flags=re.M):
+                own.update(x.strip() for x in names.split(","))
+            for n, line in enumerate(text.split("\n"), 1):
+                line = re.sub(r"--.*", "", line)
+                # at the start of a line with no indent: a file's own top level, where a name with no "local" is a global
+                m = re.match(r"([A-Za-z_]\w*)\s*=(?!=)", line) or re.match(r"function\s+([A-Za-z_]\w*)\s*\(", line)
+                if m and not self.OWN.match(m.group(1)) and m.group(1) not in own:
+                    found.append("%s:%d %s" % (os.path.basename(path), n, m.group(1)))
+                if re.search(r"\b(setglobal|_G\s*\[[^\]]+\]\s*=(?!=)|_G\.(?!ForeverArmoury\b)\w+\s*=(?!=))", line):
+                    found.append("%s:%d %s" % (os.path.basename(path), n, line.strip()[:60]))
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":
