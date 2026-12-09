@@ -1,4 +1,4 @@
---[[ The Ledger window (FA.ToggleLedger, /fa ledger): Overview, Gold and Trades, drawn from what Ledger.lua wrote down.
+--[[ The Ledger window (FA.ToggleLedger, /fa ledger): Overview, Gold, Trades and Auctions (Summary, Sales, Items), drawn from what Ledger.lua wrote down.
 
      Its own window on the screen: dragged by its top bar, resized by its bottom right corner, faded with the slider in
      the bar. Its controls are plain words with a gold line under the one that is on; nothing is boxed. A page is a list
@@ -13,11 +13,16 @@ local C = {
   mut = { 0.588, 0.553, 0.494 }, rule = { 0.169, 0.149, 0.129 }, gold = { 0.851, 0.698, 0.373 }, good = { 0.549, 0.749, 0.478 },
   bad = { 0.824, 0.439, 0.373 }, track = { 0.149, 0.133, 0.114 },
 }
-local TABS = { { "home", "Overview" }, { "gold", "Gold" }, { "trades", "Trades" } }
+local TABS = { { "home", "Overview" }, { "gold", "Gold" }, { "trades", "Trades" }, { "auctions", "Auctions" } }
+local SUBS = { { "summary", "Summary" }, { "sales", "Sales" }, { "items", "Items" } }
+local SUB_H = 28
+--[[ The columns of Your items, each a share of the width; the first is the item, the rest stand to the right. ]]
+local COLS = { 0.27, 0.15, 0.11, 0.13, 0.10, 0.11, 0.13 }
+local HEADINGS = { "Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned" }
 local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
 local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
 local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 40
-local DEFAULT = { tab = "home", days = 30, w = 760, h = 520, alpha = 1 }
+local DEFAULT = { tab = "home", sub = "summary", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
 local function win()
@@ -83,6 +88,68 @@ function PAGE.trades(rows, ch)
   end
 end
 
+local function itemIcon(id)
+  local icon = C_Item and C_Item.GetItemIconByID or GetItemIcon
+  return id and icon and icon(id) or false
+end
+local function trendWords(trend)
+  if not trend then return "-" end
+  if trend.pct == 0 then return "Level" end
+  return (trend.pct > 0 and "Up " or "Down ") .. math.abs(trend.pct) .. "%"
+end
+local function trendColor(trend) return trend and trend.pct ~= 0 and (trend.pct > 0 and C.good or C.bad) or C.mut end
+
+local AUCTIONS = {}
+function AUCTIONS.summary(rows, ch)
+  local d, span = days(), SPAN[win().days]
+  local sum, items = Ledger.AuctionSum(d, ch), Ledger.Items(d, ch)
+  local ended = sum.sold + sum.expired + sum.cancelled
+  rows[#rows + 1] = { kind = "stat", left = "Earned from auctions", right = Ledger.Money(sum.earned), sub = span, at = 1, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Auctions sold", right = Ledger.InTen(sum.rate) or "None ended", sub = sum.sold .. " of " .. ended .. " ended", at = 2, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Deposits paid", right = Ledger.Money(sum.dep), sub = sum.live == 1 and "1 auction up now" or (sum.live .. " auctions up now"), at = 3, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Time undercut", right = sum.uc and (sum.uc .. "%") or "No checks", color = sum.uc and sum.uc >= 50 and C.bad or nil,
+    sub = sum.checks == 1 and "from 1 check at the auction house" or ("from " .. sum.checks .. " checks at the auction house"), at = 4, of = 4 }
+  rows[#rows + 1] = { kind = "head", left = "Your items" }
+  if #items == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions in " .. span .. "." }; return end
+  local header = { kind = "cells", header = true, cells = {} }
+  for i, title in ipairs(HEADINGS) do header.cells[i] = { title } end
+  rows[#rows + 1] = header
+  for _, it in ipairs(items) do
+    local trend = Ledger.Trend(it.id, d)
+    rows[#rows + 1] = { kind = "cells", icon = itemIcon(it.id), bar = it.rate and it.rate / 100 or nil, cells = {
+      { it.name }, { Ledger.InTen(it.rate) or "Still up" }, { it.sold .. " of " .. it.posted }, { trendWords(trend), trendColor(trend) },
+      { it.uc and (it.uc .. "%") or "-", it.uc and it.uc >= 50 and C.bad or nil }, { Ledger.Money(it.dep) }, { it.earned > 0 and Ledger.Money(it.earned) or "-", C.hi } } }
+  end
+end
+local ENDED = { sold = "Sold", expired = "Expired", cancelled = "Cancelled" }
+function AUCTIONS.sales(rows, ch)
+  local sales = Ledger.Sales(days(), ch)
+  rows[#rows + 1] = { kind = "head", left = "Every auction that ended, newest first" }
+  if #sales == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions ended in " .. SPAN[win().days] .. "." } end
+  for i = 1, math.min(#sales, 400) do
+    local rec = sales[i]
+    local sold = rec.out == "sold"
+    rows[#rows + 1] = { kind = "line", icon = itemIcon(rec.id), left = rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or ""),
+      sub = ENDED[rec.out] .. "  " .. when(rec.done) .. "  " .. short(rec.ch),
+      right = sold and ("+" .. Ledger.Money(rec.got or rec.price * (rec.qty or 1))) or ENDED[rec.out], color = sold and C.good or (rec.out == "expired" and C.bad or C.mut) }
+  end
+end
+function AUCTIONS.items(rows, ch)
+  local d = days()
+  local items = Ledger.Items(d, ch)
+  if #items == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions in " .. SPAN[win().days] .. "." } end
+  for _, it in ipairs(items) do
+    local trend = Ledger.Trend(it.id, d)
+    rows[#rows + 1] = { kind = "head", left = it.name, right = Ledger.InTen(it.rate) or "Still up", color = it.rate and (it.rate >= 75 and C.good or (it.rate < 45 and C.bad or C.gold)) or C.mut }
+    rows[#rows + 1] = { kind = "line", icon = itemIcon(it.id), left = "Sold " .. it.sold .. " of " .. it.posted .. (it.avg and (", for about " .. Ledger.Money(it.avg)) or ""),
+      sub = it.expired .. " expired  " .. it.cancelled .. " cancelled  " .. it.live .. " up now  " .. Ledger.Money(it.dep) .. " in deposits",
+      right = it.earned > 0 and Ledger.Money(it.earned) or "-", color = C.hi, bar = it.rate and it.rate / 100 or nil }
+    rows[#rows + 1] = { kind = "line", left = "Price trend", right = trend and (trendWords(trend) .. ", from " .. Ledger.Money(trend.from) .. " to " .. Ledger.Money(trend.to)) or "Not seen on two days yet", color = trendColor(trend) }
+    rows[#rows + 1] = { kind = "line", left = "Time undercut", right = it.uc and (it.uc .. "% of " .. it.checks .. (it.checks == 1 and " check" or " checks")) or "No checks yet", color = it.uc and it.uc >= 50 and C.bad or C.mut }
+  end
+end
+function PAGE.auctions(rows, ch) AUCTIONS[AUCTIONS[win().sub] and win().sub or "summary"](rows, ch) end
+
 function FA.LedgerRows(tab, ch)
   local rows = {}
   PAGE[PAGE[tab] and tab or "home"](rows, ch)
@@ -120,8 +187,8 @@ local function word(parent, label, onClick)
   return b
 end
 
-local ROW_H = { stat = 70, head = 30, line = 22, note = 24 }
-local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind == "line" and r.bar) and 7 or 0) end
+local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24 }
+local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
 
 local function makeRow(parent)
   local f = CreateFrame("Frame", nil, parent)
@@ -133,12 +200,37 @@ local function makeRow(parent)
   f.rule, f.track, f.fill = f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "ARTWORK")
   paint(f.rule, C.rule); paint(f.track, C.track)
   f.rule:SetHeight(1); f.track:SetHeight(3); f.fill:SetHeight(3)
+  f.cells = {}
+  for i = 1, #COLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
   return f
 end
 
 local function drawRow(f, r, width)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
+  for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
   local c = r.color or C.tx
+  if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
+    local x = 0
+    for i, cell in ipairs(r.cells) do
+      local fs, w = f.cells[i], COLS[i] * width
+      local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
+      local inset = (i == 1 and r.icon ~= nil) and 22 or 0
+      fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
+      fs:SetPoint("TOPLEFT", x + inset, -5)
+      fs:SetWidth(w - inset - (i == 1 and 8 or 0))
+      fs:SetText(r.header and cell[1]:upper() or cell[1])
+      fs:SetTextColor(tone[1], tone[2], tone[3])
+      fs:Show()
+      x = x + w
+    end
+    if r.icon then f.icon:SetPoint("TOPLEFT", 0, -3); f.icon:SetTexture(r.icon); f.icon:Show() end
+    if r.header then f.rule:SetPoint("BOTTOMLEFT", 0, 1); f.rule:SetPoint("BOTTOMRIGHT", 0, 1); f.rule:Show() end
+    if r.bar then
+      f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
+      paint(f.fill, C.good); f.fill:SetPoint("BOTTOMLEFT", 0, 3); f.fill:SetWidth(math.max(1, width * math.min(1, r.bar))); f.fill:Show()
+    end
+    return
+  end
   if r.kind == "stat" then
     f.left:SetPoint("TOPLEFT", 0, -8); f.left:SetText(r.left:upper()); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
     c = r.color or C.hi
@@ -203,8 +295,14 @@ function FA.RefreshLedger()
   for _, b in ipairs(window.tabs) do b:Light(b.key == w.tab) end
   for _, b in ipairs(window.periods) do b:Light(b.key == w.days) end
   window.who.label:SetText(state.ch and short(state.ch) or "All characters")
+  local subs = w.tab == "auctions"
+  for _, b in ipairs(window.subs) do b:SetShown(subs); b:Light(b.key == w.sub) end
+  local top = BAR_H + PAD + (subs and SUB_H or 0)
+  window.view:ClearAllPoints()
+  window.view:SetPoint("TOPLEFT", PAD, -top)
+  window.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
   local rows = FA.LedgerRows(w.tab, state.ch)
-  local width, height = w.w - PAD * 2, w.h - BAR_H - PAD * 2
+  local width, height = w.w - PAD * 2, w.h - top - PAD
   local placed, total = layout(rows, width)
   scroll = math.max(0, math.min(scroll, total - height))
   window.content:ClearAllPoints()
@@ -324,6 +422,17 @@ local function build()
     FA.RefreshLedger()
   end)
   f.content = CreateFrame("Frame", nil, view)
+  f.view = view
+  -- the Auctions tab's own pages, as words under the bar
+  f.subs = {}
+  local sx = PAD
+  for _, t in ipairs(SUBS) do
+    local b = word(f, t[2], function() win().sub = t[1]; scroll = 0; FA.RefreshLedger() end)
+    b.key = t[1]
+    b:SetPoint("TOPLEFT", sx, -BAR_H - 8)
+    sx = sx + #t[2] * 6.4 + 22
+    f.subs[#f.subs + 1] = b
+  end
   f.rows = {}
 
   -- the corner: dragged to resize
