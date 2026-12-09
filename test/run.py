@@ -5680,12 +5680,13 @@ class UILedgerAuctions(unittest.TestCase):
             ("Earned from auctions", "31g", "the last 30 days"), ("Auctions sold", "5 in 10 sold", "1 of 2 ended"),
             ("Deposits paid", "0c", "1 auction up now"), ("Time undercut", "50%", "from 4 checks at the auction house")])
         self.assertEqual(rows[4].left, "Your items")
-        self.assertEqual(self.cells(rows[5]), ["Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned"])
-        self.assertTrue(rows[5].header)
-        self.assertEqual(self.cells(rows[6]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "0c", "31g"])
-        self.assertEqual((rows[6].icon, rows[6].bar), ("icon12360", 0.5))
-        self.assertEqual(self.cells(rows[7]), ["Thorium Bar", "Still up", "0 of 1", "-", "-", "0c", "-"])
-        self.assertEqual(rows[7].bar, None)
+        self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Selling well", "Selling slowly", "Not selling", "Undercut", "Columns"])
+        self.assertEqual(self.cells(rows[6]), ["Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned"])
+        self.assertTrue(rows[6].header)
+        self.assertEqual(self.cells(rows[7]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "0c", "31g"])
+        self.assertEqual((rows[7].icon, rows[7].bar), ("icon12360", 0.5))
+        self.assertEqual(self.cells(rows[8]), ["Thorium Bar", "Still up", "0 of 1", "-", "-", "0c", "-"])
+        self.assertEqual(rows[8].bar, None)
 
     def test_the_sales(self):
         rows = self.rows("sales")
@@ -5713,8 +5714,8 @@ class UILedgerAuctions(unittest.TestCase):
         L.run("ForeverArmouryLedger.tabs[4].scripts.OnClick()")
         self.assertEqual(L.eval("FA.db.ledger.win.tab"), "auctions")
         self.assertTrue(L.eval("ForeverArmouryLedger.subs[1].shown"))
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[7].cells[4].text"), "Up 15%")
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[6].cells[1].text"), "ITEM")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[8].cells[4].text"), "Up 15%")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[7].cells[1].text"), "ITEM")
         L.run("ForeverArmouryLedger.subs[2].scripts.OnClick()")
         self.assertEqual(L.eval("FA.db.ledger.win.sub"), "sales")
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.text"), "EVERY AUCTION THAT ENDED, NEWEST FIRST")
@@ -6150,6 +6151,110 @@ class UILedgerHome(unittest.TestCase):
         self.assertEqual(at[4:9], [(0, 70), (0, 100), (374, 70), (374, 100), (374, 129)])
         self.assertEqual(at[9], (0, 158))
         self.assertEqual(total, 158 + 30 + 29)
+
+
+class UILedgerItems(unittest.TestCase):
+    """Your items: the columns chosen, the order by a heading, the quick filters, and the list of columns in the window."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
+        # Arcanite Bar: 3 of 4 sold; Thorium Bar: 1 of 3 sold, undercut on every check; Rugged Leather: still up
+        L.run("for i = 1, 4 do UP(i, 12360, 'Arcanite Bar', 300000) end; for i = 5, 7 do UP(i, 12359, 'Thorium Bar', 27500, 20) end; UP(8, 8170, 'Rugged Leather', 5000); LIST()")
+        L.run("FA.Ledger.Seen(12359, 20000); FA.Ledger.Seen(12360, 400000)")
+        L.run("for i = 1, 3 do OWNED[i].status = 1 end; OWNED[5].status = 1; EVENT('AUCTION_HOUSE_AUCTIONS_EXPIRED', 4); EVENT('AUCTION_CANCELED', 6); EVENT('AUCTION_HOUSE_AUCTIONS_EXPIRED', 7); DOWN(4); DOWN(6); DOWN(7); LIST()")
+        L.run("FA.db.ledger.win.sub = 'summary'")
+
+    def table(self):
+        rows = L.eval("FA.LedgerRows('auctions')")
+        rows = [rows[i] for i in range(1, len(rows) + 1)]
+        at = next(i for i, r in enumerate(rows) if r.kind == "words")
+        cells = lambda r: [r.cells[i][1] for i in range(1, len(r.cells) + 1)]
+        return rows[at], cells(rows[at + 1]), [cells(r) if r.kind == "cells" else r.left for r in rows[at + 2:]], rows[at + 1]
+
+    def names(self):
+        return [r[0] if isinstance(r, list) else r for r in self.table()[2]]
+
+    def test_the_order_by_a_heading(self):
+        items = L.eval("FA.LedgerItems")
+        self.assertEqual(self.names(), ["Arcanite Bar", "Thorium Bar", "Rugged Leather"])          # most gold first to start
+        header = self.table()[3]
+        self.assertEqual([header.cells[i].sorted for i in range(1, 8)], [None, None, None, None, None, None, "desc"])
+        items.Sort("earned")
+        self.assertEqual(self.names(), ["Rugged Leather", "Thorium Bar", "Arcanite Bar"])          # the same heading again: turned round
+        items.Sort("uc")
+        self.assertEqual(self.names(), ["Thorium Bar", "Arcanite Bar", "Rugged Leather"])          # another: highest first
+        items.Sort("item")
+        self.assertEqual(self.names(), ["Arcanite Bar", "Rugged Leather", "Thorium Bar"])          # names from A
+        self.assertEqual(self.table()[3].cells[1].sorted, "asc")
+        items.Sort("item")
+        self.assertEqual(self.names(), ["Thorium Bar", "Rugged Leather", "Arcanite Bar"])
+        items.Sort("nonsense")
+        self.assertEqual(L.eval("FA.db.ledger.win.isort"), "item")
+
+    def test_the_quick_filters(self):
+        items = L.eval("FA.LedgerItems")
+        items.Quick("well")
+        self.assertEqual(self.names(), ["Arcanite Bar"])
+        items.Quick("dead")
+        self.assertEqual(self.names(), ["Thorium Bar"])
+        items.Quick("under")
+        self.assertEqual(self.names(), ["Thorium Bar"])
+        items.Quick("slow")
+        self.assertEqual(self.names(), ["None of your items fit this filter."])
+        words = self.table()[0].words
+        self.assertEqual([bool(words[i][2]) for i in range(1, 7)], [False, False, True, False, False, False])
+        items.Quick("nonsense")
+        self.assertEqual(L.eval("FA.db.ledger.win.quick"), "slow")
+        items.Quick("all")
+        self.assertEqual(len(self.names()), 3)
+
+    def test_the_columns_chosen(self):
+        items = L.eval("FA.LedgerItems")
+        items.Set("dep", False); items.Set("trend", False); items.Set("live", True); items.Set("avg", True); items.Set("nonsense", True)
+        _, header, rows, head = self.table()
+        self.assertEqual(header, ["Item", "What happened", "Auctions", "Undercut", "Earned", "Usual price", "Up now"])   # where the list has them
+        self.assertEqual(rows[0], ["Arcanite Bar", "8 in 10 sold", "3 of 4", "0%", "90g", "30g", "0"])
+        self.assertEqual(rows[2], ["Rugged Leather", "Still up", "0 of 1", "-", "-", "-", "1"])
+        self.assertEqual([round(head.cols[i], 3) for i in range(1, 8)], [0.27] + [round(0.73 / 6, 3)] * 6)
+        items.Set("expired", True); items.Set("cancelled", True); items.Set("trend", True)
+        self.assertEqual(len(self.table()[1]), 9)                         # eight and the item: no more
+        self.assertFalse(items.Shown("trend"))
+        items.Sort("live"); items.Set("live", False)
+        self.assertEqual((L.eval("FA.db.ledger.win.isort"), L.eval("FA.db.ledger.win.idesc")), ("earned", True))   # the heading it was sorted by is gone
+        L.run("FA.db.ledger.win.icols = { 'gone', 'uc' }")
+        self.assertEqual(self.table()[1], ["Item", "Undercut"])
+        items.Reset()
+        self.assertEqual(self.table()[1], ["Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned"])
+
+    def test_in_the_window(self):
+        L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[4].scripts.OnClick()")
+        row = lambda n: "ForeverArmouryLedger.rows[%d]" % n
+        self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))
+        self.assertEqual(L.eval(row(8) + ".cells[1].text"), "Arcanite Bar")
+        self.assertTrue(L.eval(row(7) + ".arrow.shown"))
+        L.run(row(7) + ".hits[5].scripts.OnClick()")                      # the Undercut heading clicked
+        self.assertEqual(L.eval(row(8) + ".cells[1].text"), "Thorium Bar")
+        L.run(row(6) + ".hits[2].scripts.OnClick()")                      # Selling well
+        self.assertEqual((L.eval(row(8) + ".cells[1].text"), L.eval(row(9) + ".shown")), ("Arcanite Bar", False))
+        L.run(row(6) + ".hits[1].scripts.OnClick(); " + row(6) + ".hits[6].scripts.OnClick()")   # All, then Columns
+        self.assertTrue(L.eval("ForeverArmouryLedger.pick.shown"))
+        self.assertEqual(L.eval("ForeverArmouryLedger.pick.words[7].label.text"), "Usual price")
+        L.run("ForeverArmouryLedger.pick.words[7].scripts.OnClick(); ForeverArmouryLedger.pick.words[1].scripts.OnClick()")
+        self.assertEqual([L.eval(row(7) + ".cells[%d].text" % i) for i in (2, 7)], ["AUCTIONS", "USUAL PRICE"])
+        self.assertFalse(L.eval(row(7) + ".cells[8].shown"))
+        L.run("ForeverArmouryLedger.pick.reset.scripts.OnClick()")
+        self.assertEqual(L.eval(row(7) + ".cells[2].text"), "WHAT HAPPENED")
+        L.run("ForeverArmouryLedger.subs[2].scripts.OnClick()")           # a page without the table: the list goes
+        self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))
+        L.run("ForeverArmouryLedger.subs[1].scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))       # and stays shut on the way back
+        self.assertFalse(L.eval("(function() local h = " + row(5) + ".hits[1]; return h ~= nil and h.shown ~= false end)()"))               # a row that isn't a table's has nothing to click in it
+        L.run("FA.ToggleLedger()")
 
 
 if __name__ == "__main__":

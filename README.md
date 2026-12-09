@@ -77,6 +77,8 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 - **Auctions**: Summary (gold earned, how many in ten sold, deposits paid, the share of checks that found you undercut, and Your items: what happened to each item's auctions, its price trend, undercut share, deposits and gold), Sales (every auction that ended), and Items (each item's record, price trend and undercut share).
 - **Reports**: one measure added up by one grouping. The measures cover all gold (net gold, gold in, gold out) and auctions (gold from auctions, auctions sold, auctions posted, share sold, deposits paid); the groupings are kind (gold), item (auctions), character, day of the week and week. Click "Show" or "By" to go to the next; Save keeps the report in the list above, Remove takes it out, and a click on a saved report shows it. Four are saved to start with.
 
+Your items is yours to arrange. **Columns** opens a short list: click a column to show or hide it (What happened, Auctions, Price trend, Undercut, Deposits, Earned, Usual price, Up now, Expired, Cancelled; up to eight beside the item), and Reset puts the first six back. Click a heading to sort by it, highest first; click it again to turn the order round. The words above the table narrow it: All, Selling well (3 in 4 or more sold), Selling slowly, Not selling (under 45 in 100), Undercut (undercut on half its checks or more).
+
 The game says that a character's money changed, not why. The Ledger names the change from what is going on: a quest handed in, a trade done, a repair, or the open window (vendor, trainer, flight map, mailbox, auction house). Gold taken from an auction's letter is written as that item sold. Looted coins are one line a day for each character. What fits nothing is "Other". Nothing is written while the part is off (`/fa ledger off`), and nothing from before the addon was installed.
 
 Auctions are read from the game's list of your auctions, which it only gives while the auction house is open. One not seen before was posted; one the game marks sold was sold; one that has gone from the list was sold if its time wasn't up, and has run out if it was (a sale's letter corrects that). A cancel is written as the game announces it. The deposit is the gold that leaves as you post.
@@ -85,7 +87,7 @@ Undercut and price trend come from searches: whenever the auction house shows pr
 
 The auction house window has a **Ledger** tab after its own (Buy, Sell, Auctions): your auctions as they stand right now. Across the top: how many are up and what they ask, how many are undercut, how many sold and are not yet collected, and how many end within 2 hours. Under that, each auction with your price, the lowest other price, its 7-day trend, its standing (Cheapest, Undercut by so much, or Not checked yet) and the time it has left, the soonest to end first. "Open the Ledger window" brings up the full Ledger. The tab lays its page over the window and leaves the game's own frames as they are; a click on one of the game's tabs puts it away.
 
-Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, naming a saved report, a calendar module, and the same choice of sections and columns for the Ledger tab. Not yet tried in the game.
+Still to build, from the mock-ups: a filter by your own rule for Your items, the trend and price charts, naming a saved report, a calendar module, and the same choice of sections and columns for the Ledger tab. Not yet tried in the game.
 
 ## The code
 

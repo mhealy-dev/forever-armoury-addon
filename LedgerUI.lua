@@ -17,12 +17,11 @@ local TABS = { { "home", "Overview" }, { "gold", "Gold" }, { "trades", "Trades" 
 local SUBS = { { "summary", "Summary" }, { "sales", "Sales" }, { "items", "Items" } }
 local SUB_H = 28
 --[[ The columns of Your items, each a share of the width; the first is the item, the rest stand to the right. ]]
-local COLS = { 0.27, 0.15, 0.11, 0.13, 0.10, 0.11, 0.13 }
-local HEADINGS = { "Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned" }
+local CELLS = 9   -- the most columns a table row has: the item and eight more
 local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
 local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
 local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 40
-local DEFAULT = { tab = "home", sub = "summary", rm = "gout", rg = "kind", days = 30, w = 760, h = 520, alpha = 1 }
+local DEFAULT = { tab = "home", sub = "summary", rm = "gout", rg = "kind", isort = "earned", idesc = true, quick = "all", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
 local function win()
@@ -288,16 +287,104 @@ function AUCTIONS.summary(rows, ch)
     sub = sum.checks == 1 and "from 1 check at the auction house" or ("from " .. sum.checks .. " checks at the auction house"), at = 4, of = 4 }
   rows[#rows + 1] = { kind = "head", left = "Your items" }
   if #items == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions in " .. span .. "." }; return end
-  local header = { kind = "cells", header = true, cells = {} }
-  for i, title in ipairs(HEADINGS) do header.cells[i] = { title } end
-  rows[#rows + 1] = header
-  for _, it in ipairs(items) do
-    local trend = Ledger.Trend(it.id, d)
-    rows[#rows + 1] = { kind = "cells", icon = itemIcon(it.id), bar = it.rate and it.rate / 100 or nil, cells = {
-      { it.name }, { Ledger.InTen(it.rate) or "Still up" }, { it.sold .. " of " .. it.posted }, { trendWords(trend), trendColor(trend) },
-      { it.uc and (it.uc .. "%") or "-", it.uc and it.uc >= 50 and C.bad or nil }, { Ledger.Money(it.dep) }, { it.earned > 0 and Ledger.Money(it.earned) or "-", C.hi } } }
+  FA.LedgerItems.Rows(rows, items, d)
+end
+
+--[[ ---- Your items: its columns, its order and its quick filters ----
+     The item is always the first column. The rest are chosen from ICOL (Columns opens the list), up to eight. A click
+     on a heading sorts by it, highest first, and again turns it round. The quick filters narrow the items.
+     ForeverArmouryDB.ledger.win keeps icols (the columns), isort and idesc (the order) and quick (the filter). ]]
+local function pctOrDash(n) return n and (n .. "%") or "-" end
+local ICOL = {
+  what = { "What happened", function(it) return it.rate or -1 end, function(it) return { Ledger.InTen(it.rate) or "Still up" } end },
+  auctions = { "Auctions", function(it) return it.posted end, function(it) return { it.sold .. " of " .. it.posted } end },
+  trend = { "Price trend", function(it) return it.trend and it.trend.pct or -math.huge end, function(it) return { trendWords(it.trend), trendColor(it.trend) } end },
+  uc = { "Undercut", function(it) return it.uc or -1 end, function(it) return { pctOrDash(it.uc), it.uc and it.uc >= 50 and C.bad or nil } end },
+  dep = { "Deposits", function(it) return it.dep end, function(it) return { Ledger.Money(it.dep) } end },
+  earned = { "Earned", function(it) return it.earned end, function(it) return { it.earned > 0 and Ledger.Money(it.earned) or "-", C.hi } end },
+  avg = { "Usual price", function(it) return it.avg or 0 end, function(it) return { it.avg and Ledger.Money(it.avg) or "-" } end },
+  live = { "Up now", function(it) return it.live end, function(it) return { tostring(it.live) } end },
+  expired = { "Expired", function(it) return it.expired end, function(it) return { tostring(it.expired), it.expired > 0 and C.bad or nil } end },
+  cancelled = { "Cancelled", function(it) return it.cancelled end, function(it) return { tostring(it.cancelled) } end },
+}
+local ICOL_ORDER = { "what", "auctions", "trend", "uc", "dep", "earned", "avg", "live", "expired", "cancelled" }
+local ICOL_START = { "what", "auctions", "trend", "uc", "dep", "earned" }
+local QUICK = {
+  { "all", "All" },
+  { "well", "Selling well", function(it) return it.rate and it.rate >= 75 end },
+  { "slow", "Selling slowly", function(it) return it.rate and it.rate >= 45 and it.rate < 75 end },
+  { "dead", "Not selling", function(it) return it.rate and it.rate < 45 end },
+  { "under", "Undercut", function(it) return it.uc and it.uc >= 50 end },
+}
+local Items = { ORDER = ICOL_ORDER, MAX = CELLS - 1 }
+FA.LedgerItems = Items
+function Items.Title(key) return ICOL[key] and ICOL[key][1] end
+function Items.Cols()
+  local w = win()
+  if type(w.icols) ~= "table" then w.icols = {}; for i, key in ipairs(ICOL_START) do w.icols[i] = key end end
+  for i = #w.icols, 1, -1 do if not ICOL[w.icols[i]] or i > Items.MAX then table.remove(w.icols, i) end end
+  return w.icols
+end
+function Items.Shown(key) for i, k in ipairs(Items.Cols()) do if k == key then return i end end end
+--[[ A column on or off. One switched on goes where the list has it, not at the end. ]]
+function Items.Set(key, on)
+  if not ICOL[key] then return end
+  local cols, at = Items.Cols(), Items.Shown(key)
+  if on and not at and #cols < Items.MAX then
+    local want = {}
+    for _, k in ipairs(cols) do want[k] = true end
+    want[key] = true
+    for i = #cols, 1, -1 do cols[i] = nil end
+    for _, k in ipairs(ICOL_ORDER) do if want[k] then cols[#cols + 1] = k end end
+  elseif not on and at then
+    table.remove(cols, at)
+    if win().isort == key then win().isort, win().idesc = "earned", true end
   end
 end
+function Items.Sort(key)
+  local w = win()
+  if key ~= "item" and not ICOL[key] then return end
+  if w.isort == key then w.idesc = not w.idesc else w.isort, w.idesc = key, key ~= "item" end
+end
+function Items.Quick(key) for _, q in ipairs(QUICK) do if q[1] == key then win().quick = key end end end
+function Items.Reset() local w = win(); w.icols, w.isort, w.idesc, w.quick = nil, "earned", true, "all" end
+
+--[[ The table's rows: the filters and Columns, the headings, then the items the filter keeps, in the order chosen. ]]
+function Items.Rows(rows, items, d)
+  local w, cols = win(), Items.Cols()
+  local words = {}
+  for _, q in ipairs(QUICK) do words[#words + 1] = { q[2], w.quick == q[1], function() Items.Quick(q[1]); scroll = 0; FA.RefreshLedger() end } end
+  words[#words + 1] = { "Columns", state and state.pick == true, function() state.pick = not state.pick; FA.RefreshLedger() end, right = true }
+  rows[#rows + 1] = { kind = "words", words = words, tools = true }
+  local widths = { 0.27 }
+  for i = 1, #cols do widths[i + 1] = 0.73 / math.max(1, #cols) end
+  local function heading(key, title)
+    local sorted = w.isort == key
+    return { title, sorted and C.gold or nil, function() Items.Sort(key); FA.RefreshLedger() end, sorted = sorted and (w.idesc and "desc" or "asc") or nil }
+  end
+  local header = { kind = "cells", header = true, cols = widths, cells = { heading("item", "Item") } }
+  for _, key in ipairs(cols) do header.cells[#header.cells + 1] = heading(key, ICOL[key][1]) end
+  rows[#rows + 1] = header
+  local keep, test = {}, nil
+  for _, q in ipairs(QUICK) do if q[1] == w.quick then test = q[3] end end
+  for _, it in ipairs(items) do
+    it.trend = Ledger.Trend(it.id, d)
+    if not test or test(it) then keep[#keep + 1] = it end
+  end
+  local value = w.isort == "item" and function(it) return it.name end or (ICOL[w.isort] or ICOL.earned)[2]
+  table.sort(keep, function(x, y)
+    local a, b = value(x), value(y)
+    if a ~= b then if w.idesc then return a > b end return a < b end
+    return x.name < y.name
+  end)
+  if #keep == 0 then rows[#rows + 1] = { kind = "note", left = "None of your items fit this filter." } end
+  for _, it in ipairs(keep) do
+    local row = { kind = "cells", cols = widths, icon = itemIcon(it.id), bar = it.rate and it.rate / 100 or nil, cells = { { it.name } } }
+    for _, key in ipairs(cols) do row.cells[#row.cells + 1] = ICOL[key][3](it) end
+    rows[#rows + 1] = row
+  end
+end
+
 local ENDED = { sold = "Sold", expired = "Expired", cancelled = "Cancelled" }
 function AUCTIONS.sales(rows, ch)
   local sales = Ledger.Sales(days(), ch)
@@ -388,7 +475,7 @@ local function word(parent, label, onClick)
   return b
 end
 
-local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24 }
+local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28 }
 local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
 
 local function makeRow(parent)
@@ -403,23 +490,64 @@ local function makeRow(parent)
   f.rule:SetHeight(1); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
   f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
-  for i = 1, #COLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
+  for i = 1, CELLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
+  f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
+  f.arrow = f:CreateTexture(nil, "ARTWORK")
+  f.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+  f.arrow:SetSize(8, 8)
   return f
 end
 
+local function hit(f, i, x, w, h, click)
+  local b = f.hits[i]
+  if not b then b = CreateFrame("Button", nil, f); f.hits[i] = b end
+  b:ClearAllPoints()
+  b:SetPoint("TOPLEFT", x, 0)
+  b:SetSize(w, h)
+  b:SetScript("OnClick", click)
+  b:Show()
+end
+
 local function drawRow(f, r, width)
+  for _, b in pairs(f.hits) do b:Hide() end
+  f.arrow:Hide(); f.arrow:ClearAllPoints()
+  paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
   local c = r.color or C.tx
+  if r.kind == "words" then   -- controls that are only their words, left to right; one marked right stands at the right edge
+    local x = 0
+    for i, wd in ipairs(r.words) do
+      local fs, w = f.cells[i], #wd[1] * 6.2 + 4
+      local at = wd.right and (width - w) or x
+      local tone = wd[2] and C.hi or C.mut
+      fs:SetJustifyH("LEFT")
+      fs:SetPoint("TOPLEFT", at, -6)
+      fs:SetWidth(w + 12)
+      fs:SetText(wd[1])
+      fs:SetTextColor(tone[1], tone[2], tone[3])
+      fs:Show()
+      hit(f, i, at, w, 24, wd[3])
+      if wd[2] then paint(f.rule, C.gold); f.rule:SetPoint("TOPLEFT", at, -22); f.rule:SetWidth(w); f.rule:Show() end
+      if not wd.right then x = x + w + 16 end
+    end
+    return
+  end
   if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
     local x = 0
     for i, cell in ipairs(r.cells) do
-      local fs, w = f.cells[i], (r.cols or COLS)[i] * width
+      local fs, w = f.cells[i], r.cols[i] * width
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
       fs:SetPoint("TOPLEFT", x + inset, -5)
-      fs:SetWidth(w - inset - (i == 1 and 8 or 0))
+      fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0))
+      if cell[3] then hit(f, i, x, w, 24, cell[3]) end
+      if cell.sorted then   -- the heading the table is sorted by: its arrow at the column's right edge, turned for lowest first
+        f.arrow:SetPoint("TOPLEFT", x + w - 9, -7)
+        if cell.sorted == "desc" then f.arrow:SetTexCoord(0, 0.5625, 0, 1) else f.arrow:SetTexCoord(0, 0.5625, 1, 0) end
+        f.arrow:Show()
+      end
       fs:SetText(r.header and cell[1]:upper() or cell[1])
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
@@ -571,6 +699,17 @@ local function refreshWindow()
   end
   for i = #rows + 1, #window.rows do window.rows[i]:Hide() end
   window.shownRows = rows
+  -- the list of columns, under Your items' Columns word while it is on
+  local toolsY
+  for i, r in ipairs(rows) do if r.tools then toolsY = placed[i].y end end
+  local picking = state.pick == true and toolsY ~= nil
+  if not toolsY then state.pick = nil end
+  window.pick:SetShown(picking)
+  if picking then
+    window.pick:ClearAllPoints()
+    window.pick:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -(top + toolsY + under - scroll + 26))
+    for _, b in ipairs(window.pick.words) do b:Light(FA.LedgerItems.Shown(b.key) ~= nil) end
+  end
 end
 
 local function build()
@@ -743,6 +882,29 @@ local function build()
     FA.RefreshLedger()
   end)
   f.rep.save:SetPoint("TOPLEFT", PAD + 350, -BAR_H - 8)
+  -- Your items' columns: a small list over the page, a word a column, lit while it is shown
+  local pick = CreateFrame("Frame", nil, f)
+  pick:SetFrameLevel(50)
+  pick:EnableMouse(true)
+  pick:SetSize(150, #FA.LedgerItems.ORDER * 20 + 40)
+  local pbg = pick:CreateTexture(nil, "BACKGROUND")
+  pbg:SetAllPoints(); paint(pbg, C.deep)
+  for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+    local t = pick:CreateTexture(nil, "BORDER")
+    paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
+    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+  end
+  pick.words = {}
+  for i, key in ipairs(FA.LedgerItems.ORDER) do
+    local b = word(pick, FA.LedgerItems.Title(key), function() FA.LedgerItems.Set(key, not FA.LedgerItems.Shown(key)); FA.RefreshLedger() end)
+    b.key = key
+    b:SetPoint("TOPLEFT", 12, -8 - (i - 1) * 20)
+    pick.words[i] = b
+  end
+  pick.reset = word(pick, "Reset", function() FA.LedgerItems.Reset(); FA.RefreshLedger() end)
+  pick.reset:SetPoint("BOTTOMLEFT", 12, 6)
+  pick:Hide()
+  f.pick = pick
   -- the Auctions tab's own pages, as words under the bar
   f.subs = {}
   local sx = PAD
