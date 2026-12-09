@@ -506,7 +506,7 @@ function Ledger.Sales(days, ch)
   return rows
 end
 
---[[ An item's price over the stretch, from the days it was seen: { from, to, pct, days = how many days had a price }, or
+--[[ An item's price over the stretch, from the days it was seen: { from, to, pct, days = how many days had a price, series, at }, or
      nil with fewer than two. ]]
 function Ledger.Trend(itemID, days)
   local seen = data().prices[itemID]
@@ -517,9 +517,9 @@ function Ledger.Trend(itemID, days)
   if #list < 2 then return nil end
   table.sort(list, function(x, y) return x.day < y.day end)
   local from, to = list[1].low, list[#list].low
-  local series = {}
-  for i, p in ipairs(list) do series[i] = p.low end
-  return { from = from, to = to, pct = math.floor(100 * (to - from) / from + 0.5), days = #list, series = series }
+  local series, at = {}, {}   -- the prices and the day each was seen, counted from the first, for a chart
+  for i, p in ipairs(list) do series[i], at[i] = p.low, p.day - list[1].day end
+  return { from = from, to = to, pct = math.floor(100 * (to - from) / from + 0.5), days = #list, series = series, at = at }
 end
 
 --[[ The auctions by item, most gold first: { name, id, posted, sold, expired, cancelled, live, earned, dep, avg,

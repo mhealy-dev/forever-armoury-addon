@@ -298,7 +298,7 @@ local function pctOrDash(n) return n and (n .. "%") or "-" end
 local ICOL = {
   what = { "What happened", function(it) return it.rate or -1 end, function(it) return { Ledger.InTen(it.rate) or "Still up" } end },
   auctions = { "Auctions", function(it) return it.posted end, function(it) return { it.sold .. " of " .. it.posted } end },
-  trend = { "Price trend", function(it) return it.trend and it.trend.pct or -math.huge end, function(it) return { trendWords(it.trend), trendColor(it.trend) } end },
+  trend = { "Price trend", function(it) return it.trend and it.trend.pct or -math.huge end, function(it) return { trendWords(it.trend), trendColor(it.trend), spark = it.trend } end },
   uc = { "Undercut", function(it) return it.uc or -1 end, function(it) return { pctOrDash(it.uc), it.uc and it.uc >= 50 and C.bad or nil } end },
   dep = { "Deposits", function(it) return it.dep end, function(it) return { Ledger.Money(it.dep) } end },
   earned = { "Earned", function(it) return it.earned end, function(it) return { it.earned > 0 and Ledger.Money(it.earned) or "-", C.hi } end },
@@ -356,8 +356,9 @@ function Items.Rows(rows, items, d)
   for _, q in ipairs(QUICK) do words[#words + 1] = { q[2], w.quick == q[1], function() Items.Quick(q[1]); scroll = 0; FA.RefreshLedger() end } end
   words[#words + 1] = { "Columns", state and state.pick == true, function() state.pick = not state.pick; FA.RefreshLedger() end, right = true }
   rows[#rows + 1] = { kind = "words", words = words, tools = true }
-  local widths = { 0.27 }
-  for i = 1, #cols do widths[i + 1] = 0.73 / math.max(1, #cols) end
+  local widths, shares = { 0.27 }, 0   -- the trend's column is half as wide again, for its line
+  for _, key in ipairs(cols) do shares = shares + (key == "trend" and 1.5 or 1) end
+  for i, key in ipairs(cols) do widths[i + 1] = 0.73 * (key == "trend" and 1.5 or 1) / math.max(1, shares) end
   local function heading(key, title)
     local sorted = w.isort == key
     return { title, sorted and C.gold or nil, function() Items.Sort(key); FA.RefreshLedger() end, sorted = sorted and (w.idesc and "desc" or "asc") or nil }
@@ -408,7 +409,7 @@ function AUCTIONS.items(rows, ch)
     rows[#rows + 1] = { kind = "line", icon = itemIcon(it.id), left = "Sold " .. it.sold .. " of " .. it.posted .. (it.avg and (", for about " .. Ledger.Money(it.avg)) or ""),
       sub = it.expired .. " expired  " .. it.cancelled .. " cancelled  " .. it.live .. " up now  " .. Ledger.Money(it.dep) .. " in deposits",
       right = it.earned > 0 and Ledger.Money(it.earned) or "-", color = C.hi, bar = it.rate and it.rate / 100 or nil }
-    rows[#rows + 1] = { kind = "line", left = "Price trend", right = trend and (trendWords(trend) .. ", from " .. Ledger.Money(trend.from) .. " to " .. Ledger.Money(trend.to)) or "Not seen on two days yet", color = trendColor(trend) }
+    rows[#rows + 1] = { kind = trend and "chart" or "line", left = "Price trend", spark = trend, right = trend and (trendWords(trend) .. ", from " .. Ledger.Money(trend.from) .. " to " .. Ledger.Money(trend.to)) or "Not seen on two days yet", color = trendColor(trend) }
     rows[#rows + 1] = { kind = "line", left = "Time undercut", right = it.uc and (it.uc .. "% of " .. it.checks .. (it.checks == 1 and " check" or " checks")) or "No checks yet", color = it.uc and it.uc >= 50 and C.bad or C.mut }
   end
 end
@@ -475,7 +476,7 @@ local function word(parent, label, onClick)
   return b
 end
 
-local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28 }
+local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74 }
 local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
 
 local function makeRow(parent)
@@ -491,11 +492,42 @@ local function makeRow(parent)
   f.cells = {}
   f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
   for i = 1, CELLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
+  f.lines = {}   -- the strokes of a chart
   f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
   f.arrow = f:CreateTexture(nil, "ARTWORK")
   f.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
   f.arrow:SetSize(8, 8)
   return f
+end
+
+--[[ A price line's points in a box w by h: across by the day each price was seen, up by the price, the lowest at the
+     bottom and the highest at the top (a level price runs along the middle). { { x, y from the top }, ... }. ]]
+local function sparkPoints(trend, w, h)
+  local series, at = trend.series, trend.at
+  local lo, hi, last = math.huge, -math.huge, at[#at]
+  for _, v in ipairs(series) do lo, hi = math.min(lo, v), math.max(hi, v) end
+  local points = {}
+  for i, v in ipairs(series) do
+    points[i] = { last > 0 and at[i] / last * w or 0, hi > lo and (h - 2 - (v - lo) / (hi - lo) * (h - 4)) or h / 2 }
+  end
+  return points
+end
+FA.LedgerSpark = sparkPoints
+
+--[[ The line drawn in a row, its box's top left at x, y from the row's. A client that draws no lines draws none. ]]
+local function drawSpark(f, trend, x, y, w, h, color, thick)
+  if not (trend and trend.series and #trend.series > 1 and f.CreateLine) then return 0 end
+  local points = sparkPoints(trend, w, h)
+  for i = 1, #points - 1 do
+    local line = f.lines[i]
+    if not line then line = f:CreateLine(nil, "ARTWORK"); f.lines[i] = line end
+    line:SetColorTexture(color[1], color[2], color[3], 1)
+    line:SetThickness(thick or 1.5)
+    line:SetStartPoint("TOPLEFT", f, x + points[i][1], -(y + points[i][2]))
+    line:SetEndPoint("TOPLEFT", f, x + points[i + 1][1], -(y + points[i + 1][2]))
+    line:Show()
+  end
+  return #points - 1
 end
 
 local function hit(f, i, x, w, h, click)
@@ -510,6 +542,8 @@ end
 
 local function drawRow(f, r, width)
   for _, b in pairs(f.hits) do b:Hide() end
+  for _, line in ipairs(f.lines) do line:Hide() end
+  f.drawn = 0
   f.arrow:Hide(); f.arrow:ClearAllPoints()
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
@@ -543,6 +577,9 @@ local function drawRow(f, r, width)
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
       fs:SetPoint("TOPLEFT", x + inset, -5)
       fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0))
+      if cell.spark and w >= 96 and f.drawn == 0 then   -- the trend's line in the left of its cell, its words at the right
+        f.drawn = drawSpark(f, cell.spark, x + 8, 5, w - 70, 14, cell[2] or C.mut)
+      end
       if cell[3] then hit(f, i, x, w, 24, cell[3]) end
       if cell.sorted then   -- the heading the table is sorted by: its arrow at the column's right edge, turned for lowest first
         f.arrow:SetPoint("TOPLEFT", x + w - 9, -7)
@@ -560,6 +597,13 @@ local function drawRow(f, r, width)
       f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
       paint(f.fill, C.good); f.fill:SetPoint("BOTTOMLEFT", 0, 3); f.fill:SetWidth(math.max(1, width * math.min(1, r.bar))); f.fill:Show()
     end
+    return
+  end
+  if r.kind == "chart" then   -- a price chart: what it is and what it says above, the line under
+    f.left:SetPoint("TOPLEFT", 0, -4); f.left:SetText(r.left); f.left:SetTextColor(C.tx[1], C.tx[2], C.tx[3]); f.left:Show()
+    f.right:SetPoint("TOPRIGHT", 0, -4); f.right:SetText(r.right or ""); f.right:SetTextColor(c[1], c[2], c[3]); f.right:Show()
+    f.rule:SetPoint("BOTTOMLEFT", 0, 4); f.rule:SetPoint("BOTTOMRIGHT", 0, 4); f.rule:Show()
+    f.drawn = drawSpark(f, r.spark, 0, 24, width, 42, c, 2)
     return
   end
   if r.kind == "stat" then
@@ -963,7 +1007,7 @@ end
 local TCOL = {
   price = { "Your price", function(r) return r.price end, function(r) return { Ledger.Money(r.price), C.hi } end },
   low = { "Lowest other", function(r) return r.low or 0 end, function(r) return { r.low and Ledger.Money(r.low) or "-" } end },
-  trend = { "Trend, 7 days", function(r) return r.trend and r.trend.pct or -math.huge end, function(r) return { trendWords(r.trend), trendColor(r.trend) } end },
+  trend = { "Trend, 7 days", function(r) return r.trend and r.trend.pct or -math.huge end, function(r) return { trendWords(r.trend), trendColor(r.trend), spark = r.trend } end },
   stand = { "Standing", function(r) local st, by = Ledger.Standing(r); return st == "undercut" and by or (st and 0 or -1) end, standingOf },
   left = { "Time left", function(r) return r.ends or math.huge end, function(r) return { Ledger.TimeLeft(r), r.ends and r.ends - time() <= 7200 and C.gold or nil } end },
   total = { "Asking in all", function(r) return r.price * (r.qty or 1) end, function(r) return { Ledger.Money(r.price * (r.qty or 1)) } end },
@@ -1056,8 +1100,9 @@ function FA.LedgerTabRows()
   if #live == 0 then
     rows[#rows + 1] = { kind = "note", left = "Nothing up for sale on " .. short(ch) .. "." }
   else
-    local widths = { 0.30 }
-    for i = 1, #cols do widths[i + 1] = 0.70 / math.max(1, #cols) end
+    local widths, shares = { 0.30 }, 0
+    for _, key in ipairs(cols) do shares = shares + (key == "trend" and 1.5 or 1) end
+    for i, key in ipairs(cols) do widths[i + 1] = 0.70 * (key == "trend" and 1.5 or 1) / math.max(1, shares) end
     local function heading(key, title)
       local sorted = w.tsort == key
       return { title, sorted and C.gold or nil, function() Tab.Sort(key); redraw() end, sorted = sorted and (w.tdesc and "desc" or "asc") or nil }

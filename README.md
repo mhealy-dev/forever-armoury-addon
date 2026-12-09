@@ -87,7 +87,9 @@ Undercut and price trend come from searches: whenever the auction house shows pr
 
 The auction house window has a **Ledger** tab after its own (Buy, Sell, Auctions): your auctions as they stand right now. Across the top: how many are up and what they ask, how many are undercut, how many sold and are not yet collected, and how many end within 2 hours. Under that, each auction with your price, the lowest other price, its 7-day trend, its standing (Cheapest, Undercut by so much, or Not checked yet) and the time it has left, the soonest to end first. The tab is arranged the same way as Your items: **Columns** lists the table's columns (your price, lowest other, 7-day trend, standing, time left, asking in all, deposit, undercut share, checks), **Sections** the figures across the top (also deposits at stake, earned and time undercut over 30 days) and a list of price movers under the table; a heading clicked sorts, and All, Undercut, Cheapest and Ending soon narrow the table. "Open the Ledger window" brings up the full Ledger. The tab lays its page over the window and leaves the game's own frames as they are; a click on one of the game's tabs puts it away.
 
-Still to build, from the mock-ups: a filter by your own rule for Your items, the trend and price charts, naming a saved report, and a calendar module. Not yet tried in the game.
+A price trend is drawn as well as said: a small line beside the words in the Price trend column of Your items and of the auction house tab (when the column has room for it; with eight columns the words stand alone), and a larger chart on each item's page. A price is placed across by the day it was seen, so days with no check leave a straight stretch.
+
+Still to build, from the mock-ups: a filter by your own rule for Your items, naming a saved report, and a calendar module. Not yet tried in the game.
 
 ## The code
 

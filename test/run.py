@@ -5625,6 +5625,7 @@ class LedgerAuctions(unittest.TestCase):
         L.run("FA.Ledger.Seen(12360, 300000); NOW = NOW + 3 * 86400; FA.Ledger.Seen(12360, 270000); NOW = NOW + 3 * 86400; FA.Ledger.Seen(12360, 240000)")
         t = L.eval("FA.Ledger.Trend(12360, 7)")
         self.assertEqual((t["from"], t.to, t.pct, t.days), (300000, 240000, -20, 3))
+        self.assertEqual((list(t.series.values()), list(t.at.values())), ([300000, 270000, 240000], [0, 3, 6]))
         t = L.eval("FA.Ledger.Trend(12360, 4)")
         self.assertEqual((t["from"], t.pct), (270000, -11))
         self.assertEqual(L.eval("FA.Ledger.Trend(12360, 2)"), None)   # one day's price is no trend
@@ -6338,6 +6339,60 @@ class UILedgerItems(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.pick.shown"))       # and stays shut on the way back
         self.assertFalse(L.eval("(function() local h = " + row(5) + ".hits[1]; return h ~= nil and h.shown ~= false end)()"))               # a row that isn't a table's has nothing to click in it
         L.run("FA.ToggleLedger()")
+
+
+class UILedgerCharts(unittest.TestCase):
+    """The price lines: their points in a box, the trend's line in a table's cell, and the chart on an item's page."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12359, 'Thorium Bar', 27500, 20); LIST()")
+        L.run("FA.Ledger.Seen(12360, 300000); NOW = NOW + 86400; FA.Ledger.Seen(12360, 360000); NOW = NOW + 3 * 86400; FA.Ledger.Seen(12360, 330000)")
+
+    def test_the_points_of_a_line(self):
+        pts = L.eval("FA.LedgerSpark(FA.Ledger.Trend(12360, 7), 100, 20)")
+        self.assertEqual([(round(pts[i][1], 1), round(pts[i][2], 1)) for i in (1, 2, 3)], [(0, 18), (25, 2), (100, 10)])   # by the day across, the highest at the top
+        pts = L.eval("FA.LedgerSpark({ series = { 5, 5 }, at = { 0, 2 } }, 60, 20)")
+        self.assertEqual([(pts[i][1], pts[i][2]) for i in (1, 2)], [(0, 10), (60, 10)])                                     # a level price along the middle
+
+    def test_the_rows_carry_the_trend_to_draw(self):
+        L.run("FA.db.ledger.win.sub = 'summary'")
+        rows = L.eval("FA.LedgerRows('auctions')")
+        self.assertEqual(rows[8].cells[1][1], "Arcanite Bar")
+        self.assertEqual((rows[8].cells[4][1], rows[8].cells[4].spark.pct), ("Up 10%", 10))
+        self.assertEqual(rows[9].cells[4].spark, None)                    # no trend, no line
+        L.run("FA.db.ledger.win.sub = 'items'")
+        rows = L.eval("FA.LedgerRows('auctions')")
+        self.assertEqual((rows[3].kind, rows[3].left, rows[3].right, rows[3].spark.days), ("chart", "Price trend", "Up 10%, from 30g to 33g", 3))
+        self.assertEqual((rows[7].kind, rows[7].right), ("line", "Not seen on two days yet"))
+        tab = L.eval("FA.LedgerTabRows()")
+        self.assertEqual((tab[8].cells[1][1], tab[8].cells[4].spark.pct), ("Arcanite Bar", 10))
+
+    def test_the_lines_drawn_in_the_window(self):
+        L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[4].scripts.OnClick(); ForeverArmouryLedger.subs[1].scripts.OnClick()")
+        row = lambda n: "ForeverArmouryLedger.rows[%d]" % n
+        self.assertEqual((L.eval(row(8) + ".drawn"), L.eval("#" + row(8) + ".lines")), (2, 2))   # three prices: two strokes
+        self.assertEqual(L.eval(row(9) + ".drawn"), 0)
+        L.run("for i = 5, 8 do FA.LedgerItems.Set(FA.LedgerItems.ORDER[i + 2], true) end; FA.RefreshLedger()")
+        self.assertEqual(L.eval(row(8) + ".drawn"), 0)                    # eight columns: too narrow for a line, the words stay
+        self.assertFalse(L.eval(row(8) + ".lines[1].shown"))
+        L.run("FA.LedgerItems.Reset(); ForeverArmouryLedger.subs[3].scripts.OnClick()")
+        self.assertEqual((L.eval(row(3) + ".drawn"), L.eval(row(3) + ".left.text")), (2, "Price trend"))
+        L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        self.assertFalse(L.eval(row(3) + ".shown"))                       # a page without the row: it is put away, its strokes with it
+        L.run("ForeverArmouryLedger.tabs[4].scripts.OnClick(); ForeverArmouryLedger.subs[2].scripts.OnClick(); FA.Ledger.Add('other', 5); FA.Ledger.Add('other', 6); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        self.assertEqual(L.eval(row(3) + ".drawn"), 0)                    # the row used for something else: its strokes put away
+        self.assertFalse(L.eval(row(3) + ".lines[1].shown"))
+        L.run("ForeverArmouryLedger.subs[3].scripts.OnClick()")
+        # a client that draws no lines: the words alone, and no error
+        L.run("ForeverArmouryLedger.tabs[4].scripts.OnClick(); for _, r in ipairs(ForeverArmouryLedger.rows) do r.CreateLine = false; r.lines = {} end; FA.RefreshLedger()")
+        self.assertEqual((L.eval(row(3) + ".drawn"), L.eval(row(3) + ".right.text")), (0, "Up 10%, from 30g to 33g"))
+        L.run("for _, r in ipairs(ForeverArmouryLedger.rows) do r.CreateLine = nil end; ForeverArmouryLedger.subs[1].scripts.OnClick(); FA.ToggleLedger()")
 
 
 if __name__ == "__main__":
