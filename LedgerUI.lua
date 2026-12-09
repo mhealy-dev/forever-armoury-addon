@@ -21,7 +21,7 @@ local CELLS = 9   -- the most columns a table row has: the item and eight more
 local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
 local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
 local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 40
-local DEFAULT = { tab = "home", sub = "summary", rm = "gout", rg = "kind", isort = "earned", idesc = true, quick = "all", days = 30, w = 760, h = 520, alpha = 1 }
+local DEFAULT = { tab = "home", tsort = "left", tdesc = false, tquick = "all", sub = "summary", rm = "gout", rg = "kind", isort = "earned", idesc = true, quick = "all", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
 local function win()
@@ -516,10 +516,11 @@ local function drawRow(f, r, width)
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
   local c = r.color or C.tx
   if r.kind == "words" then   -- controls that are only their words, left to right; one marked right stands at the right edge
-    local x = 0
+    local x, rx = 0, width
     for i, wd in ipairs(r.words) do
       local fs, w = f.cells[i], #wd[1] * 6.2 + 4
-      local at = wd.right and (width - w) or x
+      local at = wd.right and (rx - w) or x
+      if wd.right then rx = at - 18 end
       local tone = wd[2] and C.hi or C.mut
       fs:SetJustifyH("LEFT")
       fs:SetPoint("TOPLEFT", at, -6)
@@ -949,33 +950,150 @@ end
      stand right now. The game's frames under it are left as they are, and its own tabs are only made to look unselected,
      so nothing of the game's is changed that its buying and posting read. A click on one of the game's tabs, or the
      window closing, puts the page away. ]]
-local TAB_COLS = { 0.30, 0.13, 0.14, 0.13, 0.17, 0.13 }
-local TAB_HEADINGS = { "Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left" }
+--[[ The tab is the player's to arrange, as Your items is: Columns lists the table's columns, Sections the figures across
+     the top and the lists under the table; a heading clicked sorts, and the words above the table narrow it.
+     ForeverArmouryDB.ledger.win keeps tcols, tsecs, tsort, tdesc and tquick. ]]
 local ahTab, ahPage
+local tabState = {}   -- which of the two lists is open: "cols" or "secs"
+local function standingOf(rec)
+  local standing, by = Ledger.Standing(rec)
+  if standing == "undercut" then return { "Undercut by " .. Ledger.Money(by), C.bad } end
+  return { standing and "Cheapest" or "Not checked yet", standing and C.good or C.mut }
+end
+local TCOL = {
+  price = { "Your price", function(r) return r.price end, function(r) return { Ledger.Money(r.price), C.hi } end },
+  low = { "Lowest other", function(r) return r.low or 0 end, function(r) return { r.low and Ledger.Money(r.low) or "-" } end },
+  trend = { "Trend, 7 days", function(r) return r.trend and r.trend.pct or -math.huge end, function(r) return { trendWords(r.trend), trendColor(r.trend) } end },
+  stand = { "Standing", function(r) local st, by = Ledger.Standing(r); return st == "undercut" and by or (st and 0 or -1) end, standingOf },
+  left = { "Time left", function(r) return r.ends or math.huge end, function(r) return { Ledger.TimeLeft(r), r.ends and r.ends - time() <= 7200 and C.gold or nil } end },
+  total = { "Asking in all", function(r) return r.price * (r.qty or 1) end, function(r) return { Ledger.Money(r.price * (r.qty or 1)) } end },
+  dep = { "Deposit", function(r) return r.dep or 0 end, function(r) return { r.dep and Ledger.Money(r.dep) or "-" } end },
+  uc = { "Undercut", function(r) return (r.checks or 0) > 0 and r.under / r.checks or -1 end,
+    function(r) local n = (r.checks or 0) > 0 and math.floor(100 * (r.under or 0) / r.checks + 0.5) or nil; return { n and (n .. "%") or "-", n and n >= 50 and C.bad or nil } end },
+  checks = { "Checks", function(r) return r.checks or 0 end, function(r) return { tostring(r.checks or 0) } end },
+}
+local TCOL_ORDER = { "price", "low", "trend", "stand", "left", "total", "dep", "uc", "checks" }
+local TCOL_START = { "price", "low", "trend", "stand", "left" }
+local TQUICK = {
+  { "all", "All" },
+  { "under", "Undercut", function(r) return Ledger.Standing(r) == "undercut" end },
+  { "best", "Cheapest", function(r) return Ledger.Standing(r) == "cheapest" end },
+  { "soon", "Ending soon", function(r) return r.ends and r.ends - time() <= 7200 end },
+}
+local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
+--[[ The sections: the figures across the top (four to a row), then the lists under the table. ]]
+local TSEC = {
+  up = { "Up for sale now", function(sum) return { right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all" } end },
+  under = { "Undercut right now", function(sum) return { right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil, sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far") } end },
+  waiting = { "Sold, not yet collected", function(sum) return { right = count(sum.waiting), sub = Ledger.Money(sum.owed) .. " before the auction house's cut" } end },
+  soon = { "Ending soon", function(sum) return { right = count(sum.soon), sub = "within 2 hours" } end },
+  stake = { "Deposits at stake", function(_, live) local dep = 0; for _, r in ipairs(live) do dep = dep + (r.dep or 0) end; return { right = Ledger.Money(dep), sub = "lost if they don't sell" } end },
+  month = { "Earned from auctions", function(_, _, ch) return { right = Ledger.Money(Ledger.AuctionSum(30, ch).earned), sub = "the last 30 days" } end },
+  share = { "Time undercut", function(_, _, ch) local a = Ledger.AuctionSum(30, ch); return { right = a.uc and (a.uc .. "%") or "No checks", color = a.uc and a.uc >= 50 and C.bad or nil, sub = "the last 30 days" } end },
+  movers = { "Price movers, 7 days", list = true },
+}
+local TSEC_ORDER = { "up", "under", "waiting", "soon", "stake", "month", "share", "movers" }
+local TSEC_START = { "up", "under", "waiting", "soon" }
+
+local Tab = { COLS = TCOL_ORDER, SECS = TSEC_ORDER, MAX = CELLS - 1 }
+FA.LedgerTab = Tab
+local function kept(field, known, start, max)
+  local w = win()
+  if type(w[field]) ~= "table" then w[field] = {}; for i, key in ipairs(start) do w[field][i] = key end end
+  for i = #w[field], 1, -1 do if not known[w[field][i]] or (max and i > max) then table.remove(w[field], i) end end
+  return w[field]
+end
+local function has(list, key) for i, k in ipairs(list) do if k == key then return i end end end
+local function switch(list, order, key, on, max)   -- on: in the place the order has it; off: out
+  local at = has(list, key)
+  if on and not at and (not max or #list < max) then
+    local want = { [key] = true }
+    for _, k in ipairs(list) do want[k] = true end
+    for i = #list, 1, -1 do list[i] = nil end
+    for _, k in ipairs(order) do if want[k] then list[#list + 1] = k end end
+  elseif not on and at then table.remove(list, at) end
+end
+function Tab.Cols() return kept("tcols", TCOL, TCOL_START, Tab.MAX) end
+function Tab.Secs() return kept("tsecs", TSEC, TSEC_START) end
+function Tab.ColTitle(key) return TCOL[key] and TCOL[key][1] end
+function Tab.SecTitle(key) return TSEC[key] and TSEC[key][1] end
+function Tab.ColShown(key) return has(Tab.Cols(), key) end
+function Tab.SecShown(key) return has(Tab.Secs(), key) end
+function Tab.SetCol(key, on)
+  if not TCOL[key] then return end
+  switch(Tab.Cols(), TCOL_ORDER, key, on, Tab.MAX)
+  if not on and win().tsort == key then win().tsort, win().tdesc = "left", false end
+end
+function Tab.SetSec(key, on) if TSEC[key] then switch(Tab.Secs(), TSEC_ORDER, key, on) end end
+function Tab.Sort(key)
+  local w = win()
+  if key ~= "item" and not TCOL[key] then return end
+  if w.tsort == key then w.tdesc = not w.tdesc else w.tsort, w.tdesc = key, not (key == "item" or key == "left") end
+end
+function Tab.Quick(key) for _, q in ipairs(TQUICK) do if q[1] == key then win().tquick = key end end end
+function Tab.Reset() local w = win(); w.tcols, w.tsecs, w.tsort, w.tdesc, w.tquick = nil, nil, "left", false, "all" end
 
 function FA.LedgerTabRows()
-  local ch = Ledger.Char()
+  local w, ch = win(), Ledger.Char()
   local sum, live = Ledger.LiveSum(ch), Ledger.Live(ch)
-  local rows = {}
-  local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
-  rows[#rows + 1] = { kind = "stat", left = "Up for sale now", right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all", at = 1, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Undercut right now", right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil,
-    sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far"), at = 2, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Sold, not yet collected", right = count(sum.waiting), sub = Ledger.Money(sum.owed) .. " before the auction house's cut", at = 3, of = 4 }
-  rows[#rows + 1] = { kind = "stat", left = "Ending soon", right = count(sum.soon), sub = "within 2 hours", at = 4, of = 4 }
+  local cols, secs = Tab.Cols(), Tab.Secs()
+  local rows, n = {}, 0
+  for _, key in ipairs(secs) do
+    if not TSEC[key].list then
+      n = n + 1
+      local fig = TSEC[key][2](sum, live, ch)
+      rows[#rows + 1] = { kind = "stat", left = TSEC[key][1], right = fig.right, sub = fig.sub, color = fig.color, at = (n - 1) % 4 + 1, of = 4 }
+    end
+  end
   rows[#rows + 1] = { kind = "head", left = "Your auctions right now" }
-  if #live == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing up for sale on " .. short(ch) .. "." }; return rows end
-  local header = { kind = "cells", header = true, cols = TAB_COLS, cells = {} }
-  for i, title in ipairs(TAB_HEADINGS) do header.cells[i] = { title } end
-  rows[#rows + 1] = header
-  for _, rec in ipairs(live) do
-    local standing, by = Ledger.Standing(rec)
-    local trend = Ledger.Trend(rec.id, 7)
-    rows[#rows + 1] = { kind = "cells", cols = TAB_COLS, icon = itemIcon(rec.id), cells = {
-      { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or "") }, { Ledger.Money(rec.price), C.hi },
-      { rec.low and Ledger.Money(rec.low) or "-" }, { trendWords(trend), trendColor(trend) },
-      { standing == "undercut" and ("Undercut by " .. Ledger.Money(by)) or (standing and "Cheapest" or "Not checked yet"), standing == "undercut" and C.bad or (standing and C.good or C.mut) },
-      { Ledger.TimeLeft(rec), rec.ends and rec.ends - time() <= 7200 and C.gold or nil } } }
+  local function redraw() FA.RefreshLedger() end
+  local words = {}
+  for _, q in ipairs(TQUICK) do words[#words + 1] = { q[2], w.tquick == q[1], function() Tab.Quick(q[1]); redraw() end } end
+  words[#words + 1] = { "Columns", tabState.open == "cols", function() tabState.open = tabState.open ~= "cols" and "cols" or nil; redraw() end, right = true }
+  words[#words + 1] = { "Sections", tabState.open == "secs", function() tabState.open = tabState.open ~= "secs" and "secs" or nil; redraw() end, right = true }
+  rows[#rows + 1] = { kind = "words", words = words, tools = true }
+  for _, rec in ipairs(live) do rec.trend = Ledger.Trend(rec.id, 7) end
+  if #live == 0 then
+    rows[#rows + 1] = { kind = "note", left = "Nothing up for sale on " .. short(ch) .. "." }
+  else
+    local widths = { 0.30 }
+    for i = 1, #cols do widths[i + 1] = 0.70 / math.max(1, #cols) end
+    local function heading(key, title)
+      local sorted = w.tsort == key
+      return { title, sorted and C.gold or nil, function() Tab.Sort(key); redraw() end, sorted = sorted and (w.tdesc and "desc" or "asc") or nil }
+    end
+    local header = { kind = "cells", header = true, cols = widths, cells = { heading("item", "Item") } }
+    for _, key in ipairs(cols) do header.cells[#header.cells + 1] = heading(key, TCOL[key][1]) end
+    rows[#rows + 1] = header
+    local keep, test = {}, nil
+    for _, q in ipairs(TQUICK) do if q[1] == w.tquick then test = q[3] end end
+    for _, rec in ipairs(live) do if not test or test(rec) then keep[#keep + 1] = rec end end
+    local value = w.tsort == "item" and function(r) return r.name end or (TCOL[w.tsort] or TCOL.left)[2]
+    table.sort(keep, function(x, y)
+      local a, b = value(x), value(y)
+      if a ~= b then if w.tdesc then return a > b end return a < b end
+      if x.name ~= y.name then return x.name < y.name end
+      return (x.a or 0) < (y.a or 0)
+    end)
+    if #keep == 0 then rows[#rows + 1] = { kind = "note", left = "None of your auctions fit this filter." } end
+    for _, rec in ipairs(keep) do
+      local row = { kind = "cells", cols = widths, icon = itemIcon(rec.id), cells = { { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or "") } } }
+      for _, key in ipairs(cols) do row.cells[#row.cells + 1] = TCOL[key][3](rec) end
+      rows[#rows + 1] = row
+    end
+  end
+  if has(secs, "movers") then   -- the items up whose price moved most over the week
+    rows[#rows + 1] = { kind = "head", left = TSEC.movers[1] }
+    local moved, had = {}, {}
+    for _, rec in ipairs(live) do
+      if rec.trend and rec.trend.pct ~= 0 and not had[rec.id] then had[rec.id] = true; moved[#moved + 1] = rec end
+    end
+    table.sort(moved, function(x, y) return math.abs(x.trend.pct) > math.abs(y.trend.pct) end)
+    if #moved == 0 then rows[#rows + 1] = { kind = "note", left = "No price of yours has moved." } end
+    for i = 1, math.min(#moved, 6) do
+      local rec = moved[i]
+      rows[#rows + 1] = { kind = "line", icon = itemIcon(rec.id), left = rec.name, right = trendWords(rec.trend) .. ", from " .. Ledger.Money(rec.trend.from) .. " to " .. Ledger.Money(rec.trend.to), color = trendColor(rec.trend) }
+    end
   end
   return rows
 end
@@ -999,6 +1117,15 @@ local function refreshTab()
   end
   for i = #rows + 1, #ahPage.rows do ahPage.rows[i]:Hide() end
   ahPage.shownRows = rows
+  -- the list that is open, under the words that open it
+  local toolsY = 0
+  for i, r in ipairs(rows) do if r.tools then toolsY = placed[i].y end end
+  for key, list in pairs(ahPage.lists) do
+    list:SetShown(tabState.open == key)
+    list:ClearAllPoints()
+    list:SetPoint("TOPRIGHT", ahPage, "TOPRIGHT", -PAD, -(36 + toolsY + 26))
+    for _, b in ipairs(list.words) do b:Light(list.isOn(b.key) ~= nil) end
+  end
 end
 
 function FA.RefreshLedger()
@@ -1010,7 +1137,7 @@ local function showTab(on)
   if not ahPage then return end
   ahPage:SetShown(on)
   if on then
-    for _, tab in ipairs(AuctionHouseFrame.Tabs or {}) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
+    for _, tab in ipairs(type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {}) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, ahTab) end
     refreshTab()
   else
@@ -1028,7 +1155,8 @@ function FA.HookAuctionHouse()
     local made, tab = pcall(CreateFrame, "Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "AuctionHouseFrameTabTemplate")
     if not made then tab = CreateFrame("Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "PanelTabButtonTemplate") end
     tab:SetText("Ledger")
-    local after = AuctionHouseFrame.AuctionsTab or (AuctionHouseFrame.Tabs and AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs])
+    local tabs = type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {}
+    local after = type(AuctionHouseFrame.AuctionsTab) == "table" and AuctionHouseFrame.AuctionsTab or tabs[#tabs]
     if after then tab:SetPoint("LEFT", after, "RIGHT", -15, 0) else tab:SetPoint("BOTTOMLEFT", 300, -28) end
     if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, tab, 20, nil, 70) end
     if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end
@@ -1045,6 +1173,32 @@ function FA.HookAuctionHouse()
     page.content = CreateFrame("Frame", nil, page)
     page.content:SetPoint("TOPLEFT", PAD, -36)
     page.rows = {}
+    -- the two lists: the table's columns and the tab's sections, a word each, lit while it is shown
+    local function listOf(keys, title, isOn, set)
+      local list = CreateFrame("Frame", nil, page)
+      list:SetFrameLevel(150)
+      list:EnableMouse(true)
+      list:SetSize(180, #keys * 20 + 40)
+      local lbg = list:CreateTexture(nil, "BACKGROUND")
+      lbg:SetAllPoints(); paint(lbg, C.deep)
+      for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+        local t = list:CreateTexture(nil, "BORDER")
+        paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
+        if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+      end
+      list.words, list.isOn = {}, isOn
+      for i, key in ipairs(keys) do
+        local b = word(list, title(key), function() set(key, not isOn(key)); FA.RefreshLedger() end)
+        b.key = key
+        b:SetPoint("TOPLEFT", 12, -8 - (i - 1) * 20)
+        list.words[i] = b
+      end
+      list.reset = word(list, "Reset", function() Tab.Reset(); FA.RefreshLedger() end)
+      list.reset:SetPoint("BOTTOMLEFT", 12, 6)
+      list:Hide()
+      return list
+    end
+    page.lists = { cols = listOf(Tab.COLS, Tab.ColTitle, Tab.ColShown, Tab.SetCol), secs = listOf(Tab.SECS, Tab.SecTitle, Tab.SecShown, Tab.SetSec) }
     page:Hide()
 
     tab:SetScript("OnClick", function()

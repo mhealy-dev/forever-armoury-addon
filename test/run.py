@@ -5939,7 +5939,7 @@ class UILedgerTab(unittest.TestCase):
         """)
 
     def setUp(self):
-        L.run("AUCTION_RESET(); TABLOG = {}; if ForeverArmouryLedgerTabPage then ForeverArmouryLedgerTabPage:Hide() end; if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end")
+        L.run("AUCTION_RESET(); FA.LedgerRows('home'); FA.LedgerTab.Reset(); TABLOG = {}; if ForeverArmouryLedgerTabPage then ForeverArmouryLedgerTabPage:Hide() end; if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end")
         L.run("UP(1, 12360, 'Arcanite Bar', 310000, 1, 3600); UP(2, 12359, 'Thorium Bar', 27500, 20, 86400); UP(3, 8170, 'Rugged Leather', 5000, 1, 40000); UP(5, 2244, 'Krol Blade', 900000, 1, 600); LIST()")
         L.run("FA.Ledger.Seen(12359, 30000); NOW = NOW + 2 * 86400; OWNED[1].timeLeftSeconds, OWNED[2].timeLeftSeconds, OWNED[3].timeLeftSeconds, OWNED[4].timeLeftSeconds = 3600, 86400, 40000, 600")
         L.run("OWNED[3].status = 1; LIST(); FA.Ledger.Seen(12359, 24000); FA.Ledger.Seen(12360, 350000)")
@@ -5957,23 +5957,25 @@ class UILedgerTab(unittest.TestCase):
             ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
             ("Sold, not yet collected", "1 auction", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
         self.assertEqual(rows[4].left, "Your auctions right now")
-        self.assertEqual(self.cells(rows[5]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
-        self.assertEqual([self.cells(r) for r in rows[6:]], [                    # the soonest to end first
+        self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Cheapest", "Ending soon", "Columns", "Sections"])
+        self.assertEqual(self.cells(rows[6]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
+        self.assertEqual([self.cells(r) for r in rows[7:]], [                    # the soonest to end first
             ["Krol Blade", "90g", "-", "-", "Not checked yet", "Under 30 minutes"],
             ["Arcanite Bar", "31g", "35g", "-", "Cheapest", "1 hour"],
             ["Thorium Bar x20", "2g 75s", "2g 40s", "Down 20%", "Undercut by 35s", "24 hours"]])
-        self.assertEqual(rows[6].icon, "icon2244")
+        self.assertEqual(rows[7].icon, "icon2244")
 
     def test_nothing_up(self):
         L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
         rows = self.rows()
-        self.assertEqual((rows[0].right, rows[1].right, rows[5].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
+        self.assertEqual((rows[0].right, rows[1].right, rows[6].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
-        L.run("AuctionHouseFrame = nil")
-        self.assertFalse(L.eval("FA.HookAuctionHouse()"))
-        L.run("AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab }")
         made = L.eval("ForeverArmouryLedgerTab ~= nil")
+        if not made:
+            L.run("AuctionHouseFrame = nil")
+            self.assertFalse(L.eval("FA.HookAuctionHouse()"))
+            L.run("AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab }")
         L.run("EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI'); EVENT('AUCTION_HOUSE_SHOW'); EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI')")
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.text"), "Ledger")
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))   # after the game's last tab
@@ -5986,11 +5988,11 @@ class UILedgerTab(unittest.TestCase):
         self.assertTrue(L.eval("ForeverArmouryLedgerTabPage.shown"))
         log = L.eval("table.concat(TABLOG, ', ')")
         self.assertEqual(log, "deselect BuyTab, deselect SellTab, deselect AuctionsTab, select ForeverArmouryLedgerTab")
-        self.assertEqual(L.eval("#ForeverArmouryLedgerTabPage.shownRows"), 9)
-        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[7].cells[5].text"), "Not checked yet")
+        self.assertEqual(L.eval("#ForeverArmouryLedgerTabPage.shownRows"), 10)
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[8].cells[5].text"), "Not checked yet")
         # a search's answer while it is up is drawn
         L.run("FA.Ledger.Seen(2244, 850000); FA.RefreshLedger()")
-        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[7].cells[5].text"), "Undercut by 5g")
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[8].cells[5].text"), "Undercut by 5g")
         # one of the game's tabs clicked: the page goes, and the game's selection is drawn again
         L.run("TABLOG = {}; AuctionHouseFrame:SetDisplayMode({})")
         self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
@@ -6003,6 +6005,87 @@ class UILedgerTab(unittest.TestCase):
         L.run("PRINTED = ''; ForeverArmouryLedgerTab.scripts.OnClick()")
         self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
         self.assertIn("The Ledger part is off.", L.eval("PRINTED"))
+
+    def table(self):
+        rows = self.rows()
+        at = next(i for i, r in enumerate(rows) if r.kind == "words")
+        cells = lambda r: [r.cells[i][1] for i in range(1, len(r.cells) + 1)]
+        body = []
+        for r in rows[at + 2:]:
+            if r.kind != "cells":
+                break
+            body.append(cells(r))
+        return cells(rows[at + 1]), body, rows
+
+    def names(self):
+        return [r[0] for r in self.table()[1]]
+
+    def test_the_tabs_order_and_filters(self):
+        tab = L.eval("FA.LedgerTab")
+        self.assertEqual(self.names(), ["Krol Blade", "Arcanite Bar", "Thorium Bar x20"])       # the soonest to end first
+        tab.Sort("left")
+        self.assertEqual(self.names(), ["Thorium Bar x20", "Arcanite Bar", "Krol Blade"])
+        tab.Sort("price")
+        self.assertEqual(self.names(), ["Krol Blade", "Arcanite Bar", "Thorium Bar x20"])       # the dearest first
+        tab.Sort("stand")
+        self.assertEqual(self.names(), ["Thorium Bar x20", "Arcanite Bar", "Krol Blade"])       # the worst undercut first, the unchecked last
+        tab.Sort("item")
+        self.assertEqual(self.names(), ["Arcanite Bar", "Krol Blade", "Thorium Bar x20"])
+        tab.Quick("under")
+        self.assertEqual(self.names(), ["Thorium Bar x20"])
+        tab.Quick("best")
+        self.assertEqual(self.names(), ["Arcanite Bar"])
+        tab.Quick("soon")
+        self.assertEqual(self.names(), ["Arcanite Bar", "Krol Blade"])
+        L.run("FA.Ledger.Seen(12360, 1)")
+        tab.Quick("best")
+        self.assertEqual(self.table()[2][7].left, "None of your auctions fit this filter.")
+        tab.Quick("nonsense"); tab.Sort("nonsense")
+        self.assertEqual((L.eval("FA.db.ledger.win.tquick"), L.eval("FA.db.ledger.win.tsort")), ("best", "item"))
+
+    def test_the_tabs_columns_and_sections(self):
+        tab = L.eval("FA.LedgerTab")
+        tab.SetCol("trend", False); tab.SetCol("low", False); tab.SetCol("total", True); tab.SetCol("uc", True); tab.SetCol("checks", True); tab.SetCol("nonsense", True)
+        header, body, _ = self.table()
+        self.assertEqual(header, ["Item", "Your price", "Standing", "Time left", "Asking in all", "Undercut", "Checks"])
+        self.assertEqual(body[2], ["Thorium Bar x20", "2g 75s", "Undercut by 35s", "24 hours", "55g", "50%", "2"])
+        self.assertEqual(body[0][4:], ["90g", "-", "0"])
+        tab.Sort("total"); tab.SetCol("total", False)
+        self.assertEqual((L.eval("FA.db.ledger.win.tsort"), L.eval("FA.db.ledger.win.tdesc")), ("left", False))
+        # the sections: figures four to a row, and the movers under the table
+        tab.SetSec("waiting", False); tab.SetSec("stake", True); tab.SetSec("month", True); tab.SetSec("share", True); tab.SetSec("movers", True); tab.SetSec("nonsense", True)
+        rows = self.rows()
+        stats = [(r.left, r.right, r.sub, r.at) for r in rows if r.kind == "stat"]
+        self.assertEqual(stats, [("Up for sale now", "3 auctions", "asking 176g in all", 1), ("Undercut right now", "1 of 3", "2 checked so far", 2),
+                                 ("Ending soon", "2 auctions", "within 2 hours", 3), ("Deposits at stake", "0c", "lost if they don't sell", 4),
+                                 ("Earned from auctions", "50s", "the last 30 days", 1), ("Time undercut", "33%", "the last 30 days", 2)])
+        self.assertEqual([(r.left, r.right) for r in rows[-2:]], [("Price movers, 7 days", None), ("Thorium Bar", "Down 20%, from 3g to 2g 40s")])
+        tab.Reset()
+        self.assertEqual(self.table()[0], ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
+        self.assertEqual(len([r for r in self.rows() if r.kind == "stat"]), 4)
+
+    def test_the_lists_in_the_tab(self):
+        L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
+        page = "ForeverArmouryLedgerTabPage"
+        self.assertFalse(L.eval(page + ".lists.cols.shown"))
+        L.run(page + ".rows[6].hits[5].scripts.OnClick()")                 # Columns
+        self.assertEqual((L.eval(page + ".lists.cols.shown"), L.eval(page + ".lists.secs.shown")), (True, False))
+        L.run(page + ".lists.cols.words[6].scripts.OnClick()")             # Asking in all
+        self.assertEqual(L.eval(page + ".rows[7].cells[7].text"), "ASKING IN ALL")
+        L.run(page + ".rows[6].hits[6].scripts.OnClick()")                 # Sections: the one list at a time
+        self.assertEqual((L.eval(page + ".lists.cols.shown"), L.eval(page + ".lists.secs.shown")), (False, True))
+        L.run(page + ".lists.secs.words[1].scripts.OnClick()")             # Up for sale now, off
+        self.assertEqual(L.eval(page + ".rows[1].left.text"), "UNDERCUT RIGHT NOW")
+        L.run(page + ".lists.secs.words[1].scripts.OnClick()")             # and on again
+        L.run(page + ".rows[6].hits[6].scripts.OnClick()")
+        self.assertFalse(L.eval(page + ".lists.secs.shown"))
+        L.run(page + ".rows[7].hits[2].scripts.OnClick()")                 # the Your price heading
+        self.assertEqual(L.eval(page + ".rows[8].cells[1].text"), "Krol Blade")
+        L.run(page + ".rows[6].hits[2].scripts.OnClick()")                 # Undercut
+        self.assertEqual(L.eval(page + ".rows[8].cells[1].text"), "Thorium Bar x20")
+        L.run(page + ".lists.cols.reset.scripts.OnClick()")
+        self.assertEqual(L.eval(page + ".rows[1].left.text"), "UP FOR SALE NOW")
+        L.run("FA.ShowLedgerTab(false)")
 
     def test_time_left_in_words(self):
         left = L.eval("function(s) return FA.Ledger.TimeLeft({ ends = s and NOW + s }) end")
