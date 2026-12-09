@@ -1570,13 +1570,37 @@ function FA.HookAuctionHouse()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
     end)
-    -- the page's ground, less a corner for the auctioneer's portrait, which hangs down over the window's top left
-    local NOTCH_W, NOTCH_H = 56, 34
+    -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
+    -- The portrait is 62 across at the window's top left (-5, 7), ringed: its centre is (23, -2) from the page's corner.
+    -- Beside and under the ring, the ground is laid in rows a pixel high, each stopping at the circle's edge.
+    local CX, CY, R = 23, -2, 33
+    local NOTCH_W, NOTCH_H = CX + R, -CY + R
     local band = page:CreateTexture(nil, "BACKGROUND")
     band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
     local bg = page:CreateTexture(nil, "BACKGROUND")
     bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
-    page.band, page.ground = band, bg
+    page.band, page.ground, page.rim = band, bg, {}
+    local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
+      if x2 - x1 < 1 then return end
+      local t = page:CreateTexture(nil, "BACKGROUND")
+      t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
+      page.rim[#page.rim + 1] = { x1, x2, y, h }
+    end
+    local runL, runR, runY, runH
+    for y = 0, NOTCH_H - 1 do
+      local dy = (-(y + 0.5)) - CY   -- the row's middle, from the circle's centre
+      local left, right = 0, 0       -- the ground on either side of the circle in this row
+      if math.abs(dy) < R then
+        local dx = math.sqrt(R * R - dy * dy)
+        left, right = math.max(0, math.floor(CX - dx + 0.5)), math.min(NOTCH_W, math.ceil(CX + dx - 0.5))
+      else left, right = NOTCH_W, NOTCH_W end
+      if runY and runL == left and runR == right then runH = runH + 1
+      else
+        if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+        runL, runR, runY, runH = left, right, y, 1
+      end
+    end
+    if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
     page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge
