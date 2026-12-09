@@ -56,7 +56,7 @@ function Ledger.Hears(event) return IS_EVENT[event] == true end
      each good until a moment after (the game's clock, in seconds). ]]
 local open, soon, last, pending = {}, {}, nil, nil
 local lastDeposit, wantDeposit = nil, nil   -- a deposit just paid with no auction yet, or an auction just made with no deposit yet
-local setDeposit, paid
+local setDeposit, paid, reposted
 local queue, chain, running = {}, 0, false   -- the price checks waiting to be sent, and the timer chain sending them
 local GRACE = 3
 local function now() return GetTime and GetTime() or 0 end
@@ -89,6 +89,10 @@ function Ledger.Init()
   keep(db.ledger.gold, function(e) return type(e.amt) == "number" and type(e.cat) == "string" end)
   keep(db.ledger.trades, function(e) return type(e.gave) == "table" and type(e.got) == "table" and type(e.money) == "number" end)
   keep(db.ledger.auctions, function(e) return type(e.name) == "string" and type(e.price) == "number" and type(e.qty) == "number" end)
+  -- written by a build that took every auction gone from the list for sold: one put up again within minutes was cancelled
+  for _, rec in ipairs(db.ledger.auctions) do
+    if rec.out == "sold" and rec.guess and not rec.got and reposted(rec, db.ledger.auctions) then rec.out, rec.guess = "cancelled", nil end
+  end
   local oldest = math.floor((time and time() or 0) / 86400) - 90
   for item, days in pairs(db.ledger.prices) do
     if type(days) == "table" then
@@ -230,6 +234,18 @@ setDeposit = function(auctionID, amount)
   local rec = auctionById(auctionID, Ledger.Char())
   if rec then rec.dep = amount else lastDeposit = amount end
 end
+local cancelAsked = {}   -- auction ids the player asked the game to cancel
+function Ledger.CancelAsked(auctionID) if auctionID then cancelAsked[auctionID] = true end end
+--[[ Whether an auction now gone was put up again: one of the same item by the same character, first seen within ten
+     minutes of this one going. That is a cancel and a new price, not a sale. ]]
+local REPOST = 600
+reposted = function(rec, list)
+  for i = #list, 1, -1 do
+    local other = list[i]
+    if other ~= rec and other.ch == rec.ch and other.id == rec.id and rec.done and other.t >= rec.done - REPOST and other.t <= rec.done + REPOST and other.t > rec.t then return true end
+  end
+  return false
+end
 local function finish(rec, out, guess)
   rec.out, rec.done, rec.guess = out, time(), guess or nil
 end
@@ -278,6 +294,11 @@ function Ledger.ReadOwned()
         rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
         if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
         list[#list + 1] = rec
+        -- put up again: the one of this item that has just gone was cancelled for it, not sold
+        for j = #list - 1, 1, -1 do
+          local was = list[j]
+          if was.ch == ch and was.id == rec.id and was.out == "sold" and was.guess and not was.got and was.done and t - was.done <= REPOST then was.out, was.guess = "cancelled", nil end
+        end
         local i = 1
         while #list > Ledger.MAX_AUCTIONS and i <= #list do
           if list[i].out then table.remove(list, i) else i = i + 1 end
@@ -293,7 +314,8 @@ function Ledger.ReadOwned()
   for i = #list, 1, -1 do
     local rec = list[i]
     if rec.ch == ch and not rec.out and not seen[rec.a] then
-      if rec.ends and rec.ends <= t then finish(rec, "expired", true) else finish(rec, "sold", true) end
+      if cancelAsked[rec.a] then cancelAsked[rec.a] = nil; finish(rec, "cancelled")
+      elseif rec.ends and rec.ends <= t then finish(rec, "expired", true) else finish(rec, "sold", true) end
     end
   end
 end
@@ -399,14 +421,20 @@ paid = function(item, got, bid)
   for i = #list, 1, -1 do
     local rec = list[i]
     if rec.ch == ch and rec.name == item and not rec.got then
-      -- best: a sale at the letter's price; then the newest sale not yet paid; then one only thought to have run out
+      -- best: a sale at the letter's price; then the newest sale not yet paid; then one whose ending was only worked out
       local same = bid and bid > 0 and math.abs(rec.price * rec.qty - bid) < 1
-      local r = (rec.out == "sold" and 2 or (rec.out == "expired" and rec.guess and 1 or 0))
+      local r = (rec.out == "sold" and not rec.guess and 2) or (rec.guess and 1) or 0
       if r > 0 and same then r = r + 2 end
       if r > rank then found, rank = rec, r end
     end
   end
-  if found then found.out, found.guess, found.got = "sold", nil, got end
+  if found then found.out, found.guess, found.got = "sold", nil, got; return end
+  -- No whole sale waits for it: the letter is for part of a stack. Its gold goes to the newest auction of that name,
+  -- up, cancelled or paid in part already, which stays as it is.
+  for i = #list, 1, -1 do
+    local rec = list[i]
+    if rec.ch == ch and rec.name == item then rec.got = (rec.got or 0) + got; return end
+  end
 end
 
 function Ledger.OnEvent(event, a, b, c)
@@ -485,6 +513,7 @@ function Ledger.Hook()
   if RepairAllItems then hooksecurefunc("RepairAllItems", function() mark("repair") end) end
   if TakeInboxMoney then hooksecurefunc("TakeInboxMoney", Ledger.MailTaken) end
   if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", Ledger.MailTaken) end
+  if C_AuctionHouse and C_AuctionHouse.CancelAuction then hooksecurefunc(C_AuctionHouse, "CancelAuction", Ledger.CancelAsked) end
   for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity" }) do   -- the deposit is the next gold out
     if C_AuctionHouse and C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() mark("post") end) end
   end
@@ -577,7 +606,14 @@ end
 --[[ ---- auctions, read back ---- ]]
 
 --[[ What an auction brought: the gold its letter carried, else its price. ]]
-local function broughtIn(rec) return rec.got or (rec.price * (rec.qty or 1)) end
+--[[ What an auction brought in: the gold its letters carried. One the game itself listed as sold, with no letter read
+     yet, is taken at its price. One only thought sold, because it was gone from the list, is nothing until a letter
+     says so: gone is also what a cancelled auction is, and a stack sold in part. ]]
+local function broughtIn(rec)
+  if rec.got then return rec.got end
+  if rec.out == "sold" and not rec.guess then return rec.price * (rec.qty or 1) end
+  return 0
+end
 
 --[[ The auctions posted in the stretch, newest first; out narrows to an ending, or "live" for those still up. ]]
 function Ledger.Auctions(days, ch, out)
@@ -628,7 +664,8 @@ function Ledger.Items(days, ch)
     it.recs[#it.recs + 1] = rec
     it.posted = it.posted + 1
     it[rec.out or "live"] = it[rec.out or "live"] + 1
-    if rec.out == "sold" then it.earned = it.earned + broughtIn(rec) end
+    it.earned = it.earned + broughtIn(rec)
+    if rec.out == "sold" and broughtIn(rec) > 0 then it.paidN, it.paid = (it.paidN or 0) + 1, (it.paid or 0) + broughtIn(rec) end   -- the sales whose gold is known
     it.dep = it.dep + (rec.dep or 0)
     it.checks, it.under = it.checks + (rec.checks or 0), it.under + (rec.under or 0)
   end
@@ -638,7 +675,7 @@ function Ledger.Items(days, ch)
     local ended = it.sold + it.expired + it.cancelled
     it.rate = ended > 0 and math.floor(100 * it.sold / ended + 0.5) or nil
     it.uc = it.checks > 0 and math.floor(100 * it.under / it.checks + 0.5) or nil
-    it.avg = it.sold > 0 and math.floor(it.earned / it.sold + 0.5) or nil
+    it.avg = (it.paidN or 0) > 0 and math.floor(it.paid / it.paidN + 0.5) or nil
   end
   table.sort(rows, function(x, y) if x.earned ~= y.earned then return x.earned > y.earned end return x.name < y.name end)
   return rows
@@ -650,7 +687,7 @@ function Ledger.AuctionSum(days, ch)
   for _, rec in ipairs(Ledger.Auctions(days, ch)) do
     sum.posted = sum.posted + 1
     sum[rec.out or "live"] = sum[rec.out or "live"] + 1
-    if rec.out == "sold" then sum.earned = sum.earned + broughtIn(rec) end
+    sum.earned = sum.earned + broughtIn(rec)
     if not rec.out then sum.asking = sum.asking + rec.price * (rec.qty or 1) end
     sum.dep = sum.dep + (rec.dep or 0)
     sum.checks, sum.under = sum.checks + (rec.checks or 0), sum.under + (rec.under or 0)
@@ -799,7 +836,7 @@ function Ledger.Report(m, g, days, ch)
       local name, order = groupOf(g, (m ~= "posted" and m ~= "dep" and rec.done) or rec.t, rec.ch, rec.name)
       local sold = rec.out == "sold"
       local value = 0
-      if m == "earned" then value = sold and broughtIn(rec) or 0
+      if m == "earned" then value = broughtIn(rec)
       elseif m == "sold" or m == "pct" then value = sold and 1 or 0
       elseif m == "posted" then value = 1
       elseif m == "dep" then value = rec.dep or 0 end

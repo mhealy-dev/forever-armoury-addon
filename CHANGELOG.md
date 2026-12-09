@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 (2026-12-09)
+- Fixed: the Ledger counting auctions you cancelled and posted again as sold.
+- Gold earned from auctions is now what your sale letters paid.
+
 ## 0.7.0 (2026-12-09)
 - New: the Ledger. Your gold, trades and auctions, written down as you play. Type /fa ledger.
 - The auction house has a Ledger tab: your auctions, which are undercut, and each item's price trend.
