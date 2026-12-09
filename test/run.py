@@ -6015,6 +6015,17 @@ class UILedgerTab(unittest.TestCase):
         L.run("EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI'); EVENT('AUCTION_HOUSE_SHOW'); EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI')")
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.text"), "Ledger")
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))   # after the game's last tab
+        self.assertEqual(L.eval("#AuctionHouseFrame.Tabs"), 3)                                           # the game's list of tabs left alone
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.parent ~= AuctionHouseFrame"))
+        # other addons' tabs (the library's): ours goes after the last of them, also when they are made later
+        L.run("OTHER = { CreateFrame('Button', 'RXP'), CreateFrame('Button', 'Shopping') }; LibStub = { GetLibrary = function(self, name) if name == 'LibAHTab-1-0' then return { internalState = { Tabs = OTHER } } end end }")
+        L.run("FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("#ForeverArmouryLedgerTab.points == 1 and ForeverArmouryLedgerTab.points[1][2] == OTHER[2]"))
+        L.run("OTHER[3] = CreateFrame('Button', 'Third'); FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == OTHER[3]"))
+        L.run("LibStub = { GetLibrary = function() error('no such library') end }; FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))
+        L.run("LibStub = nil; FA.PlaceLedgerTab()")
         self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
         if not made:
             self.assertEqual(L.eval("#AuctionHouseFrame.children"), 2)           # the tab and the page, made once

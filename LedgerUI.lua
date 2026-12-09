@@ -1243,11 +1243,13 @@ function FA.RefreshLedger()
   refreshTab()
 end
 
+local gameTabs, otherTabs
 local function showTab(on)
   if not ahPage then return end
   ahPage:SetShown(on)
   if on then
-    for _, tab in ipairs(type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {}) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
+    for _, tab in ipairs(gameTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
+    for _, tab in ipairs(otherTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, ahTab) end
     refreshTab()
   else
@@ -1259,15 +1261,39 @@ FA.ShowLedgerTab = showTab
 
 --[[ Made once the auction house's window exists (it loads when first opened). An error making it costs the tab and
      nothing else. ]]
+--[[ Other addons' tabs: most are made by the library LibAHTab, which lines its tabs up after the game's last. Ours goes
+     after the last of those (or after the game's last when there are none), and is put there again whenever the auction
+     house opens, since those tabs are made as it opens. ]]
+function otherTabs()
+  local lib = type(LibStub) == "table" and LibStub.GetLibrary and select(2, pcall(LibStub.GetLibrary, LibStub, "LibAHTab-1-0", true))
+  local state = type(lib) == "table" and lib.internalState
+  return type(state) == "table" and type(state.Tabs) == "table" and state.Tabs or {}
+end
+function gameTabs() return type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {} end
+local function placeTab()
+  if not ahTab then return end
+  local others, game = otherTabs(), gameTabs()
+  local after = others[#others] or (type(AuctionHouseFrame.AuctionsTab) == "table" and AuctionHouseFrame.AuctionsTab) or game[#game]
+  local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14   -- the library's own spacing
+  ahTab:ClearAllPoints()
+  if after then ahTab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else ahTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 300, -28) end
+end
+FA.PlaceLedgerTab = placeTab
+
 function FA.HookAuctionHouse()
   if ahTab or not AuctionHouseFrame then return end
   local ok = pcall(function()
-    local made, tab = pcall(CreateFrame, "Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "AuctionHouseFrameTabTemplate")
-    if not made then tab = CreateFrame("Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "PanelTabButtonTemplate") end
+    -- The tab's template adds each tab to its parent's list of tabs. Ours has a parent of its own, so the game's list
+    -- stays the game's.
+    local root = CreateFrame("Frame", nil, AuctionHouseFrame)
+    root:SetSize(10, 10)
+    root:SetPoint("BOTTOMLEFT")
+    local tab
+    for _, template in ipairs({ "AuctionHouseFrameDisplayModeTabTemplate", "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate" }) do
+      local made, button = pcall(CreateFrame, "Button", "ForeverArmouryLedgerTab", root, template)
+      if made and button then tab = button; break end
+    end
     tab:SetText("Ledger")
-    local tabs = type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {}
-    local after = type(AuctionHouseFrame.AuctionsTab) == "table" and AuctionHouseFrame.AuctionsTab or tabs[#tabs]
-    if after then tab:SetPoint("LEFT", after, "RIGHT", -15, 0) else tab:SetPoint("BOTTOMLEFT", 300, -28) end
     if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, tab, 20, nil, 70) end
     if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end
 
@@ -1317,7 +1343,11 @@ function FA.HookAuctionHouse()
     end)
     if hooksecurefunc then hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function() if page:IsShown() then showTab(false) end end) end
     AuctionHouseFrame:HookScript("OnHide", function() if page:IsShown() then showTab(false) end end)
+    -- as the auction house opens, and once more when the addons that make their tabs as it opens have made them
+    AuctionHouseFrame:HookScript("OnShow", function() placeTab(); if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end end)
     ahTab, ahPage = tab, page
+    placeTab()
+    if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end
   end)
   return ok and ahTab ~= nil
 end
