@@ -67,6 +67,18 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 
 `LegacyCode.lua` reads and writes it, `Legacy.lua` keeps the plans and buys them, `LegacyUI.lua` is the panel. The build is the client build the perks' order is from (`70425` of `1.60.1.70425`); the name is a build's, percent-encoded and cut to 40 characters; the ranks are 27 characters of base 36, one a perk, in the order of `Legacy.PERKS`, which is the site's (`public/data/legacy.js`): Professions, Adventure, Resourcefulness, nine perks each. `Legacy.lua` carries the 27 perks' node ids, tree, most ranks, row and column, prerequisite and points needed, copied by hand from the site's data for build 1.60.1.70425. **A code from another build is kept and shown, and never bought**: a perk that moves between builds changes what a place in the ranks means, and the addon can't know where. A rank past what its perk takes is refused on import, for a code from the build the addon knows.
 
+## Ledger
+
+`/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades), the character (a click goes to the next, then back to all), and the stretch of days.
+
+- **Overview**: net gold with "more than last week" (or last month, or the last 3 months), gold on hand across the account, where gold came from and where it went, and gold by character.
+- **Gold**: every change of gold, newest first, with what it was, when, and whose.
+- **Trades**: each trade with the items given and got, an enchant cast in the trade with the item it went on, and the gold.
+
+The game says that a character's money changed, not why. The Ledger names the change from what is going on: a quest handed in, a trade done, a repair, or the open window (vendor, trainer, flight map, mailbox, auction house). Gold taken from an auction's letter is written as that item sold. Looted coins are one line a day for each character. What fits nothing is "Other". Nothing is written while the part is off (`/fa ledger off`), and nothing from before the addon was installed.
+
+Still to build, from the mock-ups: the Auctions pages (sales, your items, undercut time, price trend), Reports, the Overview's modules that can be moved and resized, and the Ledger tab in the Auction House window. Not yet tried in the game.
+
 ## The code
 
 ```
@@ -115,6 +127,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `LegacyCode.lua`: the Legacy plan code, read and written.
 - `Legacy.lua`: the account's Legacy plans, the 27 perks, where the account is on a plan (`FA.Legacy.Progress`), and Apply across the three trees' configs (`FA.ApplyLegacy`).
 - `LegacyUI.lua`: the plan's side of the strip, the panel beside the Legacy window, and `/fa legacy`.
+- `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
+- `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `docs/gear-route.md`: the leveling gear part's design: the code, what the site adds, and what is still to check in the beta.
 - `test/run.py`: everything checked in the game's Lua 5.1 (LuaJIT when lupa has it) against a stub of the game: both talent APIs, the trait system's staging with tier gates, commit, a commit failed late, and rollback, dual spec, combat, Talented, the gear route code read and written (a whole route of the site's round-trips), the next pieces at a level against what is worn and carried, and a Legacy plan code read and written (the site's sample byte for byte) and bought across a stub of the three Legacy configs (the cap, the points, a refused purchase and a failed commit rolling back one tree, combat, the window's staged changes, a plan from another build), and the panels drawn against a mock of the frame API. `pip install lupa`, then `python test/run.py`; it passes under any locale, and with `LC_ALL=C`.
 - `.pkgmeta`: what the CurseForge packager builds: the folder `ForeverArmoury`, without the tests, the release script and this file, with the version from the git tag, and `CHANGELOG.md` as the changelog CurseForge shows.
