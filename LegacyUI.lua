@@ -132,15 +132,19 @@ end
 function owner.spendAll() FA.AskApplyLegacy() end
 
 --[[ The panel sits against the strip while there is one to show, else against the window under its side tabs. ]]
+local function dockAt(side, dx, dy)
+  panel:ClearAllPoints()
+  local by, under = panelBy or window, underTabs()
+  if window == UIParent then panel:SetPoint("CENTER", dx, dy)
+  elseif side == "left" then panel:SetPoint("TOPRIGHT", window, "TOPLEFT", 2 + dx, (type(under) == "number" and -under or -20) + dy)
+  elseif by ~= window then panel:SetPoint("TOPLEFT", by, "TOPRIGHT", -2 + dx, dy)
+  elseif type(under) == "table" then panel:SetPoint("TOPLEFT", under, "BOTTOMLEFT", -2 + dx, -4 + dy)
+  else panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2 + dx, -under + dy) end
+end
 local function anchorPanel(by)
   if panelBy == by then return end
   panelBy = by
-  panel:ClearAllPoints()
-  local under = underTabs()
-  if window == UIParent then panel:SetPoint("CENTER")
-  elseif by ~= window then panel:SetPoint("TOPLEFT", by, "TOPRIGHT", -2, 0)
-  elseif type(under) == "table" then panel:SetPoint("TOPLEFT", under, "BOTTOMLEFT", -2, -4)
-  else panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2, -under) end
+  if FA.DockFit then FA.DockFit(panel) else dockAt("right", 0, 0) end
 end
 
 --[[ The strip for the followed plan and where the account is on it (Progress's answer, nil without a plan that can be
@@ -166,6 +170,7 @@ local function makePanel()
   if window ~= UIParent then strip = FA.Strip.New(owner) end
   panel = CreateFrame("Frame", "ForeverArmouryLegacyPanel", window, TEMPLATE)
   panel:SetSize(WIDTH, HEIGHT)
+  if FA.Dock then FA.Dock(panel, "legacy", window ~= UIParent and window or nil, dockAt) end
   anchorPanel(window)
   panel:SetBackdrop(BACKDROP)
   panel:SetFrameStrata("HIGH")

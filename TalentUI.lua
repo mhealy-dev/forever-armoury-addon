@@ -91,11 +91,16 @@ function owner.spend() spend(FA.ActiveBuild(), 1) end
 function owner.spendAll() FA.AskApply() end
 
 --[[ The panel sits against the strip while there is one to show, else against the window. ]]
+local function dockAt(side, dx, dy)
+  panel:ClearAllPoints()
+  if window == UIParent then panel:SetPoint("CENTER", dx, dy)
+  elseif side == "left" then panel:SetPoint("TOPRIGHT", window, "TOPLEFT", 2 + dx, -20 + dy)
+  else panel:SetPoint("TOPLEFT", panelBy or window, "TOPRIGHT", -2 + dx, -20 + dy) end
+end
 local function anchorPanel(by)
   if panelBy == by then return end
   panelBy = by
-  panel:ClearAllPoints()
-  if window == UIParent then panel:SetPoint("CENTER") else panel:SetPoint("TOPLEFT", by, "TOPRIGHT", -2, -20) end
+  if FA.DockFit then FA.DockFit(panel) else dockAt("right", 0, 0) end
 end
 
 --[[ The strip for a build's progress (FA.Progress's answer, nil without a build to show). ]]
@@ -118,6 +123,7 @@ local function makePanel()
   if window ~= UIParent then strip = FA.Strip.New(owner) end
   panel = CreateFrame("Frame", "ForeverArmouryTalentPanel", window, TEMPLATE)
   panel:SetSize(210, 410)
+  if FA.Dock then FA.Dock(panel, "plan", window ~= UIParent and window or nil, dockAt) end
   anchorPanel(window)
   panel:SetBackdrop(BACKDROP)
   panel:SetFrameStrata("HIGH")

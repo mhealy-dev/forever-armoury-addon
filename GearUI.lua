@@ -201,14 +201,22 @@ local function makePanel()
   local window = CharacterFrame or UIParent
   panel = CreateFrame("Frame", "ForeverArmouryGearPanel", window, TEMPLATE)
   panel:SetSize(300, heightOf())
-  if CharacterFrame then
-    panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2, -TOP_INSET)
-    panel:SetPoint("BOTTOMLEFT", window, "BOTTOMRIGHT", -2, 0)
-  else
-    panel:SetPoint("CENTER")
+  local function dockAt(side, dx, dy)
+    panel:ClearAllPoints()
+    if not CharacterFrame then panel:SetPoint("CENTER", dx, dy)
+    elseif side == "left" then
+      panel:SetPoint("TOPRIGHT", window, "TOPLEFT", 2 + dx, -TOP_INSET + dy)
+      panel:SetPoint("BOTTOMRIGHT", window, "BOTTOMLEFT", 2 + dx, dy)
+    else
+      panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2 + dx, -TOP_INSET + dy)
+      panel:SetPoint("BOTTOMLEFT", window, "BOTTOMRIGHT", -2 + dx, dy)
+    end
   end
+  dockAt("right", 0, 0)
+  if FA.Dock then FA.Dock(panel, "gear", CharacterFrame, dockAt) end
   panel:SetBackdrop(BACKDROP)
-  panel:SetFrameStrata("HIGH")
+  -- in the character window's own strata: a window the game opens beside it (talents, Legacy) and the player clicks
+  -- comes over the panel, as it comes over the character window
   panel:SetClampedToScreen(true)
 
   local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")

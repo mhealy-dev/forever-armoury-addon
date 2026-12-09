@@ -4483,6 +4483,74 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), -4)
 
+    def test_a_line_is_one_pixel_of_the_screen(self):
+        L.run("""HAIR = { GetEffectiveScale = function() return 0.64 end,
+                          SetHeight = function(self, h) self.h = h end, SetWidth = function(self, w) self.w = w end }
+          GetPhysicalScreenSize = function() return 2560, 1440 end
+          FA.Hair(HAIR, 'h')""")
+        self.addCleanup(L.run, "GetPhysicalScreenSize = nil; HAIR = nil")
+        self.assertAlmostEqual(L.eval("HAIR.h"), 768 / 1440 / 0.64)
+        L.run("GetPhysicalScreenSize = function() return 3840, 2160 end; HAIR.GetEffectiveScale = function() return 1.15 end; FA.Hair(HAIR, 'w')")
+        self.assertAlmostEqual(L.eval("HAIR.w"), 768 / 2160 / 1.15)
+        L.run("GetPhysicalScreenSize = nil; FA.Hair(HAIR, 'h')")   # no screen size from the game: a unit, as before
+        self.assertEqual(L.eval("HAIR.h"), 1)
+
+    def test_a_docked_panel_goes_left_when_the_screen_has_no_room_on_the_right(self):
+        self.legacy()
+        L.run("""
+          local P = ForeverArmouryLegacyPanel
+          WIN_LEFT = 300
+          local function left() return P.points[1] and P.points[1][1] == "TOPRIGHT" end
+          P.GetLeft = function() return left() and WIN_LEFT - 230 or 1000 end
+          P.GetRight = function() return left() and WIN_LEFT or 1230 end
+          P.GetTop = function() return 700 end
+          P.GetEffectiveScale = function() return 1 end
+          LegacySystemFrame.GetLeft = function() return WIN_LEFT end
+          LegacySystemFrame.GetRight = function() return 1000 end
+          LegacySystemFrame.GetEffectiveScale = function() return 1 end
+          UIParent.GetRight = function() return 1024 end
+          UIParent.GetEffectiveScale = function() return 1 end
+          FA.db.dock = nil""")
+        def clean():
+            L.run("""local P = ForeverArmouryLegacyPanel
+              P.GetLeft, P.GetRight, P.GetTop, P.GetEffectiveScale = nil, nil, nil, nil
+              LegacySystemFrame.GetLeft, LegacySystemFrame.GetRight, LegacySystemFrame.GetEffectiveScale = nil, nil, nil
+              UIParent.GetRight, UIParent.GetEffectiveScale = nil, nil
+              FA.db.dock = nil; FA.DockFit(P)""")
+        self.addCleanup(clean)
+        L.run("FA.DockFit(ForeverArmouryLegacyPanel)")
+        # 1230 is past the screen's 1024 and the window's left has 300: the panel goes to the window's left
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][1]"), "TOPRIGHT")
+        self.assertTrue(L.eval("ForeverArmouryLegacyPanel.points[1][2] == LegacySystemFrame"))
+        self.assertEqual(L.eval("#ForeverArmouryLegacyPanel.points"), 1)
+        # with no room on the left either it stays on the right, where the game keeps it on the screen
+        L.run("WIN_LEFT = 100; FA.DockFit(ForeverArmouryLegacyPanel)")
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][1]"), "TOPLEFT")
+        # a place the player dragged it to is kept, as an offset from where it docks
+        L.run("FA.db.dock = { legacy = { side = 'right', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -42)
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), 8)
+        L.run("FA.db.dock = { legacy = 'junk' }; FA.DockFit(ForeverArmouryLegacyPanel)")   # a broken entry is passed over
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
+        # dragging it keeps where it was dropped
+        L.run("""FA.db.dock = nil; FA.DockFit(ForeverArmouryLegacyPanel)
+          local P = ForeverArmouryLegacyPanel; local gl, gt = P.GetLeft, P.GetTop
+          P.GetLeft = function() return 950 end; P.GetTop = function() return 720 end
+          local stop = P.scripts.OnDragStop
+          P.StopMovingOrSizing = function() end
+          P.GetLeft, P.GetTop = function() return 950 end, function() return 720 end
+          local real = P.ClearAllPoints
+          P.ClearAllPoints = function(self) self.GetLeft, self.GetTop = gl, gt; return real(self) end
+          stop(P)
+          P.ClearAllPoints = real""")
+        self.assertEqual(L.eval("FA.db.dock.legacy.side"), "right")
+        self.assertEqual((L.eval("FA.db.dock.legacy.dx"), L.eval("FA.db.dock.legacy.dy")), (-50, 20))
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -52)
+        # /fa dock reset puts it back
+        L.run("SlashCmdList.FOREVERARMOURY('dock reset')")
+        self.assertIsNone(L.eval("FA.db.dock"))
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
+
     def test_import_follow_light_and_apply_a_legacy_plan(self):
         L.run("LEGACY_ON = true")
         ok, said = L.eval("function(t) return FA.ImportText(t) end")(SAMPLE)
@@ -6174,6 +6242,33 @@ class UILedgerTab(unittest.TestCase):
         L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
         rows = self.rows()
         self.assertEqual((rows[0].right, rows[1].right, rows[6].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
+
+    def test_the_ledger_window_fits_the_screen(self):
+        # a size kept from a bigger screen is cut to this one, less a margin; the saved size is the one the window has
+        L.run("""if ForeverArmouryLedger and ForeverArmouryLedger:IsShown() then FA.ToggleLedger() end
+          FA.ToggleLedger(); FA.ToggleLedger()
+          FA.db.ledger.win.w, FA.db.ledger.win.h = 1400, 1100
+          BOUNDS = nil; ForeverArmouryLedger.SetResizeBounds = function(_, ...) BOUNDS = { ... } end
+          SIZE = nil; ForeverArmouryLedger.SetSize = function(_, w, h) SIZE = { w, h } end
+          UIParent.GetWidth = function() return 1187 end; UIParent.GetHeight = function() return 668 end
+          FA.ToggleLedger()""")
+        self.addCleanup(L.run, "UIParent.GetWidth = nil; UIParent.GetHeight = nil; ForeverArmouryLedger.SetResizeBounds = nil; ForeverArmouryLedger.SetSize = nil; "
+                               "FA.db.ledger.win.w, FA.db.ledger.win.h = 760, 520; ForeverArmouryLedger:Hide()")
+        self.assertEqual((L.eval("SIZE[1]"), L.eval("SIZE[2]")), (1167, 648))
+        self.assertEqual([L.eval("BOUNDS[%d]" % i) for i in range(1, 5)], [560, 360, 1167, 648])
+        # one that fits is left as it is
+        L.run("ForeverArmouryLedger:Hide(); FA.db.ledger.win.w, FA.db.ledger.win.h = 760, 520; FA.ToggleLedger()")
+        self.assertEqual((L.eval("SIZE[1]"), L.eval("SIZE[2]")), (760, 520))
+
+    def test_the_ledger_window_opens_over_the_page(self):
+        # the page is a layer above the auction house's; the window opened from it goes one above that, and back after
+        L.run("""FA.ToggleLedger(); FA.ToggleLedger()
+          LAYER = {}; ForeverArmouryLedger.SetFrameStrata = function(_, s) LAYER[#LAYER + 1] = s end
+          ForeverArmouryLedgerTabPage:Show(); FA.ToggleLedger()""")
+        self.addCleanup(L.run, "ForeverArmouryLedger.SetFrameStrata = nil; ForeverArmouryLedger:Hide()")
+        self.assertEqual(L.eval("LAYER[#LAYER]"), "DIALOG")
+        L.run("ForeverArmouryLedger:Hide(); ForeverArmouryLedgerTabPage:Hide(); FA.ToggleLedger()")
+        self.assertEqual(L.eval("LAYER[#LAYER]"), "MEDIUM")
 
     def test_the_page_leaves_the_auctioneers_portrait_uncovered(self):
         band, ground = L.eval("ForeverArmouryLedgerTabPage.band"), L.eval("ForeverArmouryLedgerTabPage.ground")

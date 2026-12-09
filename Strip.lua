@@ -288,7 +288,7 @@ local function makeFrame(self)
   strip.down:SetScript("OnClick", function() self:Scroll(math.max(1, self.shownCount - 1)) end)
   strip.divider = strip:CreateTexture(nil, "ARTWORK")   -- between the points taken and the ones coming
   strip.divider:SetColorTexture(unpack(SEPARATOR))
-  strip.divider:SetHeight(1)
+  FA.Hair(strip.divider, "h")
   strip.more = CreateFrame("Frame", nil, strip)   -- three dots, drawn here since the font may not have a vertical ellipsis
   strip.more:SetSize(ICON, DOTS)
   strip.more:EnableMouse(true)
@@ -385,6 +385,7 @@ function Methods:Refresh()
   strip.divider:SetShown(gapAt ~= nil)
   if gapAt then
     strip.divider:SetWidth(size)
+    FA.Hair(strip.divider, "h")   -- the window's scale may have changed since: the game fits it to the screen as it opens
     strip.divider:ClearAllPoints()
     strip.divider:SetPoint("TOP", strip, "TOP", 0, -(slotY(gapAt, size) - GAP / 2))
   end
