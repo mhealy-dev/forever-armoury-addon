@@ -351,6 +351,7 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "MAIL_SHOW" then open.mail = true
   elseif event == "MAIL_CLOSED" then open.mail = nil
   elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true; Ledger.PlanChecks()
+    if FA.HookAuctionHouse then FA.HookAuctionHouse() end   -- the Ledger tab, if the window wasn't there to hook before
   elseif event == "AUCTION_HOUSE_CLOSED" then open.auction = nil
   elseif event == "TRADE_SHOW" then pending = nil
   elseif event == "TRADE_ACCEPT_UPDATE" then
@@ -702,4 +703,51 @@ end
 function Ledger.RemoveReport(m, g)
   local i = Ledger.SavedReport(m, g)
   if i then table.remove(Ledger.Reports(), i) end
+end
+
+--[[ ---- the auctions up right now, for the Ledger tab in the auction house ---- ]]
+
+--[[ How an auction stands against the others' lowest price: "cheapest", "undercut" (by = copper each), or nil when its
+     price hasn't been checked. ]]
+function Ledger.Standing(rec)
+  if not rec.ck then return nil end
+  if rec.low and rec.low > 0 and rec.low < rec.price then return "undercut", rec.price - rec.low end
+  return "cheapest"
+end
+
+--[[ The character's auctions that are up, the soonest to end first. ]]
+function Ledger.Live(ch)
+  local rows = Ledger.Auctions(nil, ch, "live")
+  table.sort(rows, function(x, y)
+    if (x.ends or math.huge) ~= (y.ends or math.huge) then return (x.ends or math.huge) < (y.ends or math.huge) end
+    return x.name < y.name
+  end)
+  return rows
+end
+
+--[[ Them summed: { up, asking, checked, under, soon = ending within two hours, waiting = sold and not yet collected, owed }. ]]
+function Ledger.LiveSum(ch)
+  local sum, t = { up = 0, asking = 0, checked = 0, under = 0, soon = 0, waiting = 0, owed = 0 }, time()
+  for _, rec in ipairs(Ledger.Auctions(nil, ch)) do
+    if not rec.out then
+      sum.up, sum.asking = sum.up + 1, sum.asking + rec.price * (rec.qty or 1)
+      local standing = Ledger.Standing(rec)
+      if standing then sum.checked = sum.checked + 1 end
+      if standing == "undercut" then sum.under = sum.under + 1 end
+      if rec.ends and rec.ends - t <= 7200 then sum.soon = sum.soon + 1 end
+    elseif rec.out == "sold" and not rec.got then
+      sum.waiting, sum.owed = sum.waiting + 1, sum.owed + rec.price * (rec.qty or 1)
+    end
+  end
+  return sum
+end
+
+--[[ The time an auction has left, in words. ]]
+function Ledger.TimeLeft(rec)
+  if not rec.ends then return "-" end
+  local left = rec.ends - time()
+  if left <= 0 then return "Ended" end
+  if left < 1800 then return "Under 30 minutes" end
+  if left < 5400 then return "1 hour" end
+  return math.floor(left / 3600 + 0.5) .. " hours"
 end

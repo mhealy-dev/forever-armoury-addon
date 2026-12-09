@@ -2,7 +2,7 @@
 
      Its own window on the screen: dragged by its top bar, resized by its bottom right corner, faded with the slider in
      the bar. Its controls are plain words with a gold line under the one that is on; nothing is boxed. A page is a list
-     of rows (FA.LedgerRows builds it, so the tests can read it) laid out top to bottom, side by side where rows say so,
+     of rows (FA.LedgerRows builds it; FA.LedgerTabRows the Ledger tab's in the auction house, so the tests can read it) laid out top to bottom, side by side where rows say so,
      and scrolled with the wheel. ForeverArmouryDB.ledger.win keeps the tab, the stretch of days, the size and the fade. ]]
 
 local _, FA = ...
@@ -236,7 +236,7 @@ local function drawRow(f, r, width)
   if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
     local x = 0
     for i, cell in ipairs(r.cells) do
-      local fs, w = f.cells[i], COLS[i] * width
+      local fs, w = f.cells[i], (r.cols or COLS)[i] * width
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
@@ -306,7 +306,7 @@ local function layout(rows, width)
 end
 FA.LedgerLayout = layout
 
-function FA.RefreshLedger()
+local function refreshWindow()
   if not window or window:IsShown() == false then return end
   local w = win()
   if not FA.PartOn("ledger") then window:Hide(); return end
@@ -518,4 +518,118 @@ end
 function FA.ToggleLedger()
   if not window then state = {}; window = build() end
   if window:IsShown() then window:Hide() else window:Show(); FA.RefreshLedger() end
+end
+
+--[[ ---- the Ledger tab in the auction house ----
+     A tab after the game's own (Buy, Sell, Auctions) that lays one page over the window: the character's auctions as they
+     stand right now. The game's frames under it are left as they are, and its own tabs are only made to look unselected,
+     so nothing of the game's is changed that its buying and posting read. A click on one of the game's tabs, or the
+     window closing, puts the page away. ]]
+local TAB_COLS = { 0.30, 0.13, 0.14, 0.13, 0.17, 0.13 }
+local TAB_HEADINGS = { "Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left" }
+local ahTab, ahPage
+
+function FA.LedgerTabRows()
+  local ch = Ledger.Char()
+  local sum, live = Ledger.LiveSum(ch), Ledger.Live(ch)
+  local rows = {}
+  local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
+  rows[#rows + 1] = { kind = "stat", left = "Up for sale now", right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all", at = 1, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Undercut right now", right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil,
+    sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far"), at = 2, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Sold, not yet collected", right = count(sum.waiting), sub = Ledger.Money(sum.owed) .. " before the auction house's cut", at = 3, of = 4 }
+  rows[#rows + 1] = { kind = "stat", left = "Ending soon", right = count(sum.soon), sub = "within 2 hours", at = 4, of = 4 }
+  rows[#rows + 1] = { kind = "head", left = "Your auctions right now" }
+  if #live == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing up for sale on " .. short(ch) .. "." }; return rows end
+  local header = { kind = "cells", header = true, cols = TAB_COLS, cells = {} }
+  for i, title in ipairs(TAB_HEADINGS) do header.cells[i] = { title } end
+  rows[#rows + 1] = header
+  for _, rec in ipairs(live) do
+    local standing, by = Ledger.Standing(rec)
+    local trend = Ledger.Trend(rec.id, 7)
+    rows[#rows + 1] = { kind = "cells", cols = TAB_COLS, icon = itemIcon(rec.id), cells = {
+      { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or "") }, { Ledger.Money(rec.price), C.hi },
+      { rec.low and Ledger.Money(rec.low) or "-" }, { trendWords(trend), trendColor(trend) },
+      { standing == "undercut" and ("Undercut by " .. Ledger.Money(by)) or (standing and "Cheapest" or "Not checked yet"), standing == "undercut" and C.bad or (standing and C.good or C.mut) },
+      { Ledger.TimeLeft(rec), rec.ends and rec.ends - time() <= 7200 and C.gold or nil } } }
+  end
+  return rows
+end
+
+local AH_W, AH_H = 800, 538   -- the auction house window's size, from the game's layout
+local function refreshTab()
+  if not ahPage or ahPage:IsShown() == false then return end
+  if not FA.PartOn("ledger") then ahPage:Hide(); return end
+  local rows = FA.LedgerTabRows()
+  local width = AH_W - 6 - PAD * 2
+  local placed, total = layout(rows, width)
+  ahPage.content:SetSize(width, math.max(1, total))
+  for i, r in ipairs(rows) do
+    local f = ahPage.rows[i]
+    if not f then f = makeRow(ahPage.content); ahPage.rows[i] = f end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", placed[i].x, -placed[i].y)
+    f:SetSize(placed[i].w, placed[i].h)
+    drawRow(f, r, placed[i].w)
+    f:Show()
+  end
+  for i = #rows + 1, #ahPage.rows do ahPage.rows[i]:Hide() end
+  ahPage.shownRows = rows
+end
+
+function FA.RefreshLedger()
+  refreshWindow()
+  refreshTab()
+end
+
+local function showTab(on)
+  if not ahPage then return end
+  ahPage:SetShown(on)
+  if on then
+    for _, tab in ipairs(AuctionHouseFrame.Tabs or {}) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
+    if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, ahTab) end
+    refreshTab()
+  else
+    if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, ahTab) end
+    if PanelTemplates_UpdateTabs then pcall(PanelTemplates_UpdateTabs, AuctionHouseFrame) end   -- the game's own selection, as it was
+  end
+end
+FA.ShowLedgerTab = showTab
+
+--[[ Made once the auction house's window exists (it loads when first opened). An error making it costs the tab and
+     nothing else. ]]
+function FA.HookAuctionHouse()
+  if ahTab or not AuctionHouseFrame then return end
+  local ok = pcall(function()
+    local made, tab = pcall(CreateFrame, "Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "AuctionHouseFrameTabTemplate")
+    if not made then tab = CreateFrame("Button", "ForeverArmouryLedgerTab", AuctionHouseFrame, "PanelTabButtonTemplate") end
+    tab:SetText("Ledger")
+    local after = AuctionHouseFrame.AuctionsTab or (AuctionHouseFrame.Tabs and AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs])
+    if after then tab:SetPoint("LEFT", after, "RIGHT", -15, 0) else tab:SetPoint("BOTTOMLEFT", 300, -28) end
+    if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, tab, 20, nil, 70) end
+    if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end
+
+    local page = CreateFrame("Frame", "ForeverArmouryLedgerTabPage", AuctionHouseFrame)
+    page:SetPoint("TOPLEFT", 3, -22)
+    page:SetPoint("BOTTOMRIGHT", -3, 3)
+    page:SetFrameLevel(100)
+    page:EnableMouse(true)   -- clicks stop here, not on the game's buttons underneath
+    local bg = page:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(); paint(bg, C.bg)
+    local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
+    open:SetPoint("TOPRIGHT", -PAD, -8)
+    page.content = CreateFrame("Frame", nil, page)
+    page.content:SetPoint("TOPLEFT", PAD, -36)
+    page.rows = {}
+    page:Hide()
+
+    tab:SetScript("OnClick", function()
+      if not FA.PartOn("ledger") then FA.Print("The Ledger part is off. /fa ledger on turns it on."); return end
+      showTab(true)
+    end)
+    if hooksecurefunc then hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function() if page:IsShown() then showTab(false) end end) end
+    AuctionHouseFrame:HookScript("OnHide", function() if page:IsShown() then showTab(false) end end)
+    ahTab, ahPage = tab, page
+  end)
+  return ok and ahTab ~= nil
 end

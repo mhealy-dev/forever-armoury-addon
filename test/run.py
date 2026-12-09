@@ -5947,6 +5947,94 @@ class UILedgerReports(unittest.TestCase):
         L.run("FA.ToggleLedger()")
 
 
+class UILedgerTab(unittest.TestCase):
+    """The Ledger tab in the auction house: made once the game's window exists, its page of the auctions up right now, and put away by the game's own tabs."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+        L.run("C_Item = { GetItemIconByID = function(id) return 'icon' .. id end }")
+        L.run("""
+          TABLOG = {}
+          function PanelTemplates_SelectTab(tab) TABLOG[#TABLOG + 1] = 'select ' .. tostring(tab.name) end
+          function PanelTemplates_DeselectTab(tab) TABLOG[#TABLOG + 1] = 'deselect ' .. tostring(tab.name) end
+          function PanelTemplates_UpdateTabs(frame) TABLOG[#TABLOG + 1] = 'update ' .. tostring(frame.name) end
+          function PanelTemplates_TabResize() end
+        """)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); TABLOG = {}; if ForeverArmouryLedgerTabPage then ForeverArmouryLedgerTabPage:Hide() end; if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end")
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000, 1, 3600); UP(2, 12359, 'Thorium Bar', 27500, 20, 86400); UP(3, 8170, 'Rugged Leather', 5000, 1, 40000); UP(5, 2244, 'Krol Blade', 900000, 1, 600); LIST()")
+        L.run("FA.Ledger.Seen(12359, 30000); NOW = NOW + 2 * 86400; OWNED[1].timeLeftSeconds, OWNED[2].timeLeftSeconds, OWNED[3].timeLeftSeconds, OWNED[4].timeLeftSeconds = 3600, 86400, 40000, 600")
+        L.run("OWNED[3].status = 1; LIST(); FA.Ledger.Seen(12359, 24000); FA.Ledger.Seen(12360, 350000)")
+
+    def rows(self):
+        rows = L.eval("FA.LedgerTabRows()")
+        return [rows[i] for i in range(1, len(rows) + 1)]
+
+    def cells(self, row):
+        return [row.cells[i][1] for i in range(1, 7)]
+
+    def test_the_page(self):
+        rows = self.rows()
+        self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
+            ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
+            ("Sold, not yet collected", "1 auction", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
+        self.assertEqual(rows[4].left, "Your auctions right now")
+        self.assertEqual(self.cells(rows[5]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
+        self.assertEqual([self.cells(r) for r in rows[6:]], [                    # the soonest to end first
+            ["Krol Blade", "90g", "-", "-", "Not checked yet", "Under 30 minutes"],
+            ["Arcanite Bar", "31g", "35g", "-", "Cheapest", "1 hour"],
+            ["Thorium Bar x20", "2g 75s", "2g 40s", "Down 20%", "Undercut by 35s", "24 hours"]])
+        self.assertEqual(rows[6].icon, "icon2244")
+
+    def test_nothing_up(self):
+        L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
+        rows = self.rows()
+        self.assertEqual((rows[0].right, rows[1].right, rows[5].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
+
+    def test_the_tab_is_made_when_the_window_exists_and_once(self):
+        L.run("AuctionHouseFrame = nil")
+        self.assertFalse(L.eval("FA.HookAuctionHouse()"))
+        L.run("AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab }")
+        made = L.eval("ForeverArmouryLedgerTab ~= nil")
+        L.run("EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI'); EVENT('AUCTION_HOUSE_SHOW'); EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI')")
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.text"), "Ledger")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))   # after the game's last tab
+        self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
+        if not made:
+            self.assertEqual(L.eval("#AuctionHouseFrame.children"), 2)           # the tab and the page, made once
+
+        # the tab clicked: the page is out over the window, the game's tabs look unselected
+        L.run("TABLOG = {}; ForeverArmouryLedgerTab.scripts.OnClick()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTabPage.shown"))
+        log = L.eval("table.concat(TABLOG, ', ')")
+        self.assertEqual(log, "deselect BuyTab, deselect SellTab, deselect AuctionsTab, select ForeverArmouryLedgerTab")
+        self.assertEqual(L.eval("#ForeverArmouryLedgerTabPage.shownRows"), 9)
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[7].cells[5].text"), "Not checked yet")
+        # a search's answer while it is up is drawn
+        L.run("FA.Ledger.Seen(2244, 850000); FA.RefreshLedger()")
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.rows[7].cells[5].text"), "Undercut by 5g")
+        # one of the game's tabs clicked: the page goes, and the game's selection is drawn again
+        L.run("TABLOG = {}; AuctionHouseFrame:SetDisplayMode({})")
+        self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
+        self.assertEqual(L.eval("table.concat(TABLOG, ', ')"), "deselect ForeverArmouryLedgerTab, update AuctionHouseFrame")
+        L.run("TABLOG = {}; AuctionHouseFrame:SetDisplayMode({})")
+        self.assertEqual(L.eval("#TABLOG"), 0)                                   # nothing to put away: the game's tabs are left alone
+        # the part switched off: the tab says so and shows nothing; a page that is out is put away
+        L.run("ForeverArmouryLedgerTab.scripts.OnClick(); FA.SetPart('ledger', false)")
+        self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
+        L.run("PRINTED = ''; ForeverArmouryLedgerTab.scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
+        self.assertIn("The Ledger part is off.", L.eval("PRINTED"))
+
+    def test_time_left_in_words(self):
+        left = L.eval("function(s) return FA.Ledger.TimeLeft({ ends = s and NOW + s }) end")
+        self.assertEqual([left(s) for s in (None, -5, 600, 1800, 5399, 5400, 7200, 86400, 172800)],
+                         ["-", "Ended", "Under 30 minutes", "1 hour", "1 hour", "2 hours", "2 hours", "24 hours", "48 hours"])
+
+
 if __name__ == "__main__":
     print("Lua runtime:", L.flavour, L.eval("_VERSION"))
     unittest.main(argv=sys.argv[:1], verbosity=1)

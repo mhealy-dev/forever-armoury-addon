@@ -375,6 +375,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == ADDON then FA.Init()
+    elseif arg1 == "Blizzard_AuctionHouseUI" then if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     elseif FA.Talents.Loaded(arg1) and FA.HookTalentFrame then FA.HookTalentFrame()
     elseif FA.Legacy.Loaded(arg1) and FA.HookLegacyFrame then FA.HookLegacyFrame() end
   elseif event == "PLAYER_LOGIN" then
@@ -391,6 +392,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookTalentFrame then FA.HookTalentFrame() end
     if FA.HookCharacterFrame then FA.HookCharacterFrame() end
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
+    if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.SetupOptions then FA.SetupOptions() end
   elseif FA.Ledger and FA.Ledger.Hears(event) then
     FA.Ledger.OnEvent(event, arg1, arg2, arg3)
