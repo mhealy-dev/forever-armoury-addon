@@ -1299,7 +1299,7 @@ local TCOL = {
   trend = { "Trend, 7 days", function(r) return TREND[r] and TREND[r].pct or -math.huge end, function(r) return { trendWords(TREND[r]), trendColor(TREND[r]), spark = TREND[r] } end },
   stand = { "Standing", function(r) local st, by = Ledger.Standing(r); return st == "undercut" and by or (st and 0 or -1) end, standingOf },
   left = { "Time left", function(r) return r.ends or math.huge end, function(r) return { Ledger.TimeLeft(r), r.ends and r.ends - time() <= 7200 and C.gold or nil } end },
-  total = { "Asking in all", function(r) return r.price * (r.qty or 1) end, function(r) return { Ledger.Money(r.price * (r.qty or 1)) } end },
+  total = { "Asking in all", function(r) return r.price * Ledger.Left(r) end, function(r) return { Ledger.Money(r.price * Ledger.Left(r)) } end },
   dep = { "Deposit", function(r) return r.dep or 0 end, function(r) return { r.dep and Ledger.Money(r.dep) or "-" } end },
   uc = { "Undercut", function(r) return (r.checks or 0) > 0 and r.under / r.checks or -1 end,
     function(r) local n = (r.checks or 0) > 0 and math.floor(100 * (r.under or 0) / r.checks + 0.5) or nil; return { n and (n .. "%") or "-", n and n >= 50 and C.bad or nil } end },
@@ -1318,7 +1318,7 @@ local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
 local TSEC = {
   up = { "Up for sale now", function(sum) return { right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all" } end },
   under = { "Undercut right now", function(sum) return { right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil, sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far") } end },
-  waiting = { "Sold, not yet collected", function(sum) return { right = count(sum.waiting), sub = Ledger.Money(sum.owed) .. " before the auction house's cut" } end },
+  waiting = { "Sold, gold on its way", function(sum) return { right = sum.waiting == 1 and "1 sale" or (sum.waiting .. " sales"), sub = Ledger.Money(sum.owed) .. " before the auction house's cut" } end },
   soon = { "Ending soon", function(sum) return { right = count(sum.soon), sub = "within 2 hours" } end },
   stake = { "Deposits at stake", function(_, live) local dep = 0; for _, r in ipairs(live) do dep = dep + (r.dep or 0) end; return { right = Ledger.Money(dep), sub = "lost if they don't sell" } end },
   month = { "Earned from auctions", function(_, _, ch) return { right = Ledger.Money(Ledger.AuctionSum(30, ch).earned), sub = "the last 30 days" } end },
@@ -1414,7 +1414,7 @@ function FA.LedgerTabRows()
     for _, rec in ipairs(live) do if rec.a == tabState.pick then chosen = rec end end
     if not chosen then tabState.pick = nil end
     for _, rec in ipairs(keep) do
-      local row = { kind = "cells", cols = widths, icon = itemIcon(rec.id), cells = { { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or ""), rec == chosen and C.gold or nil } },
+      local row = { kind = "cells", cols = widths, icon = itemIcon(rec.id), cells = { { rec.name .. (Ledger.Left(rec) > 1 and (" x" .. Ledger.Left(rec)) or ""), rec == chosen and C.gold or nil } },
         click = function() tabState.pick = tabState.pick ~= rec.a and rec.a or nil; redraw() end }
       for _, key in ipairs(cols) do row.cells[#row.cells + 1] = TCOL[key][3](rec) end
       rows[#rows + 1] = row
@@ -1566,8 +1566,13 @@ function FA.HookAuctionHouse()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
     end)
+    -- the page's ground, less a corner for the auctioneer's portrait, which hangs down over the window's top left
+    local NOTCH_W, NOTCH_H = 56, 34
+    local band = page:CreateTexture(nil, "BACKGROUND")
+    band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
     local bg = page:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(); paint(bg, C.bg)
+    bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
+    page.band, page.ground = band, bg
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
     page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge

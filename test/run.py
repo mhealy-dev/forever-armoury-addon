@@ -5677,6 +5677,21 @@ class LedgerAuctions(unittest.TestCase):
         L.run("FA.Ledger.Init()")
         self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(3).out")), ("cancelled", "sold"))
 
+    def test_part_of_a_stack_sold_keeps_the_rest_up_and_its_gold_is_on_its_way(self):
+        # as the game lists it: the stack, now 83, still up; each part sold a row of its own, its amount in all
+        L.run("UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
+        L.run("OWNED[1].quantity = 83; OWNED[2] = { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 4, buyoutAmount = 3252, timeLeftSeconds = 3480 }; OWNED[3] = { auctionID = 9001, itemKey = { itemID = 13930 }, status = 1, quantity = 13, buyoutAmount = 10569, timeLeftSeconds = 3420 }; LIST()")
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().out"), L.eval("FA.Ledger.Left(AUC())")), (1, None, 83))   # no sale taken for a post
+        s = L.eval("FA.Ledger.LiveSum()")
+        self.assertEqual((s.up, s.waiting, s.owed, s.asking), (1, 2, 13821, 813 * 83))
+        self.assertEqual(L.eval("FA.db.ledger.lastList.rows[2].s"), 1)
+        # the hour gone, the gold is in the mailbox: no longer on its way
+        L.run("NOW = NOW + 3600")
+        self.assertEqual(L.eval("FA.Ledger.LiveSum().waiting"), 0)
+        # the rest sells: none of the stack is up, so the stack is sold
+        L.run("OWNED = { { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 83, buyoutAmount = 67479, timeLeftSeconds = 3600 } }; LIST()")
+        self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.LiveSum().waiting"), L.eval("FA.Ledger.LiveSum().up")), ("sold", None, 1, 0))
+
     def test_a_secret_name_is_no_name(self):
         # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
         L.run("SECRET = {}; issecretvalue = function(v) return v == SECRET end; WAS_ZONE = GetRealZoneText; GetRealZoneText = function(id) return id == 1 and SECRET or 'Deadmines' end")
@@ -6140,7 +6155,7 @@ class UILedgerTab(unittest.TestCase):
         rows = self.rows()
         self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
             ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
-            ("Sold, not yet collected", "1 auction", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
+            ("Sold, gold on its way", "1 sale", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
         self.assertEqual(rows[4].left, "Your auctions right now")
         self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Cheapest", "Ending soon", "Columns", "Sections"])
         self.assertEqual(self.cells(rows[6]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
@@ -6154,6 +6169,10 @@ class UILedgerTab(unittest.TestCase):
         L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
         rows = self.rows()
         self.assertEqual((rows[0].right, rows[1].right, rows[6].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
+
+    def test_the_page_leaves_the_auctioneers_portrait_uncovered(self):
+        band, ground = L.eval("ForeverArmouryLedgerTabPage.band"), L.eval("ForeverArmouryLedgerTabPage.ground")
+        self.assertEqual((band.points[1][2], band.height, ground.points[1][3]), (56, 34, -34))
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
         made = L.eval("ForeverArmouryLedgerTab ~= nil")
