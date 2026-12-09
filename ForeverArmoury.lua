@@ -14,6 +14,8 @@
        LegacyCode.lua  a Legacy plan code as the site writes it, read and written (FA.LegacyCode)
        Legacy.lua      the account's Legacy plans, where it is on one, and what Apply buys in the three Legacy trees (FA.Legacy)
        LegacyUI.lua    the strip and the panel beside the game's Legacy window listing them
+       Ledger.lua      the account's gold and trades, written down as they happen and read back (FA.Ledger)
+       LedgerUI.lua    the Ledger window: Overview, Gold and Trades
 
      Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
      and ForeverArmouryCharDB for the character (which build it follows, whether the panel's build list is open, and the
@@ -63,13 +65,14 @@ FA.PARTS = {
   { key = "plan", name = "Level plan", panel = "the level plan", text = "Your builds beside the talent window, with the next talent to take" },
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
+  { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
 }
 
 --[[ Where the strips beside the talent window and the Legacy window start their view: the points taken above the next, and the points coming kept in
      view after it. And the size of its icons, in pixels. ]]
 FA.STRIP_MAX = { past = 5, coming = 8 }
 FA.STRIP_SIZE = { min = 34, max = 56 }
-local DEFAULTS = { builds = {}, gear = {}, legacy = {}, nextId = 1, parts = { plan = true, gear = true, legacy = true }, shown = { plan = true, gear = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
+local DEFAULTS = { builds = {}, gear = {}, legacy = {}, nextId = 1, parts = { plan = true, gear = true, legacy = true, ledger = true }, shown = { plan = true, gear = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
 
 function FA.Print(text)
   (DEFAULT_CHAT_FRAME or ChatFrame1):AddMessage("|cffffd100Forever Armoury:|r " .. tostring(text))
@@ -101,6 +104,7 @@ function FA.Init()
   ForeverArmouryCharDB = ForeverArmouryCharDB or {}
   FA.db, FA.char = db, ForeverArmouryCharDB
   FA.SetClass()   -- not at PLAYER_LOGIN: an import before it needs the class
+  if FA.Ledger then FA.Ledger.Init() end
   if FA.RepairBuilds then
     local dropped, repaired = FA.RepairBuilds()
     if dropped > 0 or repaired > 0 then
@@ -143,6 +147,7 @@ function FA.RefreshAll()
   if FA.Refresh then FA.Refresh() end
   if FA.RefreshGear then FA.RefreshGear() end
   if FA.RefreshLegacy then FA.RefreshLegacy() end
+  if FA.RefreshLedger then FA.RefreshLedger() end
 end
 
 --[[ A part on or off. Turning one on brings its panel back if it was put away, so a switch (the options page, /fa gear on)
@@ -239,7 +244,7 @@ end
 
 --[[ /fa: the panel, the import box, the switches. ]]
 local HELP = {
-  "/fa  the talent window with your builds beside it",
+  "/fa  your builds, beside the talent window when you open it",
   "/fa import  paste a build code from the site",
   "/fa apply  spend your unspent points as the build you follow says",
   "/fa export  the code for every build of your class, to paste into the site",
@@ -249,6 +254,9 @@ local HELP = {
   "/fa gear on|off  the leveling gear part",
   "/fa legacy  the Legacy window with your Legacy plan beside it",
   "/fa legacy on|off  the Legacy plans part",
+  "/fa ledger  the Ledger: your account's gold and trades",
+  "/fa ledger on|off  the Ledger part",
+  "/fa ledger checks on|off  the Ledger's own price checks of your auctions",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
@@ -289,6 +297,15 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("legacy", false); FA.Print("Legacy plans off.")
     elseif not FA.PartOn("legacy") then FA.Print("The Legacy plans part is off. /fa legacy on turns it on.")
     elseif FA.ToggleLegacy then FA.ToggleLegacy() end
+  elseif cmd == "ledger" then
+    local on = rest:lower()
+    if on == "checks on" or on == "checks off" then
+      FA.Ledger.SetChecks(on == "checks on")
+      FA.Print(on == "checks on" and "The Ledger asks the price of your auctions while the auction house is open." or "The Ledger sends no searches of its own. Undercut and price trend come only from prices you look up.")
+    elseif on == "on" then FA.SetPart("ledger", true); FA.Print("Ledger on.")
+    elseif on == "off" then FA.SetPart("ledger", false); FA.Print("Ledger off. Nothing is written down while it is off.")
+    elseif not FA.PartOn("ledger") then FA.Print("The Ledger part is off. /fa ledger on turns it on.")
+    elseif FA.ToggleLedger then FA.ToggleLedger() end
   elseif cmd == "options" or cmd == "settings" then
     if FA.OpenOptions then FA.OpenOptions() end
   elseif cmd == "debug" and rest:lower() == "nodes" then
@@ -355,20 +372,30 @@ local EVENTS = { "PLAYER_LEVEL_UP", "PLAYER_TALENT_UPDATE", "TRAIT_NODE_CHANGED"
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == ADDON then FA.Init()
+    elseif arg1 == "Blizzard_AuctionHouseUI" then if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     elseif FA.Talents.Loaded(arg1) and FA.HookTalentFrame then FA.HookTalentFrame()
     elseif FA.Legacy.Loaded(arg1) and FA.HookLegacyFrame then FA.HookLegacyFrame() end
   elseif event == "PLAYER_LOGIN" then
     for _, e in ipairs(EVENTS) do
       if not pcall(events.RegisterEvent, events, e) then FA.Print("The game has no event " .. e .. ", so the addon won't hear it.") end
     end
+    if FA.Ledger then
+      for _, e in ipairs(FA.Ledger.EVENTS) do
+        if not pcall(events.RegisterEvent, events, e) then FA.Print("The game has no event " .. e .. ", so the Ledger won't hear it.") end
+      end
+      FA.Ledger.Hook()
+    end
     FA.HookWipe()
     if FA.HookTalentFrame then FA.HookTalentFrame() end
     if FA.HookCharacterFrame then FA.HookCharacterFrame() end
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
+    if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.SetupOptions then FA.SetupOptions() end
+  elseif FA.Ledger and FA.Ledger.Hears(event) then
+    FA.Ledger.OnEvent(event, arg1, arg2, arg3)
   elseif event == "CONFIG_COMMIT_FAILED" then
     --[[ The commit is a cast, so the game can turn it down after CommitConfig said yes: what the addon staged is
          rolled back here. A commit of the window's own is the window's to report. ]]

@@ -294,7 +294,8 @@ local function makePanel()
   end)
 end
 
-StaticPopupDialogs = StaticPopupDialogs or {}
+-- Only entries are added to the game's table of dialogs. Assigning the table itself, even to itself, marks it as
+-- the addon's, and everything of the game's that then reads it (the Escape key first of all) is blocked.
 StaticPopupDialogs["FOREVERARMOURY_FORGET_LEGACY"] = {
   text = "Forget the Legacy plan %s on this account?", button1 = YES or "Yes", button2 = NO or "No",
   OnAccept = function(self, data) if data then Legacy.Forget(data.id); FA.RefreshLegacy() end end,
@@ -490,6 +491,10 @@ function FA.ToggleLegacy()
   if not FA.PanelShown("legacy") then   -- a panel put away comes back: on the open window, or with the window as it opens
     if was then FA.SetPanelShown("legacy", true); return end
     FA.db.shown.legacy = true
+  end
+  if InCombatLockdown and InCombatLockdown() then   -- the game lets no addon open or shut its windows in a fight
+    FA.Print("Not in combat: open the Legacy window and your plan is beside it.")
+    return
   end
   if type(ToggleLegacySystemUI) == "function" then ToggleLegacySystemUI()
   elseif _G.LegacySystemFrame then ToggleFrame(_G.LegacySystemFrame)

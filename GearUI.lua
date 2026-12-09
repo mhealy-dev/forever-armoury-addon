@@ -365,6 +365,10 @@ function FA.ToggleGear()
     if CharacterFrame and CharacterFrame:IsShown() then FA.SetPanelShown("gear", true); return end
     FA.db.shown.gear = true
   end
+  if InCombatLockdown and InCombatLockdown() then   -- the game lets no addon open or shut its windows in a fight
+    FA.Print("Not in combat: open your character window and the gear route is beside it.")
+    return
+  end
   if ToggleCharacter then ToggleCharacter("PaperDollFrame") end
   FA.RefreshGear()
 end

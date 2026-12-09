@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 (2026-12-09)
+- New: the Ledger. Your gold, trades and auctions, written down as you play. Type /fa ledger.
+- The auction house has a Ledger tab: your auctions, which are undercut, and each item's price trend.
+- Arrange it your way: move and resize the Overview, choose columns, add your own rules and reports.
+- /fa now brings your builds back beside the talent window. Open the talent window yourself.
+- Fixed two causes of the game blocking the Escape key and spell book clicks.
+
 ## 0.6.0 (2026-10-25)
 - First release: your talent builds, leveling gear and Legacy plans, in the game.
 - On foreverarmoury.app, choose Copy for addon. Then type /fa import and paste.
