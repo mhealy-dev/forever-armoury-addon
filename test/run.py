@@ -5557,6 +5557,28 @@ class LedgerAuctions(unittest.TestCase):
     def setUp(self):
         L.run("AUCTION_RESET()")
 
+    def test_an_item_the_game_has_not_loaded_is_named_when_it_has(self):
+        # the game's list has no link, and the item isn't loaded: a stand-in name, and the item asked for
+        L.run("ASKED = {}; NAMES = {}; C_Item = { GetItemNameByID = function(id) return NAMES[id] end, RequestLoadItemDataByID = function(id) ASKED[#ASKED + 1] = id end }")
+        L.run("UP(1, 13933, 'x', 1796, 40); OWNED[1].itemLink = nil; UP(2, 13928, 'x', 1065, 100); OWNED[2].itemLink = nil; LIST()")
+        self.assertEqual((L.eval("AUC(1).name"), L.eval("AUC(2).name"), list(L.eval("ASKED").values())), ("Item 13933", "Item 13928", [13933, 13928]))
+        # the game says an item has loaded: its auctions take the name; one nobody waits for is not looked at
+        L.run("NAMES[13933] = 'Lobster Stew'; NAMES[13928] = 'Grilled Squid'; EVENT('GET_ITEM_INFO_RECEIVED', 555, true); EVENT('GET_ITEM_INFO_RECEIVED', 13933, true)")
+        self.assertEqual((L.eval("AUC(1).name"), L.eval("AUC(2).name")), ("Lobster Stew", "Item 13928"))
+        L.run("EVENT('GET_ITEM_INFO_RECEIVED', 13928, false)")                       # the game could not load it
+        self.assertEqual(L.eval("AUC(2).name"), "Item 13928")
+        L.run("LIST()")                                                              # the next reading of the list names it
+        self.assertEqual(L.eval("AUC(2).name"), "Grilled Squid")
+        # one loaded already is named at once; one kept from an earlier session is named as the auction house opens
+        L.run("NAMES[2244] = 'Krol Blade'; UP(3, 2244, 'x', 900000); OWNED[3].itemLink = nil; LIST()")
+        self.assertEqual(L.eval("AUC(3).name"), "Krol Blade")
+        L.run("AUC(3).name = 'Item 2244'; EVENT('AUCTION_HOUSE_SHOW')")
+        self.assertEqual(L.eval("AUC(3).name"), "Krol Blade")
+        # the older functions, where the newer one is missing
+        L.run("C_Item = { GetItemInfo = function(id) return id == 7 and 'Seven' or nil end }; ITEMS[8] = { 'Eight', '' }")
+        self.assertEqual((L.eval("FA.Ledger.ItemName(7)"), L.eval("FA.Ledger.ItemName(8)"), L.eval("FA.Ledger.ItemName(9)"), L.eval("FA.Ledger.ItemName(nil)")), ("Seven", "Eight", None, None))
+        L.run("C_Item = nil; ITEMS[8] = nil")
+
     def auc(self, i=None):
         a = L.eval("AUC(%s)" % ("" if i is None else i))
         return (a.name, a.qty, a.price, a.dep, a.out)

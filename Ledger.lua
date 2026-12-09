@@ -46,7 +46,7 @@ Ledger.EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_MONEY", "MERCHANT_SHOW", "MER
   "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "MAIL_SHOW", "MAIL_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
   "TRADE_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY",
   "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED",
-  "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }
+  "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "GET_ITEM_INFO_RECEIVED" }
 local IS_EVENT = {}
 for _, e in ipairs(Ledger.EVENTS) do IS_EVENT[e] = true end
 function Ledger.Hears(event) return IS_EVENT[event] == true end
@@ -210,9 +210,37 @@ local function finish(rec, out, guess)
   rec.out, rec.done, rec.guess = out, time(), guess or nil
 end
 
+--[[ An item's name. The game knows an item's name only once it has loaded the item, and the list of a character's
+     auctions carries no link to read it from; an item not loaded yet is asked for (GET_ITEM_INFO_RECEIVED says when it
+     has come) and nil is returned. ]]
+local unnamed = {}   -- item ids whose auctions wait for a name
+function Ledger.ItemName(id)
+  if not id then return nil end
+  local name
+  if C_Item and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(id) end
+  if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+  if not name and GetItemInfo then name = GetItemInfo(id) end
+  if type(name) == "string" and name ~= "" then return name end
+  if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+  return nil
+end
+--[[ The auctions written as "Item 13933" for want of a name, given theirs: all of them, or those of one item. True
+     when any was. ]]
+function Ledger.NameAuctions(only)
+  local fixed = false
+  for _, rec in ipairs(data().auctions) do
+    if rec.id and (not only or rec.id == only) and rec.name == "Item " .. tostring(rec.id) then
+      local name = Ledger.ItemName(rec.id)
+      if name then rec.name, fixed = name, true; unnamed[rec.id] = nil else unnamed[rec.id] = true end
+    end
+  end
+  return fixed
+end
+
 function Ledger.ReadOwned()
   local AH = C_AuctionHouse
   if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then return end
+  Ledger.NameAuctions()
   local list, ch, t, seen = data().auctions, Ledger.Char(), time(), {}
   for i = 1, AH.GetNumOwnedAuctions() or 0 do
     local o = AH.GetOwnedAuctionInfo(i)
@@ -221,7 +249,8 @@ function Ledger.ReadOwned()
       local rec = auctionById(o.auctionID, ch)
       if not rec then
         local id = o.itemKey and o.itemKey.itemID
-        local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or (id and GetItemInfo and GetItemInfo(id)) or ("Item " .. tostring(id))
+        local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id)
+        if not name then name = "Item " .. tostring(id); if id then unnamed[id] = true end end   -- until the game has loaded the item
         rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
         if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
         list[#list + 1] = rec
@@ -350,7 +379,7 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "TAXIMAP_CLOSED" then open.taxi = nil; mark("taxi")   -- the fare is taken as the map closes
   elseif event == "MAIL_SHOW" then open.mail = true
   elseif event == "MAIL_CLOSED" then open.mail = nil
-  elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true; Ledger.PlanChecks()
+  elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true; Ledger.NameAuctions(); Ledger.PlanChecks()
     if FA.HookAuctionHouse then FA.HookAuctionHouse() end   -- the Ledger tab, if the window wasn't there to hook before
   elseif event == "AUCTION_HOUSE_CLOSED" then open.auction = nil
   elseif event == "TRADE_SHOW" then pending = nil
@@ -361,6 +390,11 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "QUEST_TURNED_IN" then
     if (tonumber(c) or 0) > 0 then mark("quest") end
   elseif event == "CHAT_MSG_MONEY" then mark("loot")
+  elseif event == "GET_ITEM_INFO_RECEIVED" then   -- sent for every item the game loads: only one that is waited for is looked at
+    if a and unnamed[a] then
+      unnamed[a] = nil
+      if b ~= false and Ledger.NameAuctions(a) and FA.RefreshLedger then FA.RefreshLedger() end
+    end
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     Ledger.ReadOwned()
     Ledger.PlanChecks()
