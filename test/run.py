@@ -5649,8 +5649,33 @@ class LedgerAuctions(unittest.TestCase):
 
     def test_a_deposit_waits_only_a_moment_for_its_auction(self):
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); NOW = NOW + 60; C_AuctionHouse.PostItem = C_AuctionHouse.PostItem or function() end")
-        L.run("UP(2, 12359, 'Thorium Bar', 27500, 20); FA.Ledger.Hook(); C_AuctionHouse.PostItem(); PAY(-900); LIST()")
+        L.run("UP(2, 12359, 'Thorium Bar', 27500, 20); C_AuctionHouse.PostItem(); PAY(-900); LIST()")
         self.assertEqual((L.eval("AUC(1).dep"), L.eval("AUC(2).dep")), (None, 900))   # the minute-old auction didn't take the new one's deposit
+
+    def test_gone_from_the_list_earns_nothing_until_a_letter_says_sold(self):
+        L.run("UP(1, 13933, 'Lobster Stew', 1795, 726); LIST(); NOW = NOW + 3600; DOWN(1); LIST()")
+        self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.Items(7)[1].earned")), ("sold", True, 0, 0))
+        L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 26925, cut = 1346 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned")), (None, 25579))
+
+    def test_a_stack_cancelled_and_put_up_again_is_not_a_sale(self):
+        # asked of the game: cancelled, whatever the list says after
+        L.run("UP(1, 13933, 'Lobster Stew', 1795, 726); LIST(); FA.Ledger.CancelAsked(1); DOWN(1); LIST()")
+        self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(1).guess")), ("cancelled", None))
+        # not seen being asked (the list came after): gone, and the same item up again within minutes
+        L.run("UP(2, 13933, 'Lobster Stew', 1750, 711); LIST(); NOW = NOW + 3600; DOWN(2); LIST()")
+        self.assertEqual(L.eval("AUC(2).out"), "sold")
+        L.run("NOW = NOW + 60; UP(3, 13933, 'Lobster Stew', 1700, 711); LIST()")
+        self.assertEqual((L.eval("AUC(2).out"), L.eval("AUC(3).out"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.AuctionSum(7).cancelled")), ("cancelled", None, 0, 2))
+        # a letter for part of the stack that is up: its gold is the stack's, which stays up
+        L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); for i = 1, 2 do INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 17000, cut = 850 }; TakeInboxMoney(1) end; EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(3).out"), L.eval("AUC(3).got"), L.eval("FA.Ledger.AuctionSum(7).earned")), (None, 32300, 32300))
+
+    def test_a_save_that_took_reposted_stacks_for_sold_is_put_right(self):
+        L.run("UP(1, 13933, 'Lobster Stew', 1795, 726); LIST(); NOW = NOW + 3600; DOWN(1); LIST(); NOW = NOW + 60; UP(2, 13933, 'Lobster Stew', 1750, 711); LIST(); AUC(1).out, AUC(1).guess = 'sold', true")
+        L.run("UP(3, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 3600; DOWN(3); LIST()")   # gone, and nothing put up after: left as it was
+        L.run("FA.Ledger.Init()")
+        self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(3).out")), ("cancelled", "sold"))
 
     def test_a_secret_name_is_no_name(self):
         # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
@@ -6675,7 +6700,7 @@ class UILedgerRules(unittest.TestCase):
         L.run("AUCTION_RESET(); C_Item = nil; if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home'); FA.LedgerTab.Reset()")
         # Arcanite Bar: 2 sold of 2, 62g earned. Thorium Bar: 1 sold of 3 ended, 3g earned. Krol Blade: still up.
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 310000); UP(3, 12359, 'Thorium Bar', 30000); UP(4, 12359, 'Thorium Bar', 35000); UP(5, 12359, 'Thorium Bar', 36000); UP(6, 2244, 'Krol Blade', 900000, 1, 10 * 86400); LIST()")
-        L.run("DOWN(1); DOWN(2); DOWN(3); LIST(); NOW = NOW + 2 * 86400; DOWN(4); DOWN(5); LIST()")
+        L.run("OWNED[1].status = 1; OWNED[2].status = 1; OWNED[3].status = 1; LIST(); DOWN(1); DOWN(2); DOWN(3); LIST(); NOW = NOW + 2 * 86400; DOWN(4); DOWN(5); LIST()")
         L.run("FA.db.ledger.win.sub = 'summary'")
 
     def names(self):
