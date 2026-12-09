@@ -552,6 +552,13 @@ local function text(parent, template, c)
 end
 
 --[[ A control that is only its words: muted, bright with a gold line under it while it is on. ]]
+--[[ How wide a font string's words are drawn, with 4 to spare: measured, so it holds with any font an addon swaps in;
+     guessed from the letters (per, a letter's width) only while the game can't say. ]]
+local function textW(fs, label, per)
+  local ok, w = pcall(function() return fs:GetStringWidth() end)
+  if ok and type(w) == "number" and w > 0 then return math.ceil(w) + 4 end
+  return #(label or "") * per + 4
+end
 local function word(parent, label, onClick)
   local b = CreateFrame("Button", nil, parent)
   b.label = text(b, "GameFontHighlightSmall", C.mut)
@@ -563,7 +570,8 @@ local function word(parent, label, onClick)
   b.line:SetPoint("BOTTOMLEFT", 0, 0)
   b.line:SetPoint("BOTTOMRIGHT", 0, 0)
   FA.Hair(b.line, "h")
-  b:SetSize(#label * 6.4 + 4, 20)
+  b.w = textW(b.label, label, 6.4)
+  b:SetSize(b.w, 20)
   b:SetScript("OnClick", onClick)
   function b.Light(self, on)
     self.line:SetShown(on)
@@ -659,14 +667,16 @@ local function drawRow(f, r, width)
   if r.kind == "words" then   -- controls that are only their words, left to right; one marked right stands at the right edge
     local x, rx = 0, width
     for i, wd in ipairs(r.words) do
-      local fs, w = f.cells[i], #wd[1] * 6.2 + 4
+      local fs = f.cells[i]
+      fs:SetWidth(0)
+      fs:SetText(wd[1])
+      local w = textW(fs, wd[1], 6.2)
       local at = wd.right and (rx - w) or x
       if wd.right then rx = at - 18 end
       local tone = wd[2] and C.hi or C.mut
       fs:SetJustifyH("LEFT")
       fs:SetPoint("TOPLEFT", at, -6)
       fs:SetWidth(w + 12)
-      fs:SetText(wd[1])
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
       hit(f, i, at, w, 24, wd[3])
@@ -736,7 +746,8 @@ local function drawRow(f, r, width)
     f.drawn = drawSpark(f, r.spark, 0, 24, width, 42, c, 2)
     return
   end
-  if r.kind == "stat" then
+  if r.kind == "stat" then   -- no wider than the slot: in a narrow one the words are cut, not run into the next module
+    f.left:SetWidth(width - 8); f.big:SetWidth(width - 8)
     f.left:SetPoint("TOPLEFT", 0, -8); f.left:SetText(r.left:upper()); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
     c = r.color or C.hi
     f.big:SetPoint("TOPLEFT", 0, -26); f.big:SetText(r.right); f.big:SetTextColor(c[1], c[2], c[3]); f.big:Show()
@@ -744,6 +755,7 @@ local function drawRow(f, r, width)
   elseif r.kind == "head" then
     f.left:SetPoint("BOTTOMLEFT", 0, 7); f.left:SetText(r.left:upper()); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
     if r.right then f.right:SetPoint("BOTTOMRIGHT", 0, 7); f.right:SetText(r.right); f.right:SetTextColor(c[1], c[2], c[3]); f.right:Show() end
+    f.left:SetWidth(math.max(20, width - (r.right and textW(f.right, r.right, 6.4) or 0) - 8))   -- clear of what stands at the right
     f.rule:SetPoint("BOTTOMLEFT", 0, 2); f.rule:SetPoint("BOTTOMRIGHT", 0, 2); f.rule:Show()
   elseif r.kind == "note" then
     f.left:SetPoint("TOPLEFT", 0, -4); f.left:SetWidth(width); f.left:SetText(r.left); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
@@ -906,7 +918,7 @@ local function refreshWindow()
     state.rk = key
     box:ClearAllPoints()
     box:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -(top + toolsY + under - scroll + 26))
-    local function relabel(b, label) b.label:SetText(label); b:SetSize(#label * 6.4 + 4, 20) end
+    local function relabel(b, label) b.label:SetText(label); b.w = textW(b.label, label, 6.4); b:SetSize(b.w, 20) end
     relabel(box.col, Items.RuleName(key)); box.col:Light(true)
     relabel(box.op, state.rop == "under" and "is under" or "is over"); box.op:Light(true)
     box.unit:SetText(Items.RuleUnit(key) == "g" and "gold" or Items.RuleUnit(key))
@@ -961,7 +973,7 @@ local function build()
     local b = word(bar, t[2], function() win().tab = t[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = t[1]
     b:SetPoint("TOPLEFT", x, -8)
-    x = x + #t[2] * 6.4 + 22
+    x = x + b.w + 18
     f.tabs[#f.tabs + 1] = b
   end
   f.barFit = x + 64 + 16 + 44 + PAD   -- the tabs, then the fade and the close
@@ -995,7 +1007,7 @@ local function build()
     local b = word(bar, p[2], function() win().days = p[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = p[1]
     b:SetPoint("TOPLEFT", x, -36)
-    x = x + #p[2] * 6.4 + 4 + 12
+    x = x + b.w + 12
     f.periods[#f.periods + 1] = b
   end
   -- the character whose gold is shown: a click goes to the next, and round to all of them
@@ -1026,11 +1038,12 @@ local function build()
         menu.words[i] = b
       end
       b.label:SetText(e[2])
-      b:SetSize(#e[2] * 6.4 + 4, 20)
+      b.w = textW(b.label, e[2], 6.4)
+      b:SetSize(b.w, 20)
       b:Light(e[3] == true)
       b:SetScript("OnClick", function() state.menu = nil; pick(e[1]); scroll = 0; FA.RefreshLedger() end)
       b:Show()
-      widest = math.max(widest, #e[2] * 6.4 + 4)
+      widest = math.max(widest, b.w)
     end
     for i = #entries + 1, #menu.words do menu.words[i]:Hide() end
     menu.count = #entries
@@ -1253,7 +1266,7 @@ local function build()
     local b = word(f, t[2], function() win().sub = t[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = t[1]
     b:SetPoint("TOPLEFT", sx, -BAR_H - 8)
-    sx = sx + #t[2] * 6.4 + 22
+    sx = sx + b.w + 18
     f.subs[#f.subs + 1] = b
   end
   f.rows = {}
@@ -1482,16 +1495,26 @@ function FA.LedgerTabRows()
   return rows
 end
 
+-- the auction house window's size, from the game's layout: the page is the window less its title; the rows start 36
+-- down and stop PAD short. Used until the game has laid the page out, and for an auction house another addon resized,
+-- the page's own view is measured instead.
 local AH_W, AH_H = 800, 538
-local TAB_VIEW_H = AH_H - 25 - 36 - PAD   -- the page is the window less its title; the rows start 36 down and stop PAD short   -- the auction house window's size, from the game's layout
+local TAB_VIEW_W, TAB_VIEW_H = AH_W - 6 - PAD * 2, AH_H - 25 - 36 - PAD
+local function tabView()
+  local view = ahPage and ahPage.view
+  local ok, w, h = pcall(function() return view:GetWidth(), view:GetHeight() end)
+  w = ok and type(w) == "number" and w > 1 and w or TAB_VIEW_W
+  h = ok and type(h) == "number" and h > 1 and h or TAB_VIEW_H
+  return w, h
+end
 local function refreshTab()
   if not ahPage or ahPage:IsShown() == false then return end
   if not FA.PartOn("ledger") then ahPage:Hide(); return end
   local rows = FA.LedgerTabRows()
-  local width = AH_W - 6 - PAD * 2
+  local width, viewH = tabView()
   local placed, total = layout(rows, width)
   ahPage.content:SetSize(width, math.max(1, total))
-  tabScroll = math.max(0, math.min(tabScroll, total - TAB_VIEW_H))
+  tabScroll = math.max(0, math.min(tabScroll, total - viewH))
   ahPage.content:ClearAllPoints()
   ahPage.content:SetPoint("TOPLEFT", 0, tabScroll)
   ahPage.scroll, ahPage.total = tabScroll, total
@@ -1558,6 +1581,16 @@ local function placeTab()
   local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14   -- the library's own spacing
   ahTab:ClearAllPoints()
   if after then ahTab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else ahTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 300, -28) end
+  -- with many addons' tabs the row runs past the screen's edge: then the tab starts a row of its own, under the first
+  local ok, right, s, u, screen = pcall(function()
+    return ahTab:GetRight(), ahTab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
+  end)
+  local first = game[1]
+  if ok and type(right) == "number" and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number"
+      and right * s / u > screen and type(first) == "table" then
+    ahTab:ClearAllPoints()
+    ahTab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
+  end
 end
 FA.PlaceLedgerTab = placeTab
 
@@ -1594,7 +1627,7 @@ function FA.HookAuctionHouse()
       if type(delta) ~= "number" then return end
       tabScroll = math.max(0, tabScroll - delta * 44)
       if tabState.open or type(page.total) ~= "number" then tabState.open = nil; refreshTab(); return end   -- an open list goes with the rows
-      tabScroll = math.max(0, math.min(tabScroll, page.total - TAB_VIEW_H))   -- else the drawn rows are only moved
+      tabScroll = math.max(0, math.min(tabScroll, page.total - select(2, tabView())))   -- else the drawn rows are only moved
       page.content:ClearAllPoints()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
@@ -1636,6 +1669,7 @@ function FA.HookAuctionHouse()
     page.view:SetPoint("TOPLEFT", PAD, -36)
     page.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
     if page.view.SetClipsChildren then page.view:SetClipsChildren(true) end
+    page.view:SetScript("OnSizeChanged", function() refreshTab() end)   -- laid out, or the auction house resized
     page.content = CreateFrame("Frame", nil, page.view)
     page.content:SetPoint("TOPLEFT", 0, 0)
     page.rows = {}

@@ -41,6 +41,19 @@ local function underTabs()
   return TABS_BOTTOM
 end
 
+--[[ How many perks the panel can list before it would run past the screen's bottom, PERK_ROWS at most and 3 at least:
+     from where its top docks (under the side tabs; the screen's bottom is 0 in the panel's own units), less what stands
+     above the perks (y), the line saying how many more, and the foot. ]]
+local function perkRows(y)
+  local ok, top = pcall(function()
+    local under = underTabs()
+    if type(under) == "table" then return under:GetBottom() - 4 end
+    return window:GetTop() - under
+  end)
+  if not ok or type(top) ~= "number" then return PERK_ROWS end
+  return math.max(3, math.min(PERK_ROWS, math.floor((top - y - 50 - 8) / PERK_H) - 1))
+end
+
 --[[ ---- the strip of icons beside the Legacy window ---- ]]
 --[[ Buys the plan's next ranks (the first `limit` of them, else all Apply would): tree by tree, all or none in each
      (FA.ApplyLegacy), then a line in chat and a redraw. The confirm's Buy and the strip's click both come here. ]]
@@ -440,14 +453,15 @@ function FA.RefreshLegacy()
   panel.perksHeader:SetText(active and "Perks" or "")
   place(panel.perksHeader, 16, y + 4)
   y = y + 24
+  local fit = window == UIParent and PERK_ROWS or perkRows(y)
   for r, row in ipairs(panel.perks) do
     local i = rows[r]
-    if i and r <= PERK_ROWS then
+    if i and r <= fit then
       perkRow(row, i, active, p, nextPerk)
       place(row, 16, y + (r - 1) * PERK_H)
       row:Show()
-    elseif r == PERK_ROWS + 1 and #rows > PERK_ROWS then
-      row.name:SetText(GREY .. "and " .. (#rows - PERK_ROWS) .. " more|r")
+    elseif r == fit + 1 and #rows > fit then
+      row.name:SetText(GREY .. "and " .. (#rows - fit) .. " more|r")
       row.ranks:SetText("")
       place(row, 16, y + (r - 1) * PERK_H)
       row:Show()
@@ -455,7 +469,7 @@ function FA.RefreshLegacy()
       row:Hide()
     end
   end
-  y = y + math.min(#rows, PERK_ROWS + (#rows > PERK_ROWS and 1 or 0)) * PERK_H
+  y = y + math.min(#rows, fit + (#rows > fit and 1 or 0)) * PERK_H
   panel:SetHeight(y + 50)
 
   local buttons, seen = {}, {}

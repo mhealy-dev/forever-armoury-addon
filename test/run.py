@@ -3905,6 +3905,13 @@ class UI(unittest.TestCase):
         L.run("MADE = FA.WindowButton('nowhere', CharacterFrame)")
         self.assertIsNone(L.eval("MADE"))   # not a part
 
+    def test_the_button_stands_clear_of_a_maximise_button(self):
+        other = self.hooked_with("PlayerSpellsFrame.MaximizeMinimizeButton = CreateFrame('Frame', 'Maxi'); PlayerSpellsFrame.MaximizeMinimizeButton.shown = true")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrame.MaximizeMinimizeButton"))
+        other.run("PlayerSpellsFrame.MaximizeMinimizeButton.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrame.CloseButton"))
+        self.assertEqual(other.eval("#ForeverArmouryPlanButton.points"), 1)
+
     def hooked_with(self, before):
         """The three windows hooked in a runtime of their own, `before` (Lua) having run first; the window hooks it installs are run as the game would."""
         other = Lua()
@@ -4550,6 +4557,20 @@ class UI(unittest.TestCase):
         L.run("SlashCmdList.FOREVERARMOURY('dock reset')")
         self.assertIsNone(L.eval("FA.db.dock"))
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
+
+    def test_the_perks_listed_fit_above_the_screens_bottom(self):
+        L.run("LEGACY_ON = true")
+        ok, _ = L.eval("function(t) return FA.ImportText(t) end")(SAMPLE)
+        self.assertTrue(ok)
+        shown = "(function() local n = 0 for _, r in ipairs(ForeverArmouryLegacyPanel.perks) do if r:IsShown() then n = n + 1 end end return n end)()"
+        L.run("FA.RefreshLegacy()")
+        full = L.eval(shown)
+        self.assertGreater(full, 4)
+        # the side tabs end low on a short screen: three perks, and a line for the rest
+        L.run("LegacySystemFrame.LegacyTreeTab.GetBottom = function() return 10 end; FA.RefreshLegacy()")
+        self.addCleanup(L.run, "LegacySystemFrame.LegacyTreeTab.GetBottom = function() return 700 end; FA.RefreshLegacy()")
+        self.assertEqual(L.eval(shown), 4)
+        self.assertIn("more", L.eval("ForeverArmouryLegacyPanel.perks[4].name.text"))
 
     def test_import_follow_light_and_apply_a_legacy_plan(self):
         L.run("LEGACY_ON = true")
@@ -6243,6 +6264,37 @@ class UILedgerTab(unittest.TestCase):
         rows = self.rows()
         self.assertEqual((rows[0].right, rows[1].right, rows[6].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
 
+    def test_the_tab_starts_a_row_of_its_own_past_the_screens_edge(self):
+        L.run("""ForeverArmouryLedgerTab.GetRight = function() return 1300 end
+          ForeverArmouryLedgerTab.GetEffectiveScale = function() return 1 end
+          UIParent.GetEffectiveScale = function() return 1 end; UIParent.GetRight = function() return 1280 end
+          FA.PlaceLedgerTab()""")
+        self.addCleanup(L.run, "ForeverArmouryLedgerTab.GetRight = nil; ForeverArmouryLedgerTab.GetEffectiveScale = nil; "
+                               "UIParent.GetEffectiveScale = nil; UIParent.GetRight = nil; FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.Tabs[1]"))
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "BOTTOMLEFT")
+        L.run("UIParent.GetRight = function() return 1920 end; FA.PlaceLedgerTab()")   # room: after the last tab, as before
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
+
+    def test_words_are_spaced_by_their_drawn_width(self):
+        # a font another addon swaps in draws wider: the words are measured, so they don't overlap
+        L.run("""local p = ForeverArmouryLedgerTabPage; p:Show(); p.view.scripts.OnSizeChanged()
+          for i = 1, 6 do p.rows[6].cells[i].GetStringWidth = function() return 100 end end
+          p.view.scripts.OnSizeChanged()""")
+        self.addCleanup(L.run, "local p = ForeverArmouryLedgerTabPage; for i = 1, 6 do p.rows[6].cells[i].GetStringWidth = nil end; p:Hide()")
+        self.assertEqual([L.eval("ForeverArmouryLedgerTabPage.rows[6].cells[%d].points[1][2]" % i) for i in (1, 2, 3)], [0, 120, 240])
+
+    def test_the_page_follows_a_resized_auction_house(self):
+        # an addon that makes the auction house smaller: the rows are as wide as the view, and the last can be scrolled to
+        L.run("""local v = ForeverArmouryLedgerTabPage.view
+          v.GetWidth = function() return 600 end; v.GetHeight = function() return 200 end
+          ForeverArmouryLedgerTabPage:Show(); v.scripts.OnSizeChanged()
+          ForeverArmouryLedgerTabPage.scripts.OnMouseWheel(nil, -50)""")
+        self.addCleanup(L.run, "local v = ForeverArmouryLedgerTabPage.view; v.GetWidth, v.GetHeight = nil, nil; ForeverArmouryLedgerTabPage:Hide()")
+        total = L.eval("ForeverArmouryLedgerTabPage.total")
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.scroll"), total - 200)
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.content.width"), 600)
+
     def test_the_ledger_window_fits_the_screen(self):
         # a size kept from a bigger screen is cut to this one, less a margin; the saved size is the one the window has
         L.run("""if ForeverArmouryLedger and ForeverArmouryLedger:IsShown() then FA.ToggleLedger() end
@@ -7007,7 +7059,8 @@ class UILedgerRules(unittest.TestCase):
     def test_a_row_used_again_keeps_no_width_from_before(self):
         L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         L.run("ForeverArmouryLedger.rows[1].left:SetWidth(115); FA.RefreshLedger()")
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.width"), 0)
+        # a heading: as wide as the row less what stands at its right, not the 115 it was left with
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.width"), 716)
         L.run("FA.ToggleLedger()")
 
     def test_a_row_of_the_tab_takes_the_click(self):

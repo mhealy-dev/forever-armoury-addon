@@ -305,7 +305,15 @@ local function makeWindowButton(key, window)
   local button = CreateFrame("Button", "ForeverArmoury" .. key:sub(1, 1):upper() .. key:sub(2) .. "Button", window)
   button.key = key
   button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
-  if close then button:SetPoint("RIGHT", close, "LEFT", -BUTTON_GAP, 0) else button:SetPoint("TOPRIGHT", window, "TOPRIGHT", -34, -6) end
+  -- left of the close button, or of the window's maximise button while that shows (the spell book's, beside its close)
+  local maxi = type(window.MaximizeMinimizeButton) == "table" and window.MaximizeMinimizeButton or nil
+  local function anchor()
+    button:ClearAllPoints()
+    local by = maxi and maxi:IsShown() and maxi or close
+    if by then button:SetPoint("RIGHT", by, "LEFT", -BUTTON_GAP, 0) else button:SetPoint("TOPRIGHT", window, "TOPRIGHT", -34, -6) end
+  end
+  anchor()
+  if maxi and maxi.HookScript then maxi:HookScript("OnShow", anchor); maxi:HookScript("OnHide", anchor) end
   local ok, level = pcall(function() return (close or window):GetFrameLevel() end)
   if ok and type(level) == "number" then button:SetFrameLevel(level + (close and 0 or 10)) end
   button:RegisterForClicks("LeftButtonUp")
