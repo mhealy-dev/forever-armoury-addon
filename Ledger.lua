@@ -12,6 +12,7 @@
        auctions { { t = when first seen, ch, a = the game's auction id, id = item id, name, qty, price = copper each, dep = deposit or nil,
                     k = its item key for a search, ck = when its price was last asked, ends = when it runs out, out = nil while it is up, else "sold" | "expired" | "cancelled", done = when, got = copper from the
                     sale's letter, guess = true for an ending that was worked out, checks, under, ucAt = when first seen undercut, low }, ... }
+       reports { { name, m = measure, g = grouping }, ... } the saved reports
        checks  false when the Ledger's own price checks are switched off
        prices  { [item id] = { [day] = the lowest price of somebody else's seen that day } }, 90 days of it
      Coins looted are added up into one line a day for each character, so a night of killing is one line. ]]
@@ -571,4 +572,134 @@ function Ledger.InTen(rate)
   if n == 0 then return "None sold" end
   if n == 10 and rate < 100 then n = 9 end
   return n == 10 and "All sold" or (n .. " in 10 sold")
+end
+
+--[[ ---- reports ----
+     A report is one measure, added up by one grouping, over the stretch and the character the window is on. The gold
+     measures read the lines of gold; the auction measures read the auctions. ]]
+Ledger.MEASURES = {
+  { key = "gnet", name = "Net gold", of = "gold", unit = "signed" },
+  { key = "gin", name = "Gold in", of = "gold", unit = "money" },
+  { key = "gout", name = "Gold out", of = "gold", unit = "money" },
+  { key = "earned", name = "Gold from auctions", of = "auctions", unit = "money" },
+  { key = "sold", name = "Auctions sold", of = "auctions", unit = "count" },
+  { key = "posted", name = "Auctions posted", of = "auctions", unit = "count" },
+  { key = "pct", name = "Share of auctions sold", of = "auctions", unit = "percent" },
+  { key = "dep", name = "Deposits paid", of = "auctions", unit = "money" },
+}
+Ledger.GROUPS = {
+  { key = "kind", name = "kind", of = "gold" }, { key = "item", name = "item", of = "auctions" },
+  { key = "ch", name = "character" }, { key = "dow", name = "day of the week" }, { key = "week", name = "week" },
+}
+local MEASURE, GROUP = {}, {}
+for _, m in ipairs(Ledger.MEASURES) do MEASURE[m.key] = m end
+for _, g in ipairs(Ledger.GROUPS) do GROUP[g.key] = g end
+Ledger.DEFAULT_REPORTS = { { name = "Where gold goes", m = "gout", g = "kind" }, { name = "Net gold by week", m = "gnet", g = "week" },
+  { name = "Best sellers", m = "earned", g = "item" }, { name = "Share sold by item", m = "pct", g = "item" } }
+
+--[[ The groupings a measure can be added up by: the gold measures have no items, the auction measures no kinds. ]]
+function Ledger.GroupsFor(m)
+  local of, keys = (MEASURE[m] or MEASURE.gnet).of, {}
+  for _, g in ipairs(Ledger.GROUPS) do if not g.of or g.of == of then keys[#keys + 1] = g.key end end
+  return keys
+end
+function Ledger.ReportName(m, g) return (MEASURE[m] or MEASURE.gnet).name .. " by " .. (GROUP[g] or GROUP.ch).name end
+
+local DAYS = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
+local function weekday(t) return (tonumber(date("%w", t)) + 6) % 7 + 1 end   -- 1 Monday to 7 Sunday
+--[[ What a line or an auction is grouped under, and where that group sorts: by its size (nil), or in the calendar's order. ]]
+local function groupOf(g, t, ch, kind)
+  if g == "ch" then return (ch or ""):match("^[^-]+") or "" end
+  if g == "dow" then local d = weekday(t); return DAYS[d], d end
+  if g == "week" then
+    local monday = t - (weekday(t) - 1) * Ledger.DAY
+    return "Week of " .. date("%d %b", monday), dayOf(monday)
+  end
+  return kind
+end
+
+function Ledger.ReportText(m, value)
+  local unit = (MEASURE[m] or MEASURE.gnet).unit
+  if unit == "signed" then return (value < 0 and "-" or "+") .. Ledger.Money(value) end
+  if unit == "money" then return Ledger.Money(value) end
+  if unit == "percent" then return value .. "%" end
+  return tostring(value)
+end
+
+--[[ The report: { rows = { { name, value, text }, ... }, total, text, top = the largest size, for the bars }. Rows are
+     largest first, days and weeks in the calendar's order. ]]
+function Ledger.Report(m, g, days, ch)
+  local measure = MEASURE[m] or MEASURE.gnet
+  m = measure.key
+  local ok = false
+  for _, key in ipairs(Ledger.GroupsFor(m)) do if key == g then ok = true end end
+  if not ok then g = Ledger.GroupsFor(m)[1] end
+  local by, rows = {}, {}
+  local function add(name, order, value, ended)
+    if not name then return end
+    local row = by[name]
+    if not row then row = { name = name, order = order, value = 0, ended = 0 }; by[name] = row; rows[#rows + 1] = row end
+    row.value, row.ended = row.value + value, row.ended + (ended or 0)
+  end
+  local total, ended = 0, 0
+  if measure.of == "gold" then
+    for _, e in ipairs(Ledger.Log(days, ch, nil, m == "gin" and "inn" or (m == "gout" and "out" or nil))) do
+      local value = m == "gout" and -e.amt or e.amt
+      local name, order = groupOf(g, e.t, e.ch, Ledger.CatName(e.cat, e.amt))
+      add(name, order, value)
+      total = total + value
+    end
+  else
+    for _, rec in ipairs(Ledger.Auctions(days, ch)) do
+      local name, order = groupOf(g, (m ~= "posted" and m ~= "dep" and rec.done) or rec.t, rec.ch, rec.name)
+      local sold = rec.out == "sold"
+      local value = 0
+      if m == "earned" then value = sold and broughtIn(rec) or 0
+      elseif m == "sold" or m == "pct" then value = sold and 1 or 0
+      elseif m == "posted" then value = 1
+      elseif m == "dep" then value = rec.dep or 0 end
+      if m ~= "pct" or rec.out then
+        add(name, order, value, rec.out and 1 or 0)
+        total, ended = total + value, ended + (rec.out and 1 or 0)
+      end
+    end
+  end
+  local out, top = {}, 0
+  for _, row in ipairs(rows) do
+    if m == "pct" then row.value = row.ended > 0 and math.floor(100 * row.value / row.ended + 0.5) or 0 end
+    if row.value ~= 0 or m == "pct" or m == "gnet" then
+      row.text = Ledger.ReportText(m, row.value)
+      top = math.max(top, math.abs(row.value))
+      out[#out + 1] = row
+    end
+  end
+  table.sort(out, function(x, y)
+    if x.order and y.order and x.order ~= y.order then return x.order < y.order end
+    if x.value ~= y.value then return x.value > y.value end
+    return x.name < y.name
+  end)
+  if m == "pct" then total = ended > 0 and math.floor(100 * total / ended + 0.5) or 0 end
+  return { rows = out, total = total, text = Ledger.ReportText(m, total), top = top, m = m, g = g }
+end
+
+--[[ The saved reports: the four the Ledger starts with until the list is changed. ]]
+function Ledger.Reports()
+  local db = data()
+  if type(db.reports) ~= "table" then
+    db.reports = {}
+    for i, r in ipairs(Ledger.DEFAULT_REPORTS) do db.reports[i] = { name = r.name, m = r.m, g = r.g } end
+  end
+  return db.reports
+end
+function Ledger.SavedReport(m, g)
+  for i, r in ipairs(Ledger.Reports()) do if r.m == m and r.g == g then return i, r end end
+end
+function Ledger.SaveReport(m, g)
+  if Ledger.SavedReport(m, g) then return end
+  local list = Ledger.Reports()
+  list[#list + 1] = { name = Ledger.ReportName(m, g), m = m, g = g }
+end
+function Ledger.RemoveReport(m, g)
+  local i = Ledger.SavedReport(m, g)
+  if i then table.remove(Ledger.Reports(), i) end
 end

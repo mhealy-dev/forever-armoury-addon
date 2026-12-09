@@ -5813,6 +5813,140 @@ class LedgerChecks(unittest.TestCase):
         self.assertEqual(L.eval("#TIMERS"), 0)
 
 
+class LedgerReports(unittest.TestCase):
+    """Ledger.lua's reports: a measure added up by a grouping, over gold and over auctions, and the saved ones."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+        L.run("FA.Ledger.Hook()")
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED')")
+        L.run("EVENT('MERCHANT_SHOW'); PAY(50000); PAY(-2000); EVENT('MERCHANT_CLOSED'); EVENT('TRAINER_SHOW'); PAY(-10000); EVENT('TRAINER_CLOSED')")
+
+    def report(self, m, g, *more):
+        r = L.eval("FA.Ledger.Report('%s', '%s'%s)" % (m, g, "".join(", " + x for x in more)))
+        return [(r.rows[i].name, r.rows[i].text) for i in range(1, len(r.rows) + 1)], r
+
+    def test_gold_out_by_kind(self):
+        rows, r = self.report("gout", "kind")
+        self.assertEqual(rows, [("Training", "1g"), ("Bought from vendors", "20s")])
+        self.assertEqual((r.text, r.top), ("1g 20s", 10000))
+        rows, r = self.report("gin", "kind")
+        self.assertEqual((rows, r.text), ([("Sold to vendors", "5g")], "5g"))
+
+    def test_net_gold_by_character_and_stretch(self):
+        L.run("NOW = NOW + 10 * 86400; WHO = 'Bankalot'; MONEY = 0; EVENT('PLAYER_ENTERING_WORLD'); PAY(-700)")
+        rows, r = self.report("gnet", "ch")
+        self.assertEqual((rows, r.text), ([("Aldwyn", "+3g 80s"), ("Bankalot", "-7s")], "+3g 73s"))
+        rows, r = self.report("gnet", "ch", "7")
+        self.assertEqual(rows, [("Bankalot", "-7s")])
+        rows, r = self.report("gnet", "ch", "nil", "'Aldwyn-Stormforge'")
+        self.assertEqual(rows, [("Aldwyn", "+3g 80s")])
+
+    def test_weeks_and_days_stand_in_the_calendars_order(self):
+        first = L.eval("'Week of ' .. date('%d %b', NOW - ((tonumber(date('%w', NOW)) + 6) % 7) * 86400)")
+        day = L.eval("date('%A', NOW)")
+        L.run("NOW = NOW + 8 * 86400; EVENT('MERCHANT_SHOW'); PAY(90000)")
+        second = L.eval("'Week of ' .. date('%d %b', NOW - ((tonumber(date('%w', NOW)) + 6) % 7) * 86400)")
+        rows, _ = self.report("gnet", "week")
+        self.assertEqual(rows, [(first, "+3g 80s"), (second, "+9g")])       # the earlier week first, though the smaller
+        rows, _ = self.report("gin", "dow")
+        names = [n for n, _ in rows]
+        order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        self.assertEqual(names, sorted(names, key=order.index))
+        self.assertIn(day, names)
+        self.assertEqual(len(names), 2)
+
+    def test_the_auction_measures(self):
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); UP(1, 12360, 'Arcanite Bar', 310000)")
+        L.run("UP(2, 12360, 'Arcanite Bar', 320000); UP(3, 12359, 'Thorium Bar', 27500, 20); UP(4, 8170, 'Rugged Leather', 5000); LIST()")
+        L.run("OWNED[1].status = 1; OWNED[3].status = 1; EVENT('AUCTION_HOUSE_AUCTIONS_EXPIRED', 2); DOWN(2); LIST()")
+        self.assertEqual(self.report("earned", "item")[0], [("Thorium Bar", "55g"), ("Arcanite Bar", "31g")])
+        rows, r = self.report("pct", "item")
+        self.assertEqual((rows, r.text), ([("Thorium Bar", "100%"), ("Arcanite Bar", "50%")], "67%"))   # the leather is still up: no share yet
+        self.assertEqual(self.report("posted", "item")[0], [("Arcanite Bar", "2"), ("Rugged Leather", "1"), ("Thorium Bar", "1")])
+        rows, r = self.report("sold", "ch")
+        self.assertEqual((rows, r.text), ([("Aldwyn", "2")], "2"))
+        self.assertEqual(self.report("dep", "item")[0], [("Arcanite Bar", "15s")])
+
+    def test_a_grouping_the_measure_doesnt_have(self):
+        groups = L.eval("FA.Ledger.GroupsFor")
+        self.assertEqual(list(groups("gout").values()), ["kind", "ch", "dow", "week"])
+        self.assertEqual(list(groups("pct").values()), ["item", "ch", "dow", "week"])
+        _, r = self.report("gout", "item")
+        self.assertEqual((r.m, r.g), ("gout", "kind"))
+        _, r = self.report("nonsense", "week")
+        self.assertEqual((r.m, r.g), ("gnet", "week"))
+
+    def test_the_saved_reports(self):
+        names = lambda: [r.name for r in L.eval("FA.Ledger.Reports()").values()]
+        self.assertEqual(names(), ["Where gold goes", "Net gold by week", "Best sellers", "Share sold by item"])
+        L.run("FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gout', 'kind')")
+        self.assertEqual(names()[4:], ["Gold in by character"])                # once, and one already saved isn't saved again
+        L.run("FA.Ledger.RemoveReport('gnet', 'week'); FA.Ledger.RemoveReport('sold', 'dow')")
+        self.assertEqual(names(), ["Where gold goes", "Best sellers", "Share sold by item", "Gold in by character"])
+        L.run("for i = 1, 4 do local r = FA.Ledger.Reports()[1]; FA.Ledger.RemoveReport(r.m, r.g) end")
+        self.assertEqual(names(), [])                                           # emptied stays empty: the first four don't come back
+        self.assertEqual(L.eval("FA.Ledger.ReportName('pct', 'dow')"), "Share of auctions sold by day of the week")
+
+
+class UILedgerReports(unittest.TestCase):
+    """The window's Reports tab: the saved reports, the one showing, and the words that change it."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
+        L.run("EVENT('MERCHANT_SHOW'); PAY(50000); PAY(-2000); EVENT('MERCHANT_CLOSED'); EVENT('TRAINER_SHOW'); PAY(-10000); EVENT('TRAINER_CLOSED')")
+
+    def rows(self):
+        rows = L.eval("FA.LedgerRows('reports')")
+        return [rows[i] for i in range(1, len(rows) + 1)]
+
+    def test_the_page(self):
+        rows = self.rows()
+        self.assertEqual([(r.left, r.right) for r in rows], [
+            ("Saved reports", None), ("Where gold goes", "Showing"), ("Net gold by week", ""), ("Best sellers", ""), ("Share sold by item", ""),
+            ("Where gold goes, the last 30 days", "1g 20s"), ("Training", "1g"), ("Bought from vendors", "20s")])
+        self.assertEqual([round(r.bar, 2) for r in rows[6:]], [1.0, 0.2])
+        L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'pct', 'item'")
+        rows = self.rows()
+        self.assertEqual([(r.left, r.right) for r in rows[5:]], [("Share sold by item, the last 30 days", "0%"), ("Nothing in the last 30 days.", None)])
+        L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'gin', 'ch'")
+        self.assertEqual(self.rows()[5].left, "Gold in by character, the last 30 days")   # one not saved goes by what it is
+
+    def test_the_words_and_the_rows_in_the_window(self):
+        L.run("FA.ToggleLedger()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.rep.measure.shown"))
+        L.run("ForeverArmouryLedger.tabs[5].scripts.OnClick()")
+        label = lambda k: L.eval("ForeverArmouryLedger.rep.%s.label.text" % k)
+        self.assertEqual((label("measure"), label("group"), label("save")), ("Show: Gold out", "By: kind", "Remove"))
+        self.assertTrue(L.eval("ForeverArmouryLedger.rep.measure.shown"))
+        L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
+        self.assertEqual((label("group"), label("save")), ("By: character", "Save"))
+        L.run("ForeverArmouryLedger.rep.save.scripts.OnClick()")
+        self.assertEqual(label("save"), "Remove")
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[6].left.text"), "Gold out by character")
+        L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()")               # on to the auctions' gold: it has no kinds, and keeps the character
+        self.assertEqual((label("measure"), label("group")), ("Show: Gold from auctions", "By: character"))
+        L.run("FA.db.ledger.win.rg = 'item'; ForeverArmouryLedger.rep.measure.scripts.OnClick(); for i = 1, 5 do ForeverArmouryLedger.rep.measure.scripts.OnClick() end")
+        self.assertEqual((label("measure"), label("group")), ("Show: Gold in", "By: kind"))   # round to gold: no items there
+        L.run("ForeverArmouryLedger.rows[3].scripts.OnMouseUp(ForeverArmouryLedger.rows[3])")   # a saved report clicked
+        self.assertEqual((label("measure"), label("group")), ("Show: Net gold", "By: week"))
+        self.assertTrue(L.eval("ForeverArmouryLedger.rows[3].mouse"))
+        self.assertFalse(L.eval("ForeverArmouryLedger.rows[1].mouse"))            # a heading does nothing
+        L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.rep.save.shown"))
+        self.assertFalse(L.eval("ForeverArmouryLedger.rows[2].mouse"))            # the gold page's rows don't click
+        L.run("FA.ToggleLedger()")
+
+
 if __name__ == "__main__":
     print("Lua runtime:", L.flavour, L.eval("_VERSION"))
     unittest.main(argv=sys.argv[:1], verbosity=1)

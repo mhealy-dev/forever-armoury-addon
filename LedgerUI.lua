@@ -1,4 +1,4 @@
---[[ The Ledger window (FA.ToggleLedger, /fa ledger): Overview, Gold, Trades and Auctions (Summary, Sales, Items), drawn from what Ledger.lua wrote down.
+--[[ The Ledger window (FA.ToggleLedger, /fa ledger): Overview, Gold, Trades, Auctions (Summary, Sales, Items) and Reports, drawn from what Ledger.lua wrote down.
 
      Its own window on the screen: dragged by its top bar, resized by its bottom right corner, faded with the slider in
      the bar. Its controls are plain words with a gold line under the one that is on; nothing is boxed. A page is a list
@@ -13,7 +13,7 @@ local C = {
   mut = { 0.588, 0.553, 0.494 }, rule = { 0.169, 0.149, 0.129 }, gold = { 0.851, 0.698, 0.373 }, good = { 0.549, 0.749, 0.478 },
   bad = { 0.824, 0.439, 0.373 }, track = { 0.149, 0.133, 0.114 },
 }
-local TABS = { { "home", "Overview" }, { "gold", "Gold" }, { "trades", "Trades" }, { "auctions", "Auctions" } }
+local TABS = { { "home", "Overview" }, { "gold", "Gold" }, { "trades", "Trades" }, { "auctions", "Auctions" }, { "reports", "Reports" } }
 local SUBS = { { "summary", "Summary" }, { "sales", "Sales" }, { "items", "Items" } }
 local SUB_H = 28
 --[[ The columns of Your items, each a share of the width; the first is the item, the rest stand to the right. ]]
@@ -22,7 +22,7 @@ local HEADINGS = { "Item", "What happened", "Auctions", "Price trend", "Undercut
 local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
 local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
 local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 40
-local DEFAULT = { tab = "home", sub = "summary", days = 30, w = 760, h = 520, alpha = 1 }
+local DEFAULT = { tab = "home", sub = "summary", rm = "gout", rg = "kind", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
 local function win()
@@ -148,6 +148,29 @@ function AUCTIONS.items(rows, ch)
     rows[#rows + 1] = { kind = "line", left = "Time undercut", right = it.uc and (it.uc .. "% of " .. it.checks .. (it.checks == 1 and " check" or " checks")) or "No checks yet", color = it.uc and it.uc >= 50 and C.bad or C.mut }
   end
 end
+--[[ Reports: the saved ones, each a click away, then the one being shown. The measure and the grouping are the words
+     under the bar: a click on either goes to its next. ]]
+function PAGE.reports(rows, ch)
+  local w = win()
+  local report = Ledger.Report(w.rm, w.rg, days(), ch)
+  w.rm, w.rg = report.m, report.g
+  rows[#rows + 1] = { kind = "head", left = "Saved reports" }
+  local saved = Ledger.Reports()
+  if #saved == 0 then rows[#rows + 1] = { kind = "note", left = "None saved. Save keeps the report that is showing." } end
+  for _, r in ipairs(saved) do
+    local showing = r.m == w.rm and r.g == w.rg
+    rows[#rows + 1] = { kind = "line", left = r.name, right = showing and "Showing" or "", color = showing and C.gold or C.mut,
+      click = function() w.rm, w.rg = r.m, r.g; scroll = 0; FA.RefreshLedger() end }
+  end
+  local _, known = Ledger.SavedReport(w.rm, w.rg)
+  rows[#rows + 1] = { kind = "head", left = (known and known.name or Ledger.ReportName(w.rm, w.rg)) .. ", " .. SPAN[w.days], right = report.text, color = C.hi }
+  if #report.rows == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing in " .. SPAN[w.days] .. "." } end
+  for _, r in ipairs(report.rows) do
+    rows[#rows + 1] = { kind = "line", left = r.name, right = r.text, color = r.value < 0 and C.bad or C.hi, gold = true,
+      bar = w.rm == "pct" and r.value / 100 or (report.top > 0 and math.abs(r.value) / report.top or 0) }
+  end
+end
+
 function PAGE.auctions(rows, ch) AUCTIONS[AUCTIONS[win().sub] and win().sub or "summary"](rows, ch) end
 
 function FA.LedgerRows(tab, ch)
@@ -201,6 +224,7 @@ local function makeRow(parent)
   paint(f.rule, C.rule); paint(f.track, C.track)
   f.rule:SetHeight(1); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
+  f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
   for i = 1, #COLS do f.cells[i] = text(f, "GameFontHighlightSmall", C.tx) end
   return f
 end
@@ -297,7 +321,19 @@ function FA.RefreshLedger()
   window.who.label:SetText(state.ch and short(state.ch) or "All characters")
   local subs = w.tab == "auctions"
   for _, b in ipairs(window.subs) do b:SetShown(subs); b:Light(b.key == w.sub) end
-  local top = BAR_H + PAD + (subs and SUB_H or 0)
+  local reports = w.tab == "reports"
+  if reports then
+    local report = Ledger.Report(w.rm, w.rg)   -- settles a grouping the measure doesn't have
+    w.rm, w.rg = report.m, report.g
+    local measure, group = "", ""
+    for _, m in ipairs(Ledger.MEASURES) do if m.key == w.rm then measure = m.name end end
+    for _, g in ipairs(Ledger.GROUPS) do if g.key == w.rg then group = g.name end end
+    window.rep.measure.label:SetText("Show: " .. measure)
+    window.rep.group.label:SetText("By: " .. group)
+    window.rep.save.label:SetText(Ledger.SavedReport(w.rm, w.rg) and "Remove" or "Save")
+  end
+  for _, b in pairs(window.rep) do b:SetShown(reports) end
+  local top = BAR_H + PAD + ((subs or reports) and SUB_H or 0)
   window.view:ClearAllPoints()
   window.view:SetPoint("TOPLEFT", PAD, -top)
   window.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
@@ -316,6 +352,8 @@ function FA.RefreshLedger()
     f:SetPoint("TOPLEFT", p.x, -p.y)
     f:SetSize(p.w, p.h)
     drawRow(f, r, p.w)
+    f.click = r.click
+    f:EnableMouse(r.click ~= nil)
     f:Show()
   end
   for i = #rows + 1, #window.rows do window.rows[i]:Hide() end
@@ -423,6 +461,26 @@ local function build()
   end)
   f.content = CreateFrame("Frame", nil, view)
   f.view = view
+  -- the Reports tab's words under the bar: what is measured, what it is added up by, and Save or Remove
+  local function nextOf(list, key)
+    for i, k in ipairs(list) do if k == key then return list[i % #list + 1] end end
+    return list[1]
+  end
+  f.rep = {}
+  f.rep.measure = word(f, "Show: Share of auctions sold", function()
+    local keys = {}
+    for i, m in ipairs(Ledger.MEASURES) do keys[i] = m.key end
+    win().rm = nextOf(keys, win().rm); scroll = 0; FA.RefreshLedger()
+  end)
+  f.rep.measure:SetPoint("TOPLEFT", PAD, -BAR_H - 8)
+  f.rep.group = word(f, "By: day of the week", function() win().rg = nextOf(Ledger.GroupsFor(win().rm), win().rg); scroll = 0; FA.RefreshLedger() end)
+  f.rep.group:SetPoint("TOPLEFT", PAD + 200, -BAR_H - 8)
+  f.rep.save = word(f, "Remove", function()
+    local w = win()
+    if Ledger.SavedReport(w.rm, w.rg) then Ledger.RemoveReport(w.rm, w.rg) else Ledger.SaveReport(w.rm, w.rg) end
+    FA.RefreshLedger()
+  end)
+  f.rep.save:SetPoint("TOPLEFT", PAD + 350, -BAR_H - 8)
   -- the Auctions tab's own pages, as words under the bar
   f.subs = {}
   local sx = PAD

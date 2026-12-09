@@ -69,12 +69,13 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 
 ## Ledger
 
-`/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades, Auctions), the character (a click goes to the next, then back to all), and the stretch of days.
+`/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades, Auctions, Reports), the character (a click goes to the next, then back to all), and the stretch of days.
 
 - **Overview**: net gold with "more than last week" (or last month, or the last 3 months), gold on hand across the account, where gold came from and where it went, and gold by character.
 - **Gold**: every change of gold, newest first, with what it was, when, and whose.
 - **Trades**: each trade with the items given and got, an enchant cast in the trade with the item it went on, and the gold.
 - **Auctions**: Summary (gold earned, how many in ten sold, deposits paid, the share of checks that found you undercut, and Your items: what happened to each item's auctions, its price trend, undercut share, deposits and gold), Sales (every auction that ended), and Items (each item's record, price trend and undercut share).
+- **Reports**: one measure added up by one grouping. The measures cover all gold (net gold, gold in, gold out) and auctions (gold from auctions, auctions sold, auctions posted, share sold, deposits paid); the groupings are kind (gold), item (auctions), character, day of the week and week. Click "Show" or "By" to go to the next; Save keeps the report in the list above, Remove takes it out, and a click on a saved report shows it. Four are saved to start with.
 
 The game says that a character's money changed, not why. The Ledger names the change from what is going on: a quest handed in, a trade done, a repair, or the open window (vendor, trainer, flight map, mailbox, auction house). Gold taken from an auction's letter is written as that item sold. Looted coins are one line a day for each character. What fits nothing is "Other". Nothing is written while the part is off (`/fa ledger off`), and nothing from before the addon was installed.
 
@@ -82,7 +83,7 @@ Auctions are read from the game's list of your auctions, which it only gives whi
 
 Undercut and price trend come from searches: whenever the auction house shows prices for an item (yours as you post, or any you look up), the lowest price that isn't yours is kept as that day's price and counted as one check of your auctions of that item. While the auction house is open the Ledger also asks the price of each item you have up itself: one search every 3 seconds, and each item again after 5 minutes. `/fa ledger checks off` stops that; then an item you never look at has no checks and no trend.
 
-Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, Reports, the Overview's modules that can be moved and resized, and the Ledger tab in the Auction House window. Not yet tried in the game.
+Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, naming a saved report, pinning one to the Overview, the Overview's modules that can be moved and resized, and the Ledger tab in the Auction House window. Not yet tried in the game.
 
 ## The code
 
