@@ -91,7 +91,9 @@ A price trend is drawn as well as said: a small line beside the words in the Pri
 
 Two more things to add from Customize and Columns. The Overview's **Net gold each day** module is a calendar: a square a day, a week a row from Monday, gold for a day that made money and red for one that cost more than it made, stronger the more it was. It covers the stretch the window is on, 30 days at most. Your items has a **Worth knowing** column: one sentence an item, from what the Ledger has seen of its auctions (a price it has not sold over, the day it sells best when posted, undercut most of the time, nearly always sells, expires more often than it sells), or a dash when there is too little to say.
 
-Still to build, from the mock-ups: a filter by your own rule for Your items, and an item panel on the auction house tab. Not yet tried in the game.
+**Rules**, beside Columns on Your items, narrows the table by rules of your own: pick a figure (share sold, auctions, price trend, undercut, deposits, earned, usual price, up now, expired, cancelled), over or under, type an amount and Add rule. Gold is typed in gold and shares in percent. An item is kept when it fits every rule (six at most); a click on a rule takes it out.
+
+On the auction house tab, a click on one of your auctions opens a few lines about it under the table: its lowest price over the last 7 days as a chart, how the item has sold over the last 30 days, what is worth knowing, and a word that opens the Ledger window on the items' pages. A second click puts them away. Not yet tried in the game.
 
 ## The code
 

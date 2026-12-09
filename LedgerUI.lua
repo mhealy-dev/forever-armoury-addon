@@ -375,14 +375,66 @@ function Items.Sort(key)
   if w.isort == key then w.idesc = not w.idesc else w.isort, w.idesc = key, key ~= "item" end
 end
 function Items.Quick(key) for _, q in ipairs(QUICK) do if q[1] == key then win().quick = key end end end
-function Items.Reset() local w = win(); w.icols, w.isort, w.idesc, w.quick = nil, "earned", true, "all" end
+function Items.Reset() local w = win(); w.icols, w.isort, w.idesc, w.quick, w.rules = nil, "earned", true, "all", nil end
+
+--[[ The player's own rules: a figure, over or under, an amount ("Earned over 5g", "Share sold under 50%"). An item is
+     kept when it fits every rule; one whose figure isn't known yet fits none. ForeverArmouryDB.ledger.win.rules keeps
+     them: { { k = the figure, op = "over" or "under", val = the amount }, ... }. Gold is in gold, shares in percent. ]]
+local RULE = {
+  what = { function(it) return it.rate end, "%", "Share sold" },
+  auctions = { function(it) return it.posted end, "" },
+  trend = { function(it) return it.trend and it.trend.pct end, "%" },
+  uc = { function(it) return it.uc end, "%" },
+  dep = { function(it) return it.dep / 10000 end, "g" },
+  earned = { function(it) return it.earned / 10000 end, "g" },
+  avg = { function(it) return it.avg and it.avg / 10000 end, "g" },
+  live = { function(it) return it.live end, "" },
+  expired = { function(it) return it.expired end, "" },
+  cancelled = { function(it) return it.cancelled end, "" },
+}
+Items.RULES, Items.MAX_RULES = {}, 6
+for _, key in ipairs(ICOL_ORDER) do if RULE[key] then Items.RULES[#Items.RULES + 1] = key end end
+function Items.RuleName(key) return RULE[key] and (RULE[key][3] or ICOL[key][1]) end
+function Items.RuleUnit(key) return RULE[key] and RULE[key][2] end
+function Items.Rules()
+  local w = win()
+  if type(w.rules) ~= "table" then w.rules = {} end
+  for i = #w.rules, 1, -1 do
+    local r = w.rules[i]
+    if type(r) ~= "table" or not RULE[r.k] or (r.op ~= "over" and r.op ~= "under") or type(r.val) ~= "number" then table.remove(w.rules, i) end
+  end
+  return w.rules
+end
+function Items.AddRule(key, op, val)
+  val = tonumber(val)
+  if not RULE[key] or (op ~= "over" and op ~= "under") or not val or val ~= val or math.abs(val) > 1e9 then return false end
+  local rules = Items.Rules()
+  if #rules >= Items.MAX_RULES then return false end
+  rules[#rules + 1] = { k = key, op = op, val = val }
+  return true
+end
+function Items.RemoveRule(i) if Items.Rules()[i] then table.remove(Items.Rules(), i) end end
+function Items.RuleText(r)
+  local val = r.val == math.floor(r.val) and string.format("%d", r.val) or tostring(r.val)
+  return Items.RuleName(r.k) .. " " .. r.op .. " " .. val .. RULE[r.k][2]
+end
+local function fitsRules(it, rules)
+  for _, r in ipairs(rules) do
+    local v = RULE[r.k][1](it)
+    if not v then return false end
+    if r.op == "over" then if not (v > r.val) then return false end elseif not (v < r.val) then return false end
+  end
+  return true
+end
 
 --[[ The table's rows: the filters and Columns, the headings, then the items the filter keeps, in the order chosen. ]]
 function Items.Rows(rows, items, d)
   local w, cols = win(), Items.Cols()
   local words = {}
   for _, q in ipairs(QUICK) do words[#words + 1] = { q[2], w.quick == q[1], function() Items.Quick(q[1]); scroll = 0; FA.RefreshLedger() end } end
-  words[#words + 1] = { "Columns", state and state.pick == true, function() state.pick = not state.pick; FA.RefreshLedger() end, right = true }
+  local rules = Items.Rules()
+  words[#words + 1] = { "Columns", state and state.pick == true, function() state.pick = not state.pick; state.rules = nil; FA.RefreshLedger() end, right = true }
+  words[#words + 1] = { #rules > 0 and ("Rules (" .. #rules .. ")") or "Rules", state and state.rules == true or #rules > 0, function() state.rules = not state.rules; state.pick = nil; FA.RefreshLedger() end, right = true }
   rows[#rows + 1] = { kind = "words", words = words, tools = true }
   local widths, shares = { 0.27 }, 0   -- the trend's column is half as wide again, for its line
   for _, key in ipairs(cols) do shares = shares + (ICOL_WIDE[key] or 1) end
@@ -398,7 +450,7 @@ function Items.Rows(rows, items, d)
   for _, q in ipairs(QUICK) do if q[1] == w.quick then test = q[3] end end
   for _, it in ipairs(items) do
     it.trend = Ledger.Trend(it.id, d)
-    if not test or test(it) then keep[#keep + 1] = it end
+    if (not test or test(it)) and fitsRules(it, rules) then keep[#keep + 1] = it end
   end
   local value = w.isort == "item" and function(it) return it.name end or (ICOL[w.isort] or ICOL.earned)[2]
   table.sort(keep, function(x, y)
@@ -809,6 +861,28 @@ local function refreshWindow()
     window.pick:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -(top + toolsY + under - scroll + 26))
     for _, b in ipairs(window.pick.words) do b:Light(FA.LedgerItems.Shown(b.key) ~= nil) end
   end
+  -- the player's own rules, under the Rules word while it is on
+  local ruling = state.rules == true and toolsY ~= nil
+  if not toolsY then state.rules = nil end
+  local box = window.rules
+  box:SetShown(ruling)
+  if ruling then
+    local Items = FA.LedgerItems
+    local key = Items.RuleName(state.rk) and state.rk or "earned"
+    state.rk = key
+    box:ClearAllPoints()
+    box:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -(top + toolsY + under - scroll + 26))
+    local function relabel(b, label) b.label:SetText(label); b:SetSize(#label * 6.4 + 4, 20) end
+    relabel(box.col, Items.RuleName(key)); box.col:Light(true)
+    relabel(box.op, state.rop == "under" and "is under" or "is over"); box.op:Light(true)
+    box.unit:SetText(Items.RuleUnit(key) == "g" and "gold" or Items.RuleUnit(key))
+    local list = Items.Rules()
+    for i, b in ipairs(box.list) do
+      b:SetShown(list[i] ~= nil)
+      if list[i] then relabel(b, Items.RuleText(list[i])) end
+    end
+    box.hint:SetText(#list == 0 and "No rules yet." or "Click a rule to remove it.")
+  end
 end
 
 local function build()
@@ -1064,6 +1138,61 @@ local function build()
   pick.reset:SetPoint("BOTTOMLEFT", 12, 6)
   pick:Hide()
   f.pick = pick
+  --[[ The player's own rules: the figure (a list drops from it), over or under, an amount to type, Add rule; then the
+       rules there are, each taken out by a click. ]]
+  local rules = CreateFrame("Frame", nil, f)
+  rules:SetFrameLevel(50)
+  rules:EnableMouse(true)
+  rules:SetSize(290, 62 + FA.LedgerItems.MAX_RULES * 20 + 26)
+  local rbg = rules:CreateTexture(nil, "BACKGROUND")
+  rbg:SetAllPoints(); paint(rbg, C.deep)
+  for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+    local t = rules:CreateTexture(nil, "BORDER")
+    paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
+    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+  end
+  rules.col = word(rules, "Earned", function()
+    local entries = {}
+    for i, key in ipairs(FA.LedgerItems.RULES) do entries[i] = { key, FA.LedgerItems.RuleName(key), state.rk == key } end
+    openMenu(rules.col, entries, function(key) state.rk = key end)
+  end)
+  rules.col:SetPoint("TOPLEFT", 12, -8)
+  rules.op = word(rules, "is over", function() state.rop = state.rop == "under" and "over" or "under"; FA.RefreshLedger() end)
+  rules.op:SetPoint("TOPLEFT", 12, -32)
+  local amount = CreateFrame("EditBox", nil, rules)
+  amount:SetAutoFocus(false)
+  amount:SetFontObject("GameFontHighlightSmall")
+  amount:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
+  amount:SetMaxLetters(10)
+  amount:SetSize(60, 20)
+  amount:SetPoint("TOPLEFT", 84, -32)
+  local under = amount:CreateTexture(nil, "ARTWORK")
+  paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); under:SetHeight(1)
+  rules.amount = amount
+  rules.unit = text(rules, "GameFontHighlightSmall", C.mut)
+  rules.unit:SetPoint("LEFT", amount, "RIGHT", 6, 0)
+  local function addRule()
+    if FA.LedgerItems.AddRule(state.rk or "earned", state.rop or "over", amount:GetText()) then amount:SetText("") end
+    amount:ClearFocus()
+    scroll = 0
+    FA.RefreshLedger()
+  end
+  rules.add = word(rules, "Add rule", addRule)
+  rules.add:SetPoint("TOPLEFT", 200, -32)
+  rules.add:Light(true)
+  amount:SetScript("OnEnterPressed", addRule)
+  amount:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  rules.list = {}
+  for i = 1, FA.LedgerItems.MAX_RULES do
+    local b = word(rules, "", function() FA.LedgerItems.RemoveRule(i); scroll = 0; FA.RefreshLedger() end)
+    b:SetPoint("TOPLEFT", 12, -62 - (i - 1) * 20)
+    b:Light(true)
+    rules.list[i] = b
+  end
+  rules.hint = text(rules, "GameFontHighlightSmall", C.mut)
+  rules.hint:SetPoint("BOTTOMLEFT", 12, 8)
+  rules:Hide()
+  f.rules = rules
   -- the Auctions tab's own pages, as words under the bar
   f.subs = {}
   local sx = PAD
@@ -1235,10 +1364,29 @@ function FA.LedgerTabRows()
       return (x.a or 0) < (y.a or 0)
     end)
     if #keep == 0 then rows[#rows + 1] = { kind = "note", left = "None of your auctions fit this filter." } end
+    local chosen
+    for _, rec in ipairs(live) do if rec.a == tabState.pick then chosen = rec end end
+    if not chosen then tabState.pick = nil end
     for _, rec in ipairs(keep) do
-      local row = { kind = "cells", cols = widths, icon = itemIcon(rec.id), cells = { { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or "") } } }
+      local row = { kind = "cells", cols = widths, icon = itemIcon(rec.id), cells = { { rec.name .. ((rec.qty or 1) > 1 and (" x" .. rec.qty) or ""), rec == chosen and C.gold or nil } },
+        click = function() tabState.pick = tabState.pick ~= rec.a and rec.a or nil; redraw() end }
       for _, key in ipairs(cols) do row.cells[#row.cells + 1] = TCOL[key][3](rec) end
       rows[#rows + 1] = row
+    end
+    if chosen then   -- about the auction clicked: its price over the week, how the item has sold, what is worth knowing
+      local trend, it = chosen.trend, nil
+      for _, x in ipairs(Ledger.Items(30, ch)) do if x.name == chosen.name then it = x end end
+      rows[#rows + 1] = { kind = "head", left = "About " .. chosen.name }
+      rows[#rows + 1] = { kind = trend and "chart" or "line", left = "Lowest price, last 7 days", spark = trend, color = trendColor(trend),
+        right = trend and (trendWords(trend) .. ", from " .. Ledger.Money(trend.from) .. " to " .. Ledger.Money(trend.to)) or "Not seen on two days yet" }
+      rows[#rows + 1] = { kind = "line", left = "From your ledger, last 30 days",
+        right = it and it.rate and (Ledger.InTen(it.rate) .. (it.avg and (", usually at " .. Ledger.Money(it.avg)) or "")) or "None ended yet" }
+      rows[#rows + 1] = { kind = "line", left = "Worth knowing", right = it and it.say or "-", color = it and it.say and C.tx or C.mut }
+      rows[#rows + 1] = { kind = "words", words = { { "Open in the Ledger window", false, function()
+        local saved = win()
+        saved.tab, saved.sub = "auctions", "items"
+        if not (window and window:IsShown()) then FA.ToggleLedger() else FA.RefreshLedger() end
+      end } } }
     end
   end
   if has(secs, "movers") then   -- the items up whose price moved most over the week
@@ -1272,6 +1420,8 @@ local function refreshTab()
     f:SetPoint("TOPLEFT", placed[i].x, -placed[i].y)
     f:SetSize(placed[i].w, placed[i].h)
     drawRow(f, r, placed[i].w)
+    f.click = r.click
+    f:EnableMouse(r.click ~= nil)
     f:Show()
   end
   for i = #rows + 1, #ahPage.rows do ahPage.rows[i]:Hide() end
