@@ -1571,15 +1571,15 @@ function FA.HookAuctionHouse()
       page.scroll = tabScroll
     end)
     -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
-    -- The portrait is 62 across at the window's top left (-5, 7), ringed: its centre is (23, -2) from the page's corner.
-    -- Beside and under the ring, the ground is laid in rows a pixel high, each stopping at the circle's edge.
-    local CX, CY, R = 23, -2, 33
-    local NOTCH_W, NOTCH_H = CX + R, -CY + R
+    -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
+    -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
+    local CX, CY, R = 21, 1, 31
+    local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
     local band = page:CreateTexture(nil, "BACKGROUND")
     band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
     local bg = page:CreateTexture(nil, "BACKGROUND")
     bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
-    page.band, page.ground, page.rim = band, bg, {}
+    page.band, page.ground, page.rim, page.hole = band, bg, {}, { CX, CY, R }
     local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
       if x2 - x1 < 1 then return end
       local t = page:CreateTexture(nil, "BACKGROUND")

@@ -6177,15 +6177,17 @@ class UILedgerTab(unittest.TestCase):
 
     def test_the_page_leaves_the_auctioneers_portrait_uncovered(self):
         band, ground = L.eval("ForeverArmouryLedgerTabPage.band"), L.eval("ForeverArmouryLedgerTabPage.ground")
-        self.assertEqual((band.points[1][2], band.height, ground.points[1][3]), (56, 35, -35))
-        rim = [tuple(r.values()) for r in L.eval("ForeverArmouryLedgerTabPage.rim").values()]
+        cx, cy, r = L.eval("ForeverArmouryLedgerTabPage.hole[1]"), L.eval("ForeverArmouryLedgerTabPage.hole[2]"), L.eval("ForeverArmouryLedgerTabPage.hole[3]")
+        w, h = band.points[1][2], band.height
+        self.assertEqual((w, h, ground.points[1][3]), (52, 30, -30))
+        rim = [tuple(x.values()) for x in L.eval("ForeverArmouryLedgerTabPage.rim").values()]
         covered = set()
-        for x1, x2, y, h in rim:
-            for yy in range(y, y + h):
+        for x1, x2, y, hh in rim:
+            for yy in range(y, y + hh):
                 for xx in range(x1, x2): covered.add((xx, yy))
-        inside = lambda x, y: (x + 0.5 - 23) ** 2 + (-(y + 0.5) + 2) ** 2 < 32 ** 2
-        self.assertFalse(any(inside(x, y) for x, y in covered))                    # nothing laid over the portrait
-        self.assertTrue(all((x, y) in covered for x in range(56) for y in range(35) if (x + 0.5 - 23) ** 2 + (-(y + 0.5) + 2) ** 2 > 34 ** 2))   # the rest is covered
+        dist = lambda x, y: ((x + 0.5 - cx) ** 2 + (-(y + 0.5) - cy) ** 2) ** 0.5
+        self.assertFalse(any(dist(x, y) < r - 1 for x, y in covered))              # nothing laid over the ring
+        self.assertTrue(all((x, y) in covered for x in range(w) for y in range(h) if dist(x, y) > r + 1))   # and nothing of the game's showing beyond it
         self.assertLess(len(rim), 60)
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
