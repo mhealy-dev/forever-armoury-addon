@@ -80,7 +80,7 @@ The game says that a character's money changed, not why. The Ledger names the ch
 
 Auctions are read from the game's list of your auctions, which it only gives while the auction house is open. One not seen before was posted; one the game marks sold was sold; one that has gone from the list was sold if its time wasn't up, and has run out if it was (a sale's letter corrects that). A cancel is written as the game announces it. The deposit is the gold that leaves as you post.
 
-Undercut and price trend come from searches: whenever the auction house shows prices for an item (yours as you post, or any you look up), the lowest price that isn't yours is kept as that day's price and counted as one check of your auctions of that item. The Ledger sends no searches of its own, so an item you never look at has no checks and no trend.
+Undercut and price trend come from searches: whenever the auction house shows prices for an item (yours as you post, or any you look up), the lowest price that isn't yours is kept as that day's price and counted as one check of your auctions of that item. While the auction house is open the Ledger also asks the price of each item you have up itself: one search every 3 seconds, and each item again after 5 minutes. `/fa ledger checks off` stops that; then an item you never look at has no checks and no trend.
 
 Still to build, from the mock-ups: the column chooser, filters and sorting for Your items, the trend and price charts, Reports, the Overview's modules that can be moved and resized, and the Ledger tab in the Auction House window. Not yet tried in the game.
 

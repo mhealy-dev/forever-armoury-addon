@@ -5751,6 +5751,68 @@ class UILedgerAuctions(unittest.TestCase):
         L.run("FA.ToggleLedger()")
 
 
+class LedgerChecks(unittest.TestCase):
+    """The Ledger's own price checks: one search a step for each item the character has up, paced, and stopped by the switch or the door."""
+
+    @classmethod
+    def setUpClass(cls):
+        L.run(LEDGER_STUB)
+        L.run(AUCTION_STUB)
+
+    def setUp(self):
+        L.run("AUCTION_RESET(); FLUSH(); SENT, READY = {}, true")
+        L.run("C_AuctionHouse.SendSearchQuery = function(key, sorts, separate) SENT[#SENT + 1] = key.itemID end; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end")
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); UP(4, 12359, 'Thorium Bar', 27500, 20); LIST()")
+
+    def tearDown(self):
+        L.run("C_AuctionHouse.SendSearchQuery = nil; C_AuctionHouse.IsThrottledMessageSystemReady = nil; FA.Ledger.Reset(); FLUSH()")
+
+    def sent(self):
+        s = L.eval("SENT")
+        return sorted(s[i] for i in range(1, len(s) + 1))
+
+    def test_one_search_a_step_for_each_item_and_again_later(self):
+        self.assertEqual(self.sent(), [])                 # not at once: the auction house's own searches go first
+        L.run("FLUSH()")
+        self.assertEqual(len(self.sent()), 1)
+        L.run("FLUSH()")
+        self.assertEqual(self.sent(), [12359, 12360])     # an item once, however many auctions of it
+        L.run("FLUSH(); FLUSH(); LIST(); FLUSH()")
+        self.assertEqual(len(self.sent()), 2)             # asked: not again yet, whatever the list does
+        L.run("NOW = NOW + 300; FLUSH(); FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [12359, 12359, 12360, 12360])
+
+    def test_a_price_the_player_looked_up_counts_as_asked(self):
+        L.run("RESULTS[12360] = { { buyoutAmount = 300000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 12360 }); FLUSH(); FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [12359])
+
+    def test_it_waits_while_the_game_is_throttling(self):
+        L.run("READY = false; FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [])
+        L.run("READY = true; FLUSH()")
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_the_door_shut_or_the_switch_off_stops_it(self):
+        L.run("EVENT('AUCTION_HOUSE_CLOSED'); FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(L.eval("#TIMERS"), 0)            # the chain has ended
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); SlashCmdList.FOREVERARMOURY('ledger checks off'); FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [])
+        self.assertIn("sends no searches of its own", L.eval("PRINTED"))
+        self.assertFalse(L.eval("FA.Ledger.ChecksOn()"))
+        L.run("SlashCmdList.FOREVERARMOURY('ledger checks on'); FLUSH(); FLUSH()")
+        self.assertEqual(self.sent(), [12359, 12360])
+
+    def test_one_chain_however_often_it_is_planned(self):
+        L.run("for i = 1, 5 do LIST() end; FLUSH()")
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(L.eval("#TIMERS"), 1)
+
+    def test_a_game_without_the_search_sends_nothing(self):
+        L.run("FA.Ledger.Reset(); FLUSH(); C_AuctionHouse.SendSearchQuery = nil; EVENT('AUCTION_HOUSE_SHOW'); LIST()")
+        self.assertEqual(L.eval("#TIMERS"), 0)
+
+
 if __name__ == "__main__":
     print("Lua runtime:", L.flavour, L.eval("_VERSION"))
     unittest.main(argv=sys.argv[:1], verbosity=1)

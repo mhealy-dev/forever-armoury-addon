@@ -10,8 +10,9 @@
                    cast = { name = enchant, on = item, mine = true when it went on this character's item } or nil }, ... } oldest first
        chars   { ["Name-Realm"] = copper on hand when last seen }
        auctions { { t = when first seen, ch, a = the game's auction id, id = item id, name, qty, price = copper each, dep = deposit or nil,
-                    ends = when it runs out, out = nil while it is up, else "sold" | "expired" | "cancelled", done = when, got = copper from the
+                    k = its item key for a search, ck = when its price was last asked, ends = when it runs out, out = nil while it is up, else "sold" | "expired" | "cancelled", done = when, got = copper from the
                     sale's letter, guess = true for an ending that was worked out, checks, under, ucAt = when first seen undercut, low }, ... }
+       checks  false when the Ledger's own price checks are switched off
        prices  { [item id] = { [day] = the lowest price of somebody else's seen that day } }, 90 days of it
      Coins looted are added up into one line a day for each character, so a night of killing is one line. ]]
 
@@ -54,12 +55,13 @@ function Ledger.Hears(event) return IS_EVENT[event] == true end
 local open, soon, last, pending = {}, {}, nil, nil
 local lastDeposit, wantDeposit = nil, nil   -- a deposit just paid with no auction yet, or an auction just made with no deposit yet
 local setDeposit, paid
+local queue, chain, running = {}, 0, false   -- the price checks waiting to be sent, and the timer chain sending them
 local GRACE = 3
 local function now() return GetTime and GetTime() or 0 end
 local function mark(key, note, item) soon[key] = { till = now() + GRACE, note = note, item = item } end
 local function fresh(key) local s = soon[key]; if s and s.till >= now() then return s end soon[key] = nil end
 
-function Ledger.Reset() open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil end
+function Ledger.Reset() open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
 
 function Ledger.Char()
   local name = UnitName and UnitName("player") or "?"
@@ -219,7 +221,7 @@ function Ledger.ReadOwned()
       if not rec then
         local id = o.itemKey and o.itemKey.itemID
         local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or (id and GetItemInfo and GetItemInfo(id)) or ("Item " .. tostring(id))
-        rec = { t = t, ch = ch, a = o.auctionID, id = id, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
+        rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
         if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
         list[#list + 1] = rec
       end
@@ -250,10 +252,56 @@ function Ledger.Seen(itemID, low)
   for i = #db.auctions, math.max(1, #db.auctions - 800), -1 do
     local rec = db.auctions[i]
     if rec.id == itemID and not rec.out then
-      rec.checks, rec.low = (rec.checks or 0) + 1, low
+      rec.checks, rec.low, rec.ck = (rec.checks or 0) + 1, low, time()
       if low and low > 0 and low < rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time() end
     end
   end
+end
+
+--[[ The Ledger's own checks. While the auction house is open it asks the price of each item this character has up,
+     one search every CHECK_GAP seconds (the game allows 100 a minute), and each item again once CHECK_EVERY seconds
+     have gone by. The answers come back as the same events a search of the player's does. Off with Ledger.SetChecks(false). ]]
+Ledger.CHECK_GAP, Ledger.CHECK_EVERY = 3, 300
+function Ledger.ChecksOn() return data().checks ~= false end
+local function due()
+  local list, ch, t, keys, had = data().auctions, Ledger.Char(), time(), {}, {}
+  for i = #list, math.max(1, #list - 800), -1 do
+    local rec = list[i]
+    if rec.ch == ch and not rec.out and rec.k and not had[rec.id] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY) then
+      had[rec.id] = true
+      keys[#keys + 1] = { itemID = rec.k[1], itemLevel = rec.k[2], itemSuffix = rec.k[3], battlePetSpeciesID = rec.k[4] }
+    end
+  end
+  return keys
+end
+local function asked(itemID)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not
+  local list, t = data().auctions, time()
+  for i = #list, math.max(1, #list - 800), -1 do if list[i].id == itemID and not list[i].out then list[i].ck = t end end
+end
+function Ledger.PlanChecks()
+  local AH = C_AuctionHouse
+  if not (open.auction and Ledger.ChecksOn() and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
+  queue = due()
+  if running then return end
+  running = true
+  local mine = chain
+  local sorts = Enum and Enum.AuctionHouseSortOrder and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {}
+  local function step()
+    if mine ~= chain then return end
+    if not (open.auction and Ledger.ChecksOn()) then running = false; return end
+    queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
+    if #queue > 0 and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+      local key = table.remove(queue, 1)
+      asked(key.itemID)
+      pcall(AH.SendSearchQuery, key, sorts, false)
+    end
+    C_Timer.After(Ledger.CHECK_GAP, step)
+  end
+  C_Timer.After(Ledger.CHECK_GAP, step)   -- not at once: the auction house's own searches go first
+end
+function Ledger.SetChecks(on)
+  data().checks = on and true or false
+  if on then Ledger.PlanChecks() end
 end
 
 --[[ A search's answer for an item, a commodity's or an item's: the lowest price there that isn't this character's. ]]
@@ -301,7 +349,7 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "TAXIMAP_CLOSED" then open.taxi = nil; mark("taxi")   -- the fare is taken as the map closes
   elseif event == "MAIL_SHOW" then open.mail = true
   elseif event == "MAIL_CLOSED" then open.mail = nil
-  elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true
+  elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true; Ledger.PlanChecks()
   elseif event == "AUCTION_HOUSE_CLOSED" then open.auction = nil
   elseif event == "TRADE_SHOW" then pending = nil
   elseif event == "TRADE_ACCEPT_UPDATE" then
@@ -313,6 +361,7 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "CHAT_MSG_MONEY" then mark("loot")
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     Ledger.ReadOwned()
+    Ledger.PlanChecks()
     if FA.RefreshLedger then FA.RefreshLedger() end
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
     if lastDeposit then

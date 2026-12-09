@@ -256,6 +256,7 @@ local HELP = {
   "/fa legacy on|off  the Legacy plans part",
   "/fa ledger  the Ledger: your account's gold and trades",
   "/fa ledger on|off  the Ledger part",
+  "/fa ledger checks on|off  the Ledger's own price checks of your auctions",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
@@ -298,7 +299,10 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif FA.ToggleLegacy then FA.ToggleLegacy() end
   elseif cmd == "ledger" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("ledger", true); FA.Print("Ledger on.")
+    if on == "checks on" or on == "checks off" then
+      FA.Ledger.SetChecks(on == "checks on")
+      FA.Print(on == "checks on" and "The Ledger asks the price of your auctions while the auction house is open." or "The Ledger sends no searches of its own. Undercut and price trend come only from prices you look up.")
+    elseif on == "on" then FA.SetPart("ledger", true); FA.Print("Ledger on.")
     elseif on == "off" then FA.SetPart("ledger", false); FA.Print("Ledger off. Nothing is written down while it is off.")
     elseif not FA.PartOn("ledger") then FA.Print("The Ledger part is off. /fa ledger on turns it on.")
     elseif FA.ToggleLedger then FA.ToggleLedger() end
