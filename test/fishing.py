@@ -1,0 +1,326 @@
+"""Checks the Fishing part (Fishing.lua) with the addon's spine in a game of its own, test/fishing_harness.lua: the key
+through lure, food, cast and bobber, the meal, the fishing gear, the catch and what clams hold, and the part's switch:
+off, nothing is made, heard or bound. Each scenario gets a fresh Lua runtime. `python test/run.py` runs these too;
+`python test/fishing.py` runs them alone (needs `pip install lupa`)."""
+import io
+import os
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def runtime():
+    for name in ("lua51", "luajit21", "luajit20"):      # the game's Lua is 5.1: its limits are the ones to meet
+        try:
+            mod = __import__("lupa." + name, fromlist=["LuaRuntime"])
+            return mod.LuaRuntime(unpack_returned_tuples=True)
+        except ImportError:
+            pass
+    from lupa import LuaRuntime
+    return LuaRuntime(unpack_returned_tuples=True)
+
+
+def read(*path):
+    with io.open(os.path.join(ROOT, *path), encoding="utf-8") as f:
+        return f.read()
+
+
+# The saved variables a scenario didn't set: the part on, with a key. Then the addon loads and the character logs in.
+START = r'''
+function check(ok, what) if not ok then error("FAILED: " .. what .. "\n--- said:\n" .. allSaid(), 2) end end
+ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }
+fire("ADDON_LOADED", "ForeverArmoury")
+fire("PLAYER_LOGIN")
+advance(2)
+DB = ForeverArmouryDB.fishing
+'''
+
+SCENARIOS = {
+"loads, and with no pole the key is free": r'''
+inv[16] = 100
+''' + START + r'''
+check(binding == nil, "no binding without a pole")
+slash(""); slash("gear on"); slash("gloves"); slash("lure"); slash("food"); slash("sound test"); slash("debug"); slash("debug")
+advance(2)
+''',
+
+"Gear button: pole, hat and enchanted gloves on, then all back": r'''
+inv[16], inv[1], inv[10] = 100, 200, 300
+bags[0][1], bags[0][2], bags[1][3], bags[1][4] = 900, 901, 902, 903
+''' + START + r'''
+slash("gear"); swapEvents()
+check(inv[16] == 900 and inv[1] == 901 and inv[10] == 902, "fishing gear on: " .. tostring(inv[16]) .. " " .. tostring(inv[1]) .. " " .. tostring(inv[10]))
+check(DB.worn and DB.worn[16] == 100 and DB.worn[1] == 200 and DB.worn[10] == 300, "what was worn is remembered")
+check(allSaid():find("fishing gear on: Arcanite Fishing Pole, Lucky Fishing Hat, Embersilk Mitts of the Elder", 1, true), "what went on is named")
+slash("gear list"); check(allSaid():find("gloves you wear: Embersilk Mitts of the Elder, Fishing +2", 1, true), "/faf gear list")
+slash("gear"); swapEvents()            -- already on: nothing changes, nothing forgotten
+check(inv[16] == 900 and DB.worn and DB.worn[16] == 100, "a second /faf gear changes nothing")
+slash("gear back"); swapEvents()
+check(inv[16] == 100 and inv[1] == 200 and inv[10] == 300, "own gear back: " .. tostring(inv[16]) .. " " .. tostring(inv[1]) .. " " .. tostring(inv[10]))
+check(DB.worn == nil, "nothing left to put back")
+''',
+
+"pole put on by hand: the rest follows, and comes back with the weapon": r'''
+inv[16], inv[1], inv[10] = 100, 200, 300
+bags[0][1], bags[0][2], bags[1][3] = 900, 901, 902
+''' + START + r'''
+equipFromBag(900, 16); advance(4)
+check(inv[1] == 901 and inv[10] == 902, "hat and gloves follow the pole")
+check(binding ~= nil, "the key is bound with the pole on")
+equipFromBag(100, 16); advance(4)
+check(inv[1] == 200 and inv[10] == 300, "hat and gloves back with the staff")
+check(DB.worn == nil, "worn list cleared")
+check(binding == nil, "the key is free again")
+''',
+
+"main hand and off hand both come back": r'''
+inv[16], inv[17], inv[1] = 110, 111, 200
+bags[0][1], bags[0][2] = 900, 901
+''' + START + r'''
+slash("gear"); swapEvents()
+check(inv[16] == 900 and inv[17] == nil and inv[1] == 901, "pole on, off hand in the bags")
+check(DB.worn[16] == 110 and DB.worn[17] == 111, "both hands remembered")
+slash("gear back"); swapEvents(); advance(3)
+check(allSaid():find("back on: Mace, Orb, Helm", 1, true), "what went back is named")
+check(inv[16] == 110, "main hand back")
+check(inv[17] == 111, "off hand back: " .. tostring(inv[17]))
+check(inv[1] == 200, "helm back")
+check(equipErrors == 0, "the off hand was not tried while the pole was on")
+check(DB.worn == nil, "worn list cleared")
+''',
+
+"named gloves win, and gloves off leaves them": r'''
+inv[16], inv[10] = 900, 300
+bags[0][1], bags[0][2] = 902, 903
+''' + START + r'''
+check(inv[10] == 902, "the enchanted pair went on by itself at login")
+slash("gear back"); advance(1)
+check(inv[10] == 902 or inv[10] == 300, "state sane")
+''',
+
+"named gloves: the pair you name goes on whatever it adds": r'''
+inv[16], inv[10] = 900, 300
+bags[0][1], bags[0][2] = 902, 903
+ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", gloves = 903 } }
+''' + START + r'''
+check(inv[10] == 903, "named pair on: " .. tostring(inv[10]))
+slash("gloves off")
+check(DB.gloves == "off", "gloves off")
+''',
+
+"in a fight nothing is changed, and it is done after": r'''
+inv[16], inv[1] = 100, 200
+bags[0][1], bags[0][2] = 900, 901
+''' + START + r'''
+combat = true; fire("PLAYER_REGEN_DISABLED")
+instantEquip = true; equipFromBag(900, 16); instantEquip = false; advance(1.5)
+fire("UNIT_AURA", "player"); advance(1.5)
+check(inv[1] == 200, "the hat waits for the fight to end")
+combat = false; fire("PLAYER_REGEN_ENABLED"); advance(3)
+check(inv[1] == 901, "hat on after the fight")
+''',
+
+"something on the cursor is not dropped": r'''
+inv[16], inv[1] = 100, 200
+bags[0][1], bags[0][2], bags[0][3] = 900, 901, 6358
+''' + START + r'''
+cursor = { 0, 3 }
+slash("gear")
+check(cursor ~= nil and cursor[2] == 3, "the held item is still held")
+check(inv[16] == 100, "nothing was swapped")
+check(DB.worn == nil, "nothing remembered for a swap that didn't happen")
+advance(3)
+check(allSaid():find("didn't go on: Arcanite Fishing Pole", 1, true), "what didn't go on is named")
+''',
+
+"lure, food, wait, cast, bobber": r'''
+inv[16] = 900
+bags[0][1], bags[0][2] = 6532, 13930
+''' + START + r'''
+check(binding == "ForeverArmouryFishingLure", "first the lure: " .. tostring(binding))
+press("ForeverArmouryFishingLure"); lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingFood", "then the food: " .. tostring(binding))
+press("ForeverArmouryFishingFood"); advance(0.3)
+check(binding == "ForeverArmouryFishingWait", "the key waits while eating: " .. tostring(binding))
+-- the eating buff under a name the addon doesn't know: the meal still gets its 10 seconds
+buffList = { { name = "Refreshment", expires = 0 } }; fire("UNIT_AURA", "player"); advance(6)
+check(binding == "ForeverArmouryFishingWait", "still waiting at 6 seconds without a known eating buff: " .. tostring(binding))
+buffList = { { name = "Well Fed", expires = GetTime() + 900, tip = "Fishing skill increased by 18." } }; fire("UNIT_AURA", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingCast", "Well Fed frees the key to cast: " .. tostring(binding))
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(binding == "INTERACTTARGET", "line out: the bobber")
+check(cvars.SoftTargetInteract == "3" and cvars.SoftTargetInteractRange == "30", "soft target on")
+check(DB.session.casts == 1 and DB.session.state == "running", "the cast is counted")
+loot = { { 6358, 2 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}
+check(DB.session.catches == 1 and DB.session.fish["Oily Blackmouth"].n == 2, "the catch is counted")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+check(binding == "ForeverArmouryFishingCast", "line in: cast")
+check(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "10.000000" and DB.savedCVars == nil, "soft target back as it was")
+advance(70)
+local win = ForeverArmouryFishingWindow
+check(win:IsShown(), "window shown")
+''',
+
+"a meal you walk away from: the next press eats again": r'''
+inv[16] = 900; lureOnPole = true
+bags[0][2] = 13930
+''' + START + r'''
+press("ForeverArmouryFishingFood"); advance(0.3)
+buffList = { { name = "Food", expires = GetTime() + 30 } }; fire("UNIT_AURA", "player"); advance(3)
+check(binding == "ForeverArmouryFishingWait", "waiting")
+buffList = {}; fire("UNIT_AURA", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingFood", "interrupted: eat again: " .. tostring(binding))
+-- now the eating buff is known: a food that never goes down frees the key after the short grace
+press("ForeverArmouryFishingFood"); advance(4.5)
+check(binding == "ForeverArmouryFishingFood", "never started: eat again after the grace: " .. tostring(binding))
+''',
+
+"a line that comes in without the game saying so": r'''
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+''' + START + r'''
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(binding == "INTERACTTARGET", "bobber")
+channel = nil; advance(2.5)
+check(binding == "ForeverArmouryFishingCast", "back to cast: " .. tostring(binding))
+check(cvars.SoftTargetInteract == "0", "soft target restored")
+''',
+
+"clams: the session's are counted, others are not": r'''
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }; items[7971] = { "Black Pearl", "", 0, 0, {} }
+prices[7973], prices[7971] = 300, 2000
+items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
+bags[0][1], bags[0][2] = 7973, 5523
+''' + START + r'''
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
+loot = { { 7973, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6358, 3 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+advance(1)
+check(shown("Total caught |cffffffff4|r"), "total: 3 fish and a clam: " .. tostring(shown("Total caught")))
+check(shown("Value 1500c"), "an unopened clam is worth nothing: " .. tostring(shown("Value")))
+check(shown("(1 to open)"), "the unopened clam is noted")
+fishingLoot = false
+C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+check(DB.session.fish["Black Pearl"] and DB.session.fish["Black Pearl"].n == 1, "pearl from the session's clam counted")
+check(DB.session.fish["Big-mouth Clam"] == nil, "the opened clam is off the count")
+check(DB.session.catches == 2, "opening is not a catch")
+advance(1)
+check(shown("Value 3500c"), "the pearl counts once the clam is opened: " .. tostring(shown("Value")))
+check(not shown("to open"), "nothing left to open")
+check(shown("Total caught |cffffffff4|r"), "the opened clam still counts as caught, the pearl doesn't: " .. tostring(shown("Total caught")))
+function GetLootSourceInfo() return "Item-0-1" end
+C_Container.UseContainerItem(0, 2); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+check(DB.session.fish["Black Pearl"].n == 1, "a clam not caught this session is not counted")
+slash("add 2 Black Pearl"); check(DB.session.fish["Black Pearl"].n == 3, "/faf add")
+DB.session.fish["Odd"] = { n = 1 }      -- a catch kept without a link
+advance(2)
+''',
+}
+
+
+SCENARIOS.update({
+"the part is off unless it is turned on, and off it makes nothing": r"""
+inv[16] = 900
+ForeverArmouryDB = nil
+""" + START.replace('ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }', '') + r"""
+check(ForeverArmouryDB.parts.fishing == false, "off by default")
+check(ForeverArmouryFishingWindow == nil and ForeverArmouryFishingCast == nil and ForeverArmouryFishingBinds == nil, "no frame is made")
+check(binding == nil, "no key is bound")
+check(not hears("UNIT_AURA") and not hears("LOOT_READY"), "no event is heard")
+slash("key G")
+check(lastSaid():find("The Fishing part is off", 1, true), "a command says the part is off: " .. lastSaid())
+check(ForeverArmouryDB.fishing == nil, "nothing is saved")
+""",
+
+"turned off it lets go of everything, and on again it carries on": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+""" + START + r"""
+check(binding == "ForeverArmouryFishingCast", "on: the key casts")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(cvars.SoftTargetInteract == "3", "line out: soft target on")
+slash("off"); advance(2)
+check(binding == nil, "off: the key is free")
+check(cvars.SoftTargetInteract == "0" and DB.savedCVars == nil, "off: the game's settings are back")
+check(not ForeverArmouryFishingWindow:IsShown(), "off: the window is away")
+check(not hears("UNIT_AURA") and not hears("PLAYER_EQUIPMENT_CHANGED"), "off: no event is heard")
+local casts = DB.session.casts
+channel = nil
+fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); fire("UNIT_AURA", "player"); advance(2)
+check(DB.session.casts == casts and binding == nil, "off: a cast is not counted and nothing is bound")
+check(DB.session.state ~= "running", "off: the clock is stopped")
+slash("on"); advance(2)
+check(binding == "ForeverArmouryFishingCast", "on again: the key casts")
+check(ForeverArmouryFishingWindow:IsShown(), "on again: the window is back")
+""",
+
+"no key until one is chosen": r"""
+inv[16] = 900; lureOnPole = true
+ForeverArmouryDB = { parts = { fishing = true } }
+""" + START + r"""
+check(binding == nil, "nothing is bound without a key")
+check(shown("No key yet"), "the window says so")
+slash("key g"); advance(0.5)
+check(binding ~= nil and DB.key == "G", "a key chosen is bound")
+slash("key off"); check(binding == nil and DB.enabled == false, "/fa fishing key off frees the key")
+slash("key on"); check(binding ~= nil, "/fa fishing key on binds it again")
+""",
+
+"the standalone addon is loaded: its settings are copied and the part keeps out of its way": r"""
+inv[16] = 900
+standalone = true
+ForeverArmouryFishingDB = { key = "ALT-CTRL-SHIFT-F12", gloves = 902, savedCVars = { SoftTargetInteract = "0" },
+  session = { state = "paused", elapsed = 60, casts = 4, catches = 3, away = 1, total = 5, fish = {} } }
+ForeverArmouryDB = nil
+""" + START.replace('ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }', '') + r"""
+check(DB and DB.key == "ALT-CTRL-SHIFT-F12" and DB.gloves == 902 and DB.session.casts == 4, "settings and session copied")
+check(DB.savedCVars == nil, "the other addon's unfinished business is not taken over")
+check(ForeverArmouryDB.parts.fishing == true, "the first copy turns the part on")
+check(ForeverArmouryFishingWindow == nil and binding == nil, "but it makes and binds nothing while the other is loaded")
+check(allSaid():find("turn that addon off", 1, true), "and says what to do")
+slash("gear"); check(lastSaid():find("is idle", 1, true), "a command says so too")
+ForeverArmouryFishingDB.session.casts = 9      -- the other addon carried on
+""",
+
+"settings a session left changed are put back even with the part off": r"""
+cvars.SoftTargetInteract, cvars.SoftTargetInteractRange = "3", "30"
+ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedCVars = { SoftTargetInteract = "0", SoftTargetInteractRange = "10.000000" } } }
+""" + START + r"""
+check(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "10.000000", "put back")
+check(DB.savedCVars == nil, "and forgotten")
+check(ForeverArmouryFishingWindow == nil, "without starting the part")
+""",
+})
+
+
+def run(body):
+    lua = runtime()
+    lua.execute(read("test", "fishing_harness.lua"))
+    load = lua.eval("function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end")
+    fa = lua.eval("{}")
+    load(read("ForeverArmoury.lua"), "ForeverArmoury.lua")("ForeverArmoury", fa)
+    # the spine alone with this one part: the other parts' files are not loaded, and what it asks of them is a no
+    lua.execute("""
+      local FA = ForeverArmoury
+      FA.Talents = { Forget = function() end, Loaded = function() return false end, Committed = function() end, CommitFailed = function() end }
+      FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
+    """)
+    load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
+    lua.execute(body)
+
+
+class FishingPart(unittest.TestCase):
+    pass
+
+
+def _case(body):
+    return lambda self: run(body)
+
+
+for _n, (_name, _body) in enumerate(SCENARIOS.items()):
+    setattr(FishingPart, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

@@ -6917,6 +6917,11 @@ class Globals(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+# The Fishing part has a game stub and a file of its own: test/fishing.py. Its cases run with the rest.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fishing import FishingPart   # noqa: E402,F401
+
+
 if __name__ == "__main__":
     print("Lua runtime:", L.flavour, L.eval("_VERSION"))
     unittest.main(argv=sys.argv[:1], verbosity=1)

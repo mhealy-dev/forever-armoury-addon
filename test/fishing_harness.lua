@@ -1,0 +1,181 @@
+-- The game as the Fishing part meets it: enough of its API to load the addon's spine and Fishing.lua and walk the
+-- part through its states. test/fishing.py runs each scenario in a runtime of its own.
+local now = 100
+local frames, timers, printed = {}, {}, {}
+strings = {}
+function shown(text) for _, t in ipairs(strings) do if type(t.text) == 'string' and t.text:find(text, 1, true) then return t.text end end end
+combat, channel = false, nil
+cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
+          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1" }
+binding = nil
+buffList = {}          -- { name=, expires=, tip= }
+lureOnPole = false
+-- items: id -> { name, loc, class, sub, lines, twoHand }
+items = {
+  [100] = { "Staff", "INVTYPE_2HWEAPON", 2, 10, {}, true },
+  [110] = { "Mace", "INVTYPE_WEAPONMAINHAND", 2, 4, {} },
+  [111] = { "Orb", "INVTYPE_HOLDABLE", 4, 0, {} },
+  [200] = { "Helm", "INVTYPE_HEAD", 4, 1, {} },
+  [300] = { "Gloves", "INVTYPE_HAND", 4, 1, {} },
+  [900] = { "Arcanite Fishing Pole", "INVTYPE_2HWEAPON", 2, 20, { "Fishing Pole", "Equip: Increased Fishing +35." }, true },
+  [901] = { "Lucky Fishing Hat", "INVTYPE_HEAD", 4, 1, { "Equip: Increased Fishing +5." } },
+  [902] = { "Embersilk Mitts of the Elder", "INVTYPE_HAND", 4, 1, { "+2 Fishing" } },
+  [903] = { "Plain Gloves", "INVTYPE_HAND", 4, 1, {} },
+  [6532] = { "Bright Baubles", "", 0, 0, {} },
+  [13930] = { "Filet of Redgill", "", 0, 0, {} },
+  [6358] = { "Oily Blackmouth", "", 7, 0, {} },
+}
+inv = {}               -- slot -> id
+bags = { [0] = {}, {}, {}, {}, {} }   -- bag -> slot -> id (16 slots each)
+cursor = nil
+loot = {}
+refuseOffhandWithTwoHand = true
+
+local function obj(name)
+  local o = { scripts = {}, heard = {}, shown = true, name = name }
+  local methods = {
+    SetScript = function(self, n, f) self.scripts[n] = f end,
+    GetScript = function(self, n) return self.scripts[n] end,
+    Show = function(self) self.shown = true end,
+    Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
+    IsShown = function(self) return self.shown end,
+    GetStringWidth = function() return 40 end,
+    NumLines = function() return 0 end,
+    GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
+    SetText = function(self, t) self.text = t end,
+    GetText = function(self) return self.text end,
+    SetAttribute = function(self, k, v) self[k] = v end,
+    CreateFontString = function() local t = obj(); strings[#strings + 1] = t; return t end,
+    CreateTexture = function() return obj() end,
+    RegisterEvent = function(self, e) self.heard[e] = true end,
+    RegisterUnitEvent = function(self, e) self.heard[e] = true end,
+    UnregisterEvent = function(self, e) self.heard[e] = nil end,
+    UnregisterAllEvents = function(self) for e in pairs(self.heard) do self.heard[e] = nil end end,
+    AddMessage = function() end,
+  }
+  return setmetatable(o, { __index = function(_, k) return methods[k] or function() end end })
+end
+function CreateFrame(_, name) local f = obj(name); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+UIParent, WorldFrame, GameTooltip, UIErrorsFrame = obj(), obj(), obj(), obj()
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) printed[#printed + 1] = tostring(text) end }
+standalone = false     -- whether the addon the part began as is loaded too
+C_AddOns = { IsAddOnLoaded = function(name) return name == "ForeverArmouryFishing" and standalone end }
+function UnitClass() return "Priest", "PRIEST" end
+function hooksecurefunc(a, b, c)
+  if type(a) == "table" then local old = a[b]; a[b] = function(...) local r = { old(...) }; c(...); return unpack(r) end
+  else local old = _G[a]; _G[a] = function(...) local r = { old(...) }; b(...); return unpack(r) end end
+end
+function print(...) local t = {}; for i = 1, select("#", ...) do t[i] = tostring(select(i, ...)) end; printed[#printed + 1] = table.concat(t, " ") end
+function GetTime() return now end
+function InCombatLockdown() return combat end
+C_Timer = { After = function(d, f) timers[#timers + 1] = { at = now + d, f = f } end }
+C_CVar = { GetCVar = function(n) return cvars[n] end, SetCVar = function(n, v) cvars[n] = tostring(v) end }
+C_Spell = { GetSpellName = function(id) return id == 7620 and "Fishing" or ("spell" .. id) end }
+C_Secrets = { ShouldAurasBeSecret = function() return combat end }
+C_UnitAuras = { GetAuraDataByIndex = function(_, i)
+  if combat then error("Auras cannot be accessed when secret") end
+  local b = buffList[i]; if b then return { name = b.name, expirationTime = b.expires } end end }
+C_TooltipInfo = {
+  GetInventoryItem = function(_, slot) local it = items[inv[slot] or 0]; if not it then return nil end
+    local l = { { leftText = it[1] } }; for _, t in ipairs(it[5]) do l[#l + 1] = { leftText = t } end
+    if slot == 16 and lureOnPole then l[#l + 1] = { leftText = "Fishing Lure +75 (10 min)" } end
+    return { lines = l } end,
+  GetBagItem = function(bag, slot) local it = items[bags[bag][slot] or 0]; if not it then return nil end
+    local l = { { leftText = it[1] } }; for _, t in ipairs(it[5]) do l[#l + 1] = { leftText = t } end
+    return { lines = l } end,
+  GetHyperlink = function(link) local it = items[tonumber(link:match("item:(%d+)"))]; if not it then return nil end
+    local l = { { leftText = it[1] }, { leftText = "Item" } }; for _, t in ipairs(it[5]) do l[#l + 1] = { leftText = t } end
+    return { lines = l } end,
+  GetUnitBuff = function(_, i) local b = buffList[i]; if not b then return nil end
+    return { lines = { { leftText = b.name }, { leftText = b.tip or "" } } } end,
+}
+C_Item = {
+  GetItemInfoInstant = function(id) local it = items[id]; if it then return id, "", "", it[2], 1, it[3], it[4] end end,
+  GetItemInfo = function(x) local id = tonumber(x) or tonumber(tostring(x):match("item:(%d+)"))
+    if not id then for k, it in pairs(items) do if it[1] == x then id = k end end end
+    local it = id and items[id]; if it then return it[1], "|Hitem:" .. id .. "|h[" .. it[1] .. "]|h", 1, 1, 1, "", "", 1, it[2], 134400, 25 end end,
+  GetItemCount = function(id) local n = 0
+    for b = 0, 4 do for s = 1, 16 do if bags[b][s] == id then n = n + 1 end end end
+    for _, v in pairs(inv) do if v == id then n = n + 1 end end
+    return n end,
+}
+C_Container = {
+  GetContainerNumSlots = function() return 16 end,
+  GetContainerItemID = function(b, s) return bags[b][s] end,
+  PickupContainerItem = function(b, s) if bags[b][s] then cursor = { b, s } end end,
+  UseContainerItem = function() end,
+}
+function GetCursorInfo() if cursor then return "item" end end
+function CursorHasItem() return cursor ~= nil end
+function ClearCursor() cursor = nil end
+equipErrors = 0
+-- A change of gear lands a moment after it is asked for, and one asked for while another is still
+-- on its way replaces it: only the last of several asked for together takes.
+pending = nil
+local function land(p)
+  local b, s, slot = p[1], p[2], p[3]
+  local id = bags[b][s]
+  if not id then return end
+  if slot == 17 and refuseOffhandWithTwoHand and inv[16] and items[inv[16]][6] then equipErrors = equipErrors + 1 return end
+  bags[b][s] = inv[slot]
+  inv[slot] = id
+  if slot == 16 and items[id][6] and inv[17] then       -- two hands: the off hand goes to a free bag slot
+    for bb = 0, 4 do for ss = 1, 16 do if inv[17] and not bags[bb][ss] then bags[bb][ss] = inv[17]; inv[17] = nil end end end
+  end
+  fire("PLAYER_EQUIPMENT_CHANGED", slot)
+end
+function EquipCursorItem(slot)
+  if not cursor then return end
+  local p = { cursor[1], cursor[2], slot }
+  cursor = nil
+  if instantEquip then land(p) return end
+  pending = p
+  C_Timer.After(0.2, function() if pending == p then pending = nil; land(p) end end)
+end
+function GetInventoryItemID(_, slot) return inv[slot] end
+function GetWeaponEnchantInfo() if lureOnPole then return true, 600000, 0, 265 end return false end
+function GetProfessions() return nil, nil, nil, 1 end
+function GetProfessionInfo() return "Fishing", 1, 300, 300, 0, 0, 356, 0 end
+function UnitLevel() return 60 end
+function UnitChannelInfo() return channel end
+function PlaySound() end
+function SetOverrideBinding(_, _, key, action) binding = action end
+function SetOverrideBindingClick(_, _, key, btn) binding = btn end
+function ClearOverrideBindings() binding = nil end
+function IsAltKeyDown() end function IsControlKeyDown() end function IsShiftKeyDown() end
+function GetNumLootItems() return #loot end
+function GetLootSlotLink(i) return "|Hitem:" .. loot[i][1] .. "|h[" .. items[loot[i][1]][1] .. "]|h" end
+function GetLootSlotInfo(i) return 134400, items[loot[i][1]][1], loot[i][2] end
+function LootSlot() end
+function IsFishingLoot() return fishingLoot end
+function GetLootSourceInfo() return "GameObject-0-1" end
+function GetCoinTextureString(c) return c .. "c" end
+prices = { [6358] = 500 }
+Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) return prices[tonumber(link:match("item:(%d+)"))] end } } }
+SlashCmdList = {}
+
+-- driving it
+function advance(sec)
+  local steps = math.floor(sec / 0.1 + 0.5)
+  for _ = 1, steps do
+    now = now + 0.1
+    local due = {}
+    for i = #timers, 1, -1 do if timers[i].at <= now then due[#due + 1] = table.remove(timers, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.f() end
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end end
+  end
+end
+function fire(e, ...)
+  for _, f in ipairs(frames) do if f.scripts.OnEvent and f.heard[e] then f.scripts.OnEvent(f, e, ...) end end
+end
+function slash(msg) SlashCmdList.FOREVERARMOURY("fishing " .. msg) end
+function hears(e) for _, f in ipairs(frames) do if f.heard[e] then return true end end return false end
+function press(name) local b = _G[name]; local f = b.scripts.PreClick or b.scripts.OnClick; f(b, "LeftButton", true); f(b, "LeftButton", false) end
+function lastSaid() return printed[#printed] or "" end
+function allSaid() return table.concat(printed, "\n") end
+function equipFromBag(id, slot)       -- the player doing it by hand
+  for b = 0, 4 do for s = 1, 16 do if bags[b][s] == id then cursor = { b, s }; EquipCursorItem(slot); return end end end
+  error("not in bags: " .. id)
+end
+function swapEvents() advance(4) end

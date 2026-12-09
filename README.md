@@ -2,7 +2,7 @@
 
 Your [Forever Armoury](https://foreverarmoury.app) talent builds, leveling gear route and Legacy plans in the game. Copy a build on the site (**Copy for addon**, in the calculator's build menu or the character's Talent builds picker), paste it into the addon, and the next talent of the build you follow lights up in the talent window. The leveling gear route for your class is built in, and the pieces to get at your level sit beside the character window (Copy for addon on the site is for a route it has changed since the release); copy a Legacy plan, and the perks still to buy sit beside the Legacy window.
 
-The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow.
+The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Fishing** is off until you turn it on.
 
 ## Install
 
@@ -95,6 +95,53 @@ Two more things to add from Customize and Columns. The Overview's **Net gold eac
 
 On the auction house tab, a click on one of your auctions opens a few lines about it under the table: its lowest price over the last 7 days as a chart, how the item has sold over the last 30 days, what is worth knowing, and a word that opens the Ledger window on the items' pages. A second click puts them away. Not yet tried in the game.
 
+## Fishing
+
+Fishing is a part that is off until you turn it on: `/fa fishing on`, or its switch in the settings. Off, it makes nothing, hears nothing and binds no key. `/fa fishing off` puts it away again: the key is yours, the game's settings are as you had them, and nothing is counted.
+
+**The key.** Click **Set key** in the fishing window and press the key or combination to use. With a fishing pole on and out of a fight, each press does one thing, the first that applies:
+
+1. Line is out: picks up the bobber.
+2. Pole has no lure: puts a lure on.
+3. No Well Fed buff: eats fishing food. The key waits while you eat, until Well Fed comes, so a press can't interrupt it. If you stand up or move before then, the next press eats again.
+4. Otherwise: casts.
+
+Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
+
+**The window** shows with a fishing pole on (`/fa fishing` brings it up without one):
+
+- The session's timer with Stop and Reset. The first cast starts it.
+- Lure and food buff countdowns, and a sound when a lure or a meal starts and another when it is done.
+- Your Fishing skill with what gear, the lure, and food and buffs add.
+- Casts, Caught, Got away and Per hour.
+- The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
+- Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
+- One icon per kind of catch with the session's count, and a list of totals.
+
+**Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.
+
+| Command | |
+|---|---|
+| `/fa fishing` | the window |
+| `/fa fishing on` / `off` | the whole part |
+| `/fa fishing key G` | change the key; `key on` / `key off` for the key alone |
+| `/fa fishing lure auto` / `off` / `[item]` | which lure goes on |
+| `/fa fishing food auto` / `off` / `[item]` | which food is eaten |
+| `/fa fishing gear` / `gear back` | fishing gear on now / your own gear back |
+| `/fa fishing gear on` / `off` | the fishing gear goes on with the pole |
+| `/fa fishing gear list` | what the part sees as fishing gear, to tell why something doesn't go on |
+| `/fa fishing gloves auto` / `off` / `[item]` | which gloves count as fishing gloves |
+| `/fa fishing loot on` / `off` | loot the catch by itself |
+| `/fa fishing sound on` / `off` / `test` | sounds for lures and meals |
+| `/fa fishing sound start <name>` / `done <name>` | pick them: bag, click, ping, coin, quest, auction, ready |
+| `/fa fishing hide` | the window away |
+| `/fa fishing start` / `stop` / `reset` | the session |
+| `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |
+
+The part began as an addon of its own, ForeverArmoury Fishing. While that addon is loaded the part stays idle, so the two don't both take the key, and its settings and session are copied at each login: turn that addon off in the AddOns list and the part carries on from them.
+
+Not yet tried in the game as a part of this addon.
+
 ## The code
 
 ```
@@ -145,6 +192,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `LegacyUI.lua`: the plan's side of the strip, the panel beside the Legacy window, and `/fa legacy`.
 - `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
+- `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
+- `test/fishing.py`, `test/fishing_harness.lua`: the Fishing part's checks, against a game stub of their own. `python test/run.py` runs them with the rest.
 - `docs/gear-route.md`: the leveling gear part's design: the code, what the site adds, and what is still to check in the beta.
 - `test/run.py`: everything checked in the game's Lua 5.1 (LuaJIT when lupa has it) against a stub of the game: both talent APIs, the trait system's staging with tier gates, commit, a commit failed late, and rollback, dual spec, combat, Talented, the gear route code read and written (a whole route of the site's round-trips), the next pieces at a level against what is worn and carried, and a Legacy plan code read and written (the site's sample byte for byte) and bought across a stub of the three Legacy configs (the cap, the points, a refused purchase and a failed commit rolling back one tree, combat, the window's staged changes, a plan from another build), and the panels drawn against a mock of the frame API. `pip install lupa`, then `python test/run.py`; it passes under any locale, and with `LC_ALL=C`.
 - `.pkgmeta`: what the CurseForge packager builds: the folder `ForeverArmoury`, without the tests, the release script and this file, with the version from the git tag, and `CHANGELOG.md` as the changelog CurseForge shows.
