@@ -669,6 +669,9 @@ local function refreshWindow()
   for _, b in ipairs(window.tabs) do b:Light(b.key == w.tab) end
   for _, b in ipairs(window.periods) do b:Light(b.key == w.days) end
   window.who.label:SetText(state.ch and short(state.ch) or "All characters")
+  -- a list dropped from a word stays for the redraw that opened it, and goes at the next
+  if state.menuNew then state.menuNew = nil else state.menu = nil end
+  window.menu:SetShown(state.menu ~= nil)
   local subs = w.tab == "auctions"
   for _, b in ipairs(window.subs) do b:SetShown(subs); b:Light(b.key == w.sub) end
   local reports = w.tab == "reports"
@@ -680,7 +683,9 @@ local function refreshWindow()
     for _, g in ipairs(Ledger.GROUPS) do if g.key == w.rg then group = g.name end end
     window.rep.measure.label:SetText("Show: " .. measure)
     window.rep.group.label:SetText("By: " .. group)
-    window.rep.save.label:SetText(Ledger.SavedReport(w.rm, w.rg) and "Remove" or "Save")
+    local _, saved = Ledger.SavedReport(w.rm, w.rg)
+    window.rep.save.label:SetText(saved and "Remove" or "Save")
+    window.rep.name:SetText(saved and saved.name or Ledger.ReportName(w.rm, w.rg))
   end
   for _, b in pairs(window.rep) do b:SetShown(reports) end
   local home = w.tab == "home"
@@ -833,14 +838,51 @@ local function build()
     f.periods[#f.periods + 1] = b
   end
   -- the character whose gold is shown: a click goes to the next, and round to all of them
-  f.who = word(bar, "All characters", function()
-    local chars = select(2, Ledger.OnHand())
-    local nextOne = chars[1] and chars[1].ch
-    for i, r in ipairs(chars) do if r.ch == state.ch then nextOne = chars[i + 1] and chars[i + 1].ch end end
-    if not state.ch then nextOne = chars[1] and chars[1].ch end
-    state.ch = nextOne
-    scroll = 0
+  --[[ A list that drops from one of the window's words: a word a choice, the one in force lit; a click picks it and
+       shuts the list, and so does anything else that redraws the window. ]]
+  local menu = CreateFrame("Frame", nil, f)
+  menu:SetFrameLevel(60)
+  menu:EnableMouse(true)
+  local mbg = menu:CreateTexture(nil, "BACKGROUND")
+  mbg:SetAllPoints(); paint(mbg, C.deep)
+  for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+    local t = menu:CreateTexture(nil, "BORDER")
+    paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
+    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+  end
+  menu.words = {}
+  menu:Hide()
+  f.menu = menu
+  local function openMenu(anchor, entries, pick)
+    if state.menu == anchor then state.menu = nil; FA.RefreshLedger(); return end   -- its word clicked again: shut
+    local widest = 0
+    for i, e in ipairs(entries) do
+      local b = menu.words[i]
+      if not b then
+        b = word(menu, "", function() end)
+        b:SetPoint("TOPLEFT", 12, -8 - (i - 1) * 20)
+        menu.words[i] = b
+      end
+      b.label:SetText(e[2])
+      b:SetSize(#e[2] * 6.4 + 4, 20)
+      b:Light(e[3] == true)
+      b:SetScript("OnClick", function() state.menu = nil; pick(e[1]); scroll = 0; FA.RefreshLedger() end)
+      b:Show()
+      widest = math.max(widest, #e[2] * 6.4 + 4)
+    end
+    for i = #entries + 1, #menu.words do menu.words[i]:Hide() end
+    menu.count = #entries
+    menu:SetSize(widest + 24, #entries * 20 + 16)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", -12, -2)
+    state.menu, state.menuNew = anchor, true
     FA.RefreshLedger()
+  end
+  -- the character whose gold is shown: all of them, or one
+  f.who = word(bar, "All characters", function()
+    local entries = { { false, "All characters", state.ch == nil } }
+    for _, r in ipairs(select(2, Ledger.OnHand())) do entries[#entries + 1] = { r.ch, short(r.ch), state.ch == r.ch } end
+    openMenu(f.who, entries, function(ch) state.ch = ch or nil end)
   end)
   f.who:SetSize(96, 20)
   f.who:SetPoint("LEFT", bar, "RIGHT", x - 96, 0)
@@ -908,25 +950,48 @@ local function build()
     return m
   end
   -- the Reports tab's words under the bar: what is measured, what it is added up by, and Save or Remove
-  local function nextOf(list, key)
-    for i, k in ipairs(list) do if k == key then return list[i % #list + 1] end end
-    return list[1]
-  end
   f.rep = {}
   f.rep.measure = word(f, "Show: Share of auctions sold", function()
-    local keys = {}
-    for i, m in ipairs(Ledger.MEASURES) do keys[i] = m.key end
-    win().rm = nextOf(keys, win().rm); scroll = 0; FA.RefreshLedger()
+    local entries = {}
+    for i, m in ipairs(Ledger.MEASURES) do entries[i] = { m.key, m.name, win().rm == m.key } end
+    openMenu(f.rep.measure, entries, function(key) win().rm = key end)
   end)
   f.rep.measure:SetPoint("TOPLEFT", PAD, -BAR_H - 8)
-  f.rep.group = word(f, "By: day of the week", function() win().rg = nextOf(Ledger.GroupsFor(win().rm), win().rg); scroll = 0; FA.RefreshLedger() end)
-  f.rep.group:SetPoint("TOPLEFT", PAD + 200, -BAR_H - 8)
+  f.rep.group = word(f, "By: day of the week", function()
+    local entries = {}
+    for i, key in ipairs(Ledger.GroupsFor(win().rm)) do
+      for _, g in ipairs(Ledger.GROUPS) do if g.key == key then entries[i] = { key, g.name, win().rg == key } end end
+    end
+    openMenu(f.rep.group, entries, function(key) win().rg = key end)
+  end)
+  f.rep.group:SetPoint("TOPLEFT", PAD + 185, -BAR_H - 8)
+  --[[ The report's name, to type over: Enter keeps it (saving the report if it wasn't), Escape puts it back. Only a line
+       under it, as the window's other controls. ]]
+  local name = CreateFrame("EditBox", nil, f)
+  name:SetAutoFocus(false)
+  name:SetFontObject("GameFontHighlightSmall")
+  name:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
+  name:SetMaxLetters(40)
+  name:SetSize(150, 20)
+  name:SetPoint("TOPLEFT", PAD + 325, -BAR_H - 8)
+  local line = name:CreateTexture(nil, "ARTWORK")
+  paint(line, C.rule); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
+  name:SetScript("OnEnterPressed", function(self)
+    local w, typed = win(), self:GetText()
+    if Ledger.SavedReport(w.rm, w.rg) then Ledger.RenameReport(w.rm, w.rg, typed) else Ledger.SaveReport(w.rm, w.rg, typed) end
+    self:ClearFocus()
+    FA.RefreshLedger()
+  end)
+  name:SetScript("OnEscapePressed", function(self) self:ClearFocus(); FA.RefreshLedger() end)
+  name:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText("The report's name. Type one and press Enter.", 1, 1, 1); GameTooltip:Show() end)
+  name:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.rep.name = name
   f.rep.save = word(f, "Remove", function()
     local w = win()
     if Ledger.SavedReport(w.rm, w.rg) then Ledger.RemoveReport(w.rm, w.rg) else Ledger.SaveReport(w.rm, w.rg) end
     FA.RefreshLedger()
   end)
-  f.rep.save:SetPoint("TOPLEFT", PAD + 350, -BAR_H - 8)
+  f.rep.save:SetPoint("TOPLEFT", PAD + 490, -BAR_H - 8)
   -- Your items' columns: a small list over the page, a word a column, lit while it is shown
   local pick = CreateFrame("Frame", nil, f)
   pick:SetFrameLevel(50)

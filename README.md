@@ -69,13 +69,13 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 
 ## Ledger
 
-`/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades, Auctions, Reports), the character (a click goes to the next, then back to all), and the stretch of days.
+`/fa ledger` opens the Ledger: the account's gold and trades, written down as they happen, for every character. Drag its top bar to move it, its bottom right corner to resize it, and the slider in the bar to fade it. The words in the bar are its controls: the pages (Overview, Gold, Trades, Auctions, Reports), the character (a click drops a list: all of them, or one), and the stretch of days.
 
 - **Overview**: modules in a grid four slots across. It starts with net gold with "more than last week" (or last month, or the last 3 months), gold on hand, gold in, gold out, where gold came from, where it went, and gold by character. **Customize** shows each module's outline: Remove takes one off, dragging one onto another puts it in that one's place, and dragging its gold corner sets how many slots it fills (up to 4 by 4). "Add a module" under the grid lists the rest, a click each: latest gold, latest trades, the auction figures, and every saved report. Reset puts the Overview back as it started.
 - **Gold**: every change of gold, newest first, with what it was, when, and whose.
 - **Trades**: each trade with the items given and got, an enchant cast in the trade with the item it went on, and the gold.
 - **Auctions**: Summary (gold earned, how many in ten sold, deposits paid, the share of checks that found you undercut, and Your items: what happened to each item's auctions, its price trend, undercut share, deposits and gold), Sales (every auction that ended), and Items (each item's record, price trend and undercut share).
-- **Reports**: one measure added up by one grouping. The measures cover all gold (net gold, gold in, gold out) and auctions (gold from auctions, auctions sold, auctions posted, share sold, deposits paid); the groupings are kind (gold), item (auctions), character, day of the week and week. Click "Show" or "By" to go to the next; Save keeps the report in the list above, Remove takes it out, and a click on a saved report shows it. Four are saved to start with.
+- **Reports**: one measure added up by one grouping. The measures cover all gold (net gold, gold in, gold out) and auctions (gold from auctions, auctions sold, auctions posted, share sold, deposits paid); the groupings are kind (gold), item (auctions), character, day of the week and week. "Show" and "By" each drop a list to pick from. The box beside them is the report's name: type one and press Enter to save the report under it, or to rename one already saved. Save keeps the report under the name it has, Remove takes it out, and a click on a saved report shows it. Four are saved to start with.
 
 Your items is yours to arrange. **Columns** opens a short list: click a column to show or hide it (What happened, Auctions, Price trend, Undercut, Deposits, Earned, Usual price, Up now, Expired, Cancelled; up to eight beside the item), and Reset puts the first six back. Click a heading to sort by it, highest first; click it again to turn the order round. The words above the table narrow it: All, Selling well (3 in 4 or more sold), Selling slowly, Not selling (under 45 in 100), Undercut (undercut on half its checks or more).
 
@@ -89,7 +89,7 @@ The auction house window has a **Ledger** tab after its own (Buy, Sell, Auctions
 
 A price trend is drawn as well as said: a small line beside the words in the Price trend column of Your items and of the auction house tab (when the column has room for it; with eight columns the words stand alone), and a larger chart on each item's page. A price is placed across by the day it was seen, so days with no check leave a straight stretch.
 
-Still to build, from the mock-ups: a filter by your own rule for Your items, naming a saved report, and a calendar module. Not yet tried in the game.
+Still to build, from the mock-ups: a filter by your own rule for Your items, and a calendar module. Not yet tried in the game.
 
 ## The code
 

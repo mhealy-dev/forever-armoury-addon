@@ -695,10 +695,21 @@ end
 function Ledger.SavedReport(m, g)
   for i, r in ipairs(Ledger.Reports()) do if r.m == m and r.g == g then return i, r end end
 end
-function Ledger.SaveReport(m, g)
+--[[ A name as typed, made fit to keep: no | (the game reads it as a code), no space at either end, 40 letters at most;
+     nil for nothing left. ]]
+local function cleanName(name)
+  name = tostring(name or ""):gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 40)
+  return name ~= "" and name or nil
+end
+function Ledger.SaveReport(m, g, name)
   if Ledger.SavedReport(m, g) then return end
   local list = Ledger.Reports()
-  list[#list + 1] = { name = Ledger.ReportName(m, g), m = m, g = g }
+  list[#list + 1] = { name = cleanName(name) or Ledger.ReportName(m, g), m = m, g = g }
+end
+--[[ A saved report named anew; a name with nothing in it gives it back the name of what it is. ]]
+function Ledger.RenameReport(m, g, name)
+  local _, saved = Ledger.SavedReport(m, g)
+  if saved then saved.name = cleanName(name) or Ledger.ReportName(m, g) end
 end
 function Ledger.RemoveReport(m, g)
   local i = Ledger.SavedReport(m, g)

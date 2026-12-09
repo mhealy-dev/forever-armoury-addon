@@ -5490,10 +5490,19 @@ class UILedger(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.mods[1].shown"))             # the Overview's modules are put away
         L.run("PAY(-100)")                                                           # a change while it is open is drawn
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Other")
+        # the character: a list drops from the word, a click picks and shuts it
+        self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
         L.run("ForeverArmouryLedger.who.scripts.OnClick()")
-        self.assertEqual(L.eval("ForeverArmouryLedger.who.label.text"), "Aldwyn")
-        L.run("ForeverArmouryLedger.who.scripts.OnClick()")
+        self.assertEqual((L.eval("ForeverArmouryLedger.menu.shown"), L.eval("ForeverArmouryLedger.menu.count")), (True, 2))
+        self.assertEqual([L.eval("ForeverArmouryLedger.menu.words[%d].label.text" % i) for i in (1, 2)], ["All characters", "Aldwyn"])
+        L.run("ForeverArmouryLedger.menu.words[2].scripts.OnClick()")
+        self.assertEqual((L.eval("ForeverArmouryLedger.who.label.text"), L.eval("ForeverArmouryLedger.menu.shown")), ("Aldwyn", False))
+        L.run("ForeverArmouryLedger.who.scripts.OnClick(); ForeverArmouryLedger.menu.words[1].scripts.OnClick()")
         self.assertEqual(L.eval("ForeverArmouryLedger.who.label.text"), "All characters")
+        L.run("ForeverArmouryLedger.who.scripts.OnClick(); ForeverArmouryLedger.who.scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))                # its word again shuts it
+        L.run("ForeverArmouryLedger.who.scripts.OnClick(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
+        self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))                # and so does anything else
         L.run("ForeverArmouryLedger.fade.scripts.OnValueChanged(nil, 0.1)")
         self.assertEqual((L.eval("FA.db.ledger.win.alpha"), L.eval("ForeverArmouryLedger.alpha")), (0.25, 0.25))   # never faded out of sight
         L.run("ForeverArmouryLedger.scripts.OnSizeChanged(nil, 300, 900)")
@@ -5867,6 +5876,8 @@ class LedgerReports(unittest.TestCase):
         L.run("for i = 1, 4 do local r = FA.Ledger.Reports()[1]; FA.Ledger.RemoveReport(r.m, r.g) end")
         self.assertEqual(names(), [])                                           # emptied stays empty: the first four don't come back
         self.assertEqual(L.eval("FA.Ledger.ReportName('pct', 'dow')"), "Share of auctions sold by day of the week")
+        L.run("FA.Ledger.SaveReport('gin', 'week', ' Weekly income '); FA.Ledger.SaveReport('gin', 'dow', '   '); FA.Ledger.RenameReport('gin', 'dow', 'Paydays'); FA.Ledger.RenameReport('sold', 'ch', 'Not saved')")
+        self.assertEqual(names(), ["Weekly income", "Paydays"])
 
 
 class UILedgerReports(unittest.TestCase):
@@ -5902,23 +5913,47 @@ class UILedgerReports(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.rep.measure.shown"))
         L.run("ForeverArmouryLedger.tabs[5].scripts.OnClick()")
         label = lambda k: L.eval("ForeverArmouryLedger.rep.%s.label.text" % k)
-        self.assertEqual((label("measure"), label("group"), label("save")), ("Show: Gold out", "By: kind", "Remove"))
-        self.assertTrue(L.eval("ForeverArmouryLedger.rep.measure.shown"))
+        name = lambda: L.eval("ForeverArmouryLedger.rep.name.text")
+        menu = lambda: [L.eval("ForeverArmouryLedger.menu.words[%d].label.text" % i) for i in range(1, L.eval("ForeverArmouryLedger.menu.count") + 1)]
+        pick = lambda i: L.run("ForeverArmouryLedger.menu.words[%d].scripts.OnClick()" % i)
+        self.assertEqual((label("measure"), label("group"), label("save"), name()), ("Show: Gold out", "By: kind", "Remove", "Where gold goes"))
+        self.assertTrue(L.eval("ForeverArmouryLedger.rep.name.shown"))
+        # By: the groupings this measure has, the one in force lit
         L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
-        self.assertEqual((label("group"), label("save")), ("By: character", "Save"))
-        L.run("ForeverArmouryLedger.rep.save.scripts.OnClick()")
-        self.assertEqual(label("save"), "Remove")
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[6].left.text"), "Gold out by character")
-        L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()")               # on to the auctions' gold: it has no kinds, and keeps the character
+        self.assertEqual(menu(), ["kind", "character", "day of the week", "week"])
+        self.assertEqual(L.eval("ForeverArmouryLedger.menu.words[1].line.shown"), True)
+        pick(2)
+        self.assertEqual((label("group"), label("save"), name()), ("By: character", "Save", "Gold out by character"))
+        self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
+        # Show: every measure; one of the auctions' has items in place of kinds
+        L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()")
+        self.assertEqual(menu(), ["Net gold", "Gold in", "Gold out", "Gold from auctions", "Auctions sold", "Auctions posted", "Share of auctions sold", "Deposits paid"])
+        pick(4)
         self.assertEqual((label("measure"), label("group")), ("Show: Gold from auctions", "By: character"))
-        L.run("FA.db.ledger.win.rg = 'item'; ForeverArmouryLedger.rep.measure.scripts.OnClick(); for i = 1, 5 do ForeverArmouryLedger.rep.measure.scripts.OnClick() end")
-        self.assertEqual((label("measure"), label("group")), ("Show: Gold in", "By: kind"))   # round to gold: no items there
-        L.run("ForeverArmouryLedger.rows[3].scripts.OnMouseUp(ForeverArmouryLedger.rows[3])")   # a saved report clicked
-        self.assertEqual((label("measure"), label("group")), ("Show: Net gold", "By: week"))
+        L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
+        self.assertEqual(menu(), ["item", "character", "day of the week", "week"])       # the list shorter or longer than the last is drawn whole
+        pick(1)
+        L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()"); pick(2)
+        self.assertEqual((label("measure"), label("group")), ("Show: Gold in", "By: kind"))   # back to gold: no items there
+        # the name: typed and Enter saves the report under it; typed again renames it; nothing typed gives it its own name back
+        L.run("ForeverArmouryLedger.rep.name.GetText = function() return '  Where it |comes from  ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
+        self.assertEqual((label("save"), name(), L.eval("FA.Ledger.Reports()[5].name")), ("Remove", "Where it comes from", "Where it comes from"))
+        L.run("ForeverArmouryLedger.rep.name.GetText = function() return string.rep('x', 60) end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
+        self.assertEqual((L.eval("#FA.Ledger.Reports()"), len(name())), (5, 40))
+        L.run("ForeverArmouryLedger.rep.name.GetText = function() return ' | ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
+        self.assertEqual(name(), "Gold in by kind")
+        L.run("ForeverArmouryLedger.rep.name.text = 'half typed'; ForeverArmouryLedger.rep.name.scripts.OnEscapePressed(ForeverArmouryLedger.rep.name)")
+        self.assertEqual(name(), "Gold in by kind")                                      # Escape puts it back
+        L.run("ForeverArmouryLedger.rep.name.GetText = nil; ForeverArmouryLedger.rep.save.scripts.OnClick()")
+        self.assertEqual((label("save"), L.eval("#FA.Ledger.Reports()")), ("Save", 4))
+        # a saved report clicked
+        L.run("ForeverArmouryLedger.rows[3].scripts.OnMouseUp(ForeverArmouryLedger.rows[3])")
+        self.assertEqual((label("measure"), label("group"), name()), ("Show: Net gold", "By: week", "Net gold by week"))
         self.assertTrue(L.eval("ForeverArmouryLedger.rows[3].mouse"))
         self.assertFalse(L.eval("ForeverArmouryLedger.rows[1].mouse"))            # a heading does nothing
         L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         self.assertFalse(L.eval("ForeverArmouryLedger.rep.save.shown"))
+        self.assertFalse(L.eval("ForeverArmouryLedger.rep.name.shown"))
         self.assertFalse(L.eval("ForeverArmouryLedger.rows[2].mouse"))            # the gold page's rows don't click
         L.run("FA.ToggleLedger()")
 
