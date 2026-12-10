@@ -424,7 +424,27 @@ function Ledger.Seen(itemID, low, suffix)
     local rec = db.auctions[i]
     if rec.id == itemID and not rec.out and ((rec.k and rec.k[3]) or 0) == suffix then   -- "of the Eagle" is not "of the Monkey"
       rec.checks, rec.low, rec.ck = (rec.checks or 0) + 1, low, time()
-      if low and low > 0 and low < rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time() end
+      -- at the same price is counted with cheaper: a buyer has the other seller's to take as well as this one
+      if low and low > 0 and low <= rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time() end
+    end
+  end
+end
+
+--[[ An item's search that held every version of it ("of the Owl", "of the Bear"...), as the game's Sell page asks for
+     equipment: lows = { [suffix] = somebody else's lowest price of that version }. Each auction up is checked against
+     its own version, and its lowv kept: the lowest price of any other version, nil when there is none. ]]
+function Ledger.SeenAll(itemID, lows)
+  local db, done = data(), {}
+  for i = #db.auctions, 1, -1 do
+    local rec = db.auctions[i]
+    local s = (rec.k and rec.k[3]) or 0
+    if rec.id == itemID and not rec.out and not done[s] then done[s] = true; Ledger.Seen(itemID, lows[s], s) end
+  end
+  for _, rec in ipairs(db.auctions) do
+    if rec.id == itemID and not rec.out then
+      local s, other = (rec.k and rec.k[3]) or 0, nil
+      for t, low in pairs(lows) do if t ~= s and (not other or low < other) then other = low end end
+      rec.lowv = other
     end
   end
 end
@@ -446,9 +466,11 @@ local function due()
   end
   return keys
 end
-local function asked(itemID, suffix)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not
+local function asked(itemID, suffix)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not (suffix nil: every version)
   local list, t = data().auctions, time()
-  for i = #list, 1, -1 do if list[i].id == itemID and not list[i].out and ((list[i].k and list[i].k[3]) or 0) == (suffix or 0) then list[i].ck = t end end
+  for i = #list, 1, -1 do
+    if list[i].id == itemID and not list[i].out and (suffix == nil or ((list[i].k and list[i].k[3]) or 0) == suffix) then list[i].ck = t end
+  end
 end
 --[[ Whether a search of the Ledger's own would go unseen. The game's lists of an item's or a commodity's auctions are
      redrawn from the top by any search's answer, so none is sent while the player has one of them up; the Ledger's own
@@ -477,8 +499,14 @@ function Ledger.PlanChecks()
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
     if #queue > 0 and Ledger.Quiet() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
-      asked(key.itemID, key.itemSuffix)
-      pcall(AH.SendSearchQuery, key, sorts, false)
+      if (key.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
+        -- an item with versions: asked as the Sell page asks, every version at once, so a cheaper other one is seen
+        asked(key.itemID, nil)
+        pcall(AH.SendSellSearchQuery, { itemID = key.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts, false)
+      else
+        asked(key.itemID, key.itemSuffix)
+        pcall(AH.SendSearchQuery, key, sorts, false)
+      end
     end
     C_Timer.After(Ledger.CHECK_GAP, step)
   end
@@ -490,6 +518,19 @@ function Ledger.SetChecks(on)
 end
 
 --[[ A search's answer for an item, a commodity's or an item's: the lowest price there that isn't this character's. ]]
+--[[ An item search's answer by version: { [suffix] = the lowest price there that isn't this character's }. ]]
+local function lowestByVersion(count, get, suffix)
+  local lows = {}
+  for i = 1, count or 0 do
+    local r = get(i)
+    if r and not r.containsOwnerItem then
+      local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
+      local each = tonumber(r.buyoutAmount)
+      if each and each > 0 and (not lows[s] or each < lows[s]) then lows[s] = each end
+    end
+  end
+  return lows
+end
 local function lowestOther(count, get)
   local low
   for i = 1, count or 0 do
@@ -600,7 +641,10 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
     if AH and AH.GetNumItemSearchResults and type(a) == "table" and a.itemID then
-      Ledger.Seen(a.itemID, lowestOther(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end), a.itemSuffix)
+      local s = a.itemSuffix or 0
+      local lows = lowestByVersion(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end, s)
+      -- no level and no version: the Sell page's search (or the Ledger's own), every version of the item at once
+      if s == 0 and (a.itemLevel or 0) == 0 then Ledger.SeenAll(a.itemID, lows) else Ledger.Seen(a.itemID, lows[s], s) end
     end
   end
 end
@@ -1020,11 +1064,14 @@ end
 
 --[[ ---- the auctions up right now, for the Ledger tab in the auction house ---- ]]
 
---[[ How an auction stands against the others' lowest price: "cheapest", "undercut" (by = copper each), or nil when its
+--[[ How an auction stands against the others' lowest price: "undercut" (by = copper each), "matched" (another seller at
+     the same price), "version" (another version of the item is cheaper, by = copper each), "cheapest", or nil when its
      price hasn't been checked. ]]
 function Ledger.Standing(rec)
   if (rec.checks or 0) == 0 then return nil end   -- asked is not answered
   if rec.low and rec.low > 0 and rec.low < rec.price then return "undercut", rec.price - rec.low end
+  if rec.low and rec.low == rec.price then return "matched", 0 end   -- another seller at the same price
+  if rec.lowv and rec.lowv > 0 and rec.lowv < rec.price then return "version", rec.price - rec.lowv end   -- another version is cheaper
   return "cheapest"
 end
 
@@ -1071,7 +1118,8 @@ function Ledger.LiveSum(ch)
       sum.up, sum.asking = sum.up + 1, sum.asking + rec.price * Ledger.Left(rec)
       local standing = Ledger.Standing(rec)
       if standing then sum.checked = sum.checked + 1 end
-      if standing == "undercut" then sum.under = sum.under + 1 end
+      if standing == "undercut" or standing == "matched" then sum.under = sum.under + 1 end
+      if standing == "version" then sum.version = (sum.version or 0) + 1 end
       if rec.ends and rec.ends - t <= 7200 then sum.soon = sum.soon + 1 end
     end
   end
