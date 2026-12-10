@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.7.2 (2026-12-09)
+- The Ledger shows the last day, and custom days: choose Custom, then set the first and last day with the arrows or the mouse wheel (Shift moves a week). Every tab follows them.
+- Gold out is now Expenses.
 - The Ledger's Overview: Gold in is now Gross gold, and Gold on hand comes first.
 - Gold mailed between your own characters no longer counts as gold in or out. The Gold tab lists it in grey; only the postage counts as spent. Mail already recorded is corrected.
 - The Ledger tab's "Sold, gold on its way" shows the gold coming to your mailbox, after the auction house's cut.

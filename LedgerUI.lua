@@ -18,9 +18,10 @@ local SUBS = { { "summary", "Summary" }, { "sales", "Sales" }, { "items", "Items
 local SUB_H = 28
 --[[ The columns of Your items, each a share of the width; the first is the item, the rest stand to the right. ]]
 local CELLS = 9   -- the most columns a table row has: the item and eight more
-local PERIODS = { { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" } }
-local SPAN = { [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time" }
-local MIN_W, MIN_H, PAD, BAR_H = 560, 360, 18, 64
+local CUSTOM = -1   -- win().days for a stretch of the calendar the player sets, win().from to win().to
+local PERIODS = { { 1, "1 day" }, { 7, "7 days" }, { 30, "30 days" }, { 90, "90 days" }, { 0, "All time" }, { CUSTOM, "Custom" } }
+local SPAN = { [1] = "the last day", [7] = "the last 7 days", [30] = "the last 30 days", [90] = "the last 90 days", [0] = "all time", [CUSTOM] = "" }
+local MIN_W, MIN_H, PAD, BAR_H = 680, 360, 18, 64
 local DEFAULT = { tab = "home", tsort = "left", tdesc = false, tquick = "all", sub = "summary", rm = "gout", rg = "kind", isort = "earned", idesc = true, quick = "all", days = 30, w = 760, h = 520, alpha = 1 }
 local window, state, scroll = nil, nil, 0
 
@@ -31,6 +32,7 @@ local function win()
   for key, value in pairs(DEFAULT) do if type(w[key]) ~= type(value) then w[key] = value end end
   -- of the right kind is not enough: a number of days the window has no words for, a tab there isn't, a window faded to nothing
   if not SPAN[w.days] then w.days = DEFAULT.days end
+  if w.days == CUSTOM and not (type(w.from) == "number" and type(w.to) == "number" and w.from <= w.to) then w.days = DEFAULT.days end
   local tab = false
   for _, t in ipairs(TABS) do if t[1] == w.tab then tab = true end end
   if not tab then w.tab = DEFAULT.tab end
@@ -47,7 +49,46 @@ local function onScreen(w, h)
   local mw, mh = math.max(MIN_W, math.floor(sw - SCREEN_MARGIN)), math.max(MIN_H, math.floor(sh - SCREEN_MARGIN))
   return math.min(w, mw), math.min(h, mh), mw, mh
 end
-local function days() local d = win().days; return d > 0 and d or nil end
+--[[ The start of the day a time is in, by the player's clock, moved on by add days. ]]
+local function dayStart(t, add)
+  local d = date("*t", t)
+  return time({ year = d.year, month = d.month, day = d.day + (add or 0), hour = 0 })
+end
+local function dayName(t)
+  local s = tonumber(date("%d", t)) .. " " .. date("%b", t)
+  if date("%Y", t) ~= date("%Y", time()) then s = s .. " " .. date("%Y", t) end
+  return s
+end
+--[[ The stretch the window shows, as the Ledger reads it: a number of days, nil for all time, or the custom days. ]]
+local function days()
+  local w = win()
+  if w.days == CUSTOM then return { from = dayStart(w.from), to = dayStart(w.to, 1) } end
+  return w.days > 0 and w.days or nil
+end
+--[[ The stretch in words: under a figure ("the last 7 days", "2 Dec to 9 Dec"), and after "Nothing" ("in the last 7
+     days", "between 2 Dec and 9 Dec", "on 9 Dec"). ]]
+local function spanText()
+  local w = win()
+  if w.days ~= CUSTOM then return SPAN[w.days] end
+  local a, b = dayName(w.from), dayName(w.to)
+  return a == b and a or (a .. " to " .. b)
+end
+local function inSpan()
+  local w = win()
+  if w.days ~= CUSTOM then return "in " .. SPAN[w.days] end
+  local a, b = dayName(w.from), dayName(w.to)
+  return a == b and ("on " .. a) or ("between " .. a .. " and " .. b)
+end
+--[[ Moves one end of the custom days by add days: never past today, and the other end moved with it to keep them in order. ]]
+local function stepRange(which, add)
+  local w, today = win(), dayStart(time())
+  local t = math.min(today, dayStart(w[which], add))
+  w[which] = t
+  if which == "from" and w.to < t then w.to = t end
+  if which == "to" and w.from > t then w.from = t end
+  scroll = 0
+  FA.RefreshLedger()
+end
 local function short(ch) return (ch or ""):match("^[^-]+") or "" end
 local function when(t) return date and date("%d %b, %H:%M", t) or "" end
 local function signed(amt) return (amt < 0 and "-" or "+") .. Ledger.Money(amt) end
@@ -65,7 +106,7 @@ local MOD_ORDER = { "net", "hand", "cin", "cout", "from", "went", "chars", "look
 
 local function listRows(title, list, total, right, color)
   local rows = { { kind = "head", left = title, right = right, color = color } }
-  if #list == 0 then rows[2] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. "." } end
+  if #list == 0 then rows[2] = { kind = "note", left = "Nothing " .. inSpan() .. "." } end
   for _, r in ipairs(list) do
     rows[#rows + 1] = { kind = "line", left = r.name, right = r.text or Ledger.Money(r.amt), bar = total > 0 and math.abs(r.amt) / total or 0, gold = r.gold, color = r.color }
   end
@@ -81,7 +122,10 @@ end
 --[[ The calendar: a square a day, a week a row from Monday, gold for a day that made money and red for one that cost
      more than it made, stronger the more it was. ]]
 local function calendarRows(title, ch, d)
-  local list = Ledger.Daily(math.min(d or 30, 30), ch)
+  local list
+  if type(d) == "table" then   -- the custom days, their last 30 at most
+    list = Ledger.Daily(math.max(1, math.min(30, math.floor((d.to - d.from) / Ledger.DAY + 0.5))), ch, d.to - 1)
+  else list = Ledger.Daily(math.min(d or 30, 30), ch) end
   local top = 0
   for _, day in ipairs(list) do top = math.max(top, math.abs(day.net)) end
   local first, last = list[1], list[#list]
@@ -109,7 +153,7 @@ local MODS = {
     return stat("Gold on hand", Ledger.Money(total), #chars == 1 and "1 character" or (#chars .. " characters"))
   end },
   cin = { "Gross gold", 1, 1, function(ch, d, span) return stat("Gross gold", Ledger.Money(Ledger.Totals(d, ch).earned), span) end },
-  cout = { "Gold out", 1, 1, function(ch, d, span) return stat("Gold out", Ledger.Money(Ledger.Totals(d, ch).spent), span) end },
+  cout = { "Expenses", 1, 1, function(ch, d, span) return stat("Expenses", Ledger.Money(Ledger.Totals(d, ch).spent), span) end },
   from = { "Where gold came from", 2, 3, function(ch, d)
     local sum = Ledger.Totals(d, ch)
     return listRows("Where gold came from", Ledger.Rows(sum, "inn"), sum.earned)
@@ -266,7 +310,7 @@ function Home.Span(key, px, py, width)
 end
 --[[ The Overview's modules, placed, each with its title and its rows. ]]
 function FA.LedgerModules(ch, width)
-  local d, span = days(), SPAN[win().days]
+  local d, span = days(), spanText()
   local placed, bottom = Home.Place(width or (win().w - PAD * 2))
   for _, p in ipairs(placed) do
     local mod = modOf(p.key)
@@ -290,7 +334,7 @@ end
 function PAGE.gold(rows, ch)
   local log = Ledger.Log(days(), ch)
   rows[#rows + 1] = { kind = "head", left = "Every change of gold, newest first" }
-  if #log == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. "." } end
+  if #log == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing " .. inSpan() .. "." } end
   for i = 1, math.min(#log, 400) do
     local e = log[i]
     rows[#rows + 1] = { kind = "line", left = Ledger.Words(e), sub = when(e.t) .. "  " .. short(e.ch), right = signed(e.amt), color = e.cat == "transfer" and C.mut or (e.amt < 0 and C.bad or C.good) }
@@ -298,7 +342,7 @@ function PAGE.gold(rows, ch)
 end
 function PAGE.trades(rows, ch)
   local trades = Ledger.Trades(days(), ch)
-  if #trades == 0 then rows[#rows + 1] = { kind = "note", left = "No trades in " .. SPAN[win().days] .. "." } end
+  if #trades == 0 then rows[#rows + 1] = { kind = "note", left = "No trades " .. inSpan() .. "." } end
   local icon = C_Item and C_Item.GetItemIconByID or GetItemIcon
   for _, t in ipairs(trades) do
     rows[#rows + 1] = { kind = "head", left = t.who .. "  " .. when(t.t) .. "  " .. short(t.ch),
@@ -327,7 +371,7 @@ local function trendColor(trend) return trend and trend.pct ~= 0 and (trend.pct 
 
 local AUCTIONS = {}
 function AUCTIONS.summary(rows, ch)
-  local d, span = days(), SPAN[win().days]
+  local d, span = days(), spanText()
   local sum, items = Ledger.AuctionSum(d, ch), Ledger.Items(d, ch)
   local ended = sum.sold + sum.expired + sum.cancelled
   rows[#rows + 1] = { kind = "stat", left = "Earned from auctions", right = Ledger.Money(sum.earned), sub = span, at = 1, of = 4 }
@@ -494,7 +538,7 @@ local ENDED = { sold = "Sold", expired = "Expired", cancelled = "Cancelled" }
 function AUCTIONS.sales(rows, ch)
   local sales = Ledger.Sales(days(), ch)
   rows[#rows + 1] = { kind = "head", left = "Every auction that ended, newest first" }
-  if #sales == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions ended in " .. SPAN[win().days] .. "." } end
+  if #sales == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions ended " .. inSpan() .. "." } end
   for i = 1, math.min(#sales, 400) do
     local rec = sales[i]
     local sold = rec.out == "sold"
@@ -506,7 +550,7 @@ end
 function AUCTIONS.items(rows, ch)
   local d = days()
   local items = Ledger.Items(d, ch)
-  if #items == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions in " .. SPAN[win().days] .. "." } end
+  if #items == 0 then rows[#rows + 1] = { kind = "note", left = "No auctions " .. inSpan() .. "." } end
   for _, it in ipairs(items) do
     local trend = Ledger.Trend(it.id, d)
     rows[#rows + 1] = { kind = "head", left = it.name, right = Ledger.InTen(it.rate) or "Still up", color = it.rate and (it.rate >= 75 and C.good or (it.rate < 45 and C.bad or C.gold)) or C.mut }
@@ -532,8 +576,8 @@ function PAGE.reports(rows, ch)
       click = function() w.rm, w.rg = r.m, r.g; scroll = 0; FA.RefreshLedger() end }
   end
   local _, known = Ledger.SavedReport(w.rm, w.rg)
-  rows[#rows + 1] = { kind = "head", left = (known and known.name or Ledger.ReportName(w.rm, w.rg)) .. ", " .. SPAN[w.days], right = report.text, color = C.hi }
-  if #report.rows == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing in " .. SPAN[w.days] .. "." } end
+  rows[#rows + 1] = { kind = "head", left = (known and known.name or Ledger.ReportName(w.rm, w.rg)) .. ", " .. spanText(), right = report.text, color = C.hi }
+  if #report.rows == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing " .. inSpan() .. "." } end
   for _, r in ipairs(report.rows) do
     rows[#rows + 1] = { kind = "line", left = r.name, right = r.text, color = r.value < 0 and C.bad or C.hi, gold = true,
       bar = w.rm == "pct" and r.value / 100 or (report.top > 0 and math.abs(r.value) / report.top or 0) }
@@ -817,6 +861,10 @@ local function refreshWindow()
   end
   for _, b in ipairs(window.tabs) do b:Light(b.key == w.tab) end
   for _, b in ipairs(window.periods) do b:Light(b.key == w.days) end
+  window.range:SetShown(w.days == CUSTOM)
+  if w.days == CUSTOM then
+    window.range.from.label:SetText(dayName(w.from)); window.range.to.label:SetText(dayName(w.to))
+  end
   window.who.label:SetText(state.ch and short(state.ch) or "All characters")
   -- a list dropped from a word stays for the redraw that opened it, and goes at the next
   if state.menuNew then state.menuNew = nil else state.menu = nil end
@@ -1011,12 +1059,47 @@ local function build()
   f.fade = fade
   x = PAD + 96 + 16   -- the second line: the character, then the stretches of days
   for _, p in ipairs(PERIODS) do
-    local b = word(bar, p[2], function() win().days = p[1]; scroll = 0; FA.RefreshLedger() end)
+    local b = word(bar, p[2], function()
+      local w = win()
+      if p[1] == CUSTOM and w.days ~= CUSTOM then   -- it starts as the stretch that was shown, all time as the last 90 days
+        local today = dayStart(time())
+        w.to, w.from = today, dayStart(time(), -math.max(1, w.days > 0 and w.days or 90) + 1)
+      end
+      w.days = p[1]; scroll = 0; FA.RefreshLedger()
+    end)
     b.key = p[1]
     b:SetPoint("TOPLEFT", x, -36)
     x = x + b.w + 12
     f.periods[#f.periods + 1] = b
   end
+  --[[ The custom days, after Custom while it is chosen: each end a day, the arrows a day back and on (shifted, a week),
+       the wheel over a day as well. ]]
+  local range = CreateFrame("Frame", nil, bar)
+  range:SetPoint("TOPLEFT", x + 4, -36)
+  range:SetSize(200, 20)
+  f.range = range
+  local rx = 0
+  local function piece(label, onClick)
+    local b = word(range, label, onClick)
+    b:SetPoint("TOPLEFT", rx, 0)
+    rx = rx + b.w + 4
+    return b
+  end
+  local function stepper(which)
+    local back = piece("<", function() stepRange(which, IsShiftKeyDown and IsShiftKeyDown() and -7 or -1) end)
+    local day = piece("30 Sep", nil)
+    day.label:SetTextColor(C.hi[1], C.hi[2], C.hi[3])
+    day:EnableMouseWheel(true)
+    day:SetScript("OnMouseWheel", function(_, delta) if type(delta) == "number" then stepRange(which, delta > 0 and 1 or -1) end end)
+    local on = piece(">", function() stepRange(which, IsShiftKeyDown and IsShiftKeyDown() and 7 or 1) end)
+    return day
+  end
+  range.from = stepper("from")
+  local to = range:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  to:SetPoint("TOPLEFT", rx + 2, -4); to:SetText("to"); to:SetTextColor(C.mut[1], C.mut[2], C.mut[3])
+  rx = rx + 20
+  range.to = stepper("to")
+  range:Hide()
   -- the character whose gold is shown: a click goes to the next, and round to all of them
   --[[ A list that drops from one of the window's words: a word a choice, the one in force lit; a click picks it and
        shuts the list, and so does anything else that redraws the window. ]]
