@@ -694,10 +694,9 @@ local function boot()
     for name, f in pairs(s.fish) do list[#list + 1] = { name = name, n = f.n, icon = f.icon } end
     table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
     local caught = s.catches or 0
-    P.col[1]:SetText(s.casts)
-    P.col[2]:SetText(caught)
-    P.col[3]:SetText(s.away)
-    P.col[4]:SetText(s.elapsed > 60 and math.floor(caught / s.elapsed * 3600 + 0.5) or "-")
+    P.col[1]:SetText(caught)
+    P.col[2]:SetText(s.away)
+    P.col[3]:SetText(s.elapsed > 60 and math.floor(caught / s.elapsed * 3600 + 0.5) or "-")
     local rank = fishingSkill()
     if rank then
       local b = fishingBonuses()
@@ -904,7 +903,7 @@ local function boot()
     -- runs from the left text edge to the right one with the same gap between every two labels,
     -- and each number sits centred over its label
     local labels, sum = {}, 0
-    for i, label in ipairs({ "Casts", "Caught", "Got away", "Per hour" }) do
+    for i, label in ipairs({ "Caught", "Got away", "Per hour" }) do
       local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
       t:SetText(label)
       labels[i] = t

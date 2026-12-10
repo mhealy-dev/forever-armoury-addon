@@ -113,7 +113,7 @@ Every action takes a key press of your own; the part only decides what the next 
 - The session's timer with Stop and Reset. The first cast starts it.
 - **Lure** and **Food** buttons with the lure's and the food buff's countdowns: click one to take that step out of the key (grey, "off") or back in. A lure or food you chose is kept through off and on. A sound plays when a lure or a meal starts and another when it is done.
 - Your Fishing skill with what gear, the lure, and food and buffs add.
-- Casts, Caught, Got away and Per hour.
+- Caught, Got away and Per hour.
 - The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
 - Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
 - One icon per kind of catch with the session's count, and a list of totals with what one of each fetches on the right (Auctionator's price; grey: the vendor's; "to open" for a clam or crate).
