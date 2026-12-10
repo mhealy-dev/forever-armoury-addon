@@ -1,6 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Armoury
 ## Notes: Your Forever Armoury talent builds, leveling gear route and Legacy plans in the game: paste them in and see what's next.
+## OptionalDeps: Auctionator
 ## Author: Forever Armoury
 ## Version: @project-version@
 ## SavedVariables: ForeverArmouryDB
@@ -24,3 +25,4 @@ Legacy.lua
 LegacyUI.lua
 Ledger.lua
 LedgerUI.lua
+Fishing.lua

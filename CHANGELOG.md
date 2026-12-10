@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.0 (2026-12-09)
+- New: Fishing, off until you turn it on with /fa fishing on. One key puts on a lure, eats, casts and loots the bobber; a window counts the catch and the session. /fa fishing help lists its commands.
+
 ## 0.7.2 (2026-12-09)
 - The Ledger shows the last day, and custom days: choose Custom, then set the first and last day with the arrows or the mouse wheel (Shift moves a week). Every tab follows them.
 - Gold out is now Expenses.
