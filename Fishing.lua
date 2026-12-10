@@ -897,22 +897,13 @@ local function boot()
     P.skill = text("GameFontNormal", 10, -98, W - 20)
     P.skillFrom = text("GameFontDisableSmall", 10, -114, W - 20)
 
-    -- casts, caught, got away, an hour
+    -- caught, got away, an hour: three columns centred at a quarter, a half and three quarters of the width,
+    -- each number centred over its label
     P.col = {}
-    -- the labels differ in length, so equal columns leave unequal gaps between them: instead the row
-    -- runs from the left text edge to the right one with the same gap between every two labels,
-    -- and each number sits centred over its label
-    local labels, sum = {}, 0
     for i, label in ipairs({ "Caught", "Got away", "Per hour" }) do
       local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
       t:SetText(label)
-      labels[i] = t
-      sum = sum + t:GetStringWidth()
-    end
-    local gap, x = ((W - 20) - sum) / (#labels - 1), 10
-    for i, t in ipairs(labels) do
-      t:SetPoint("TOPLEFT", x, -150)
-      x = x + t:GetStringWidth() + gap
+      t:SetPoint("TOP", win, "TOPLEFT", W * i / 4, -150)
       local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
       n:SetPoint("BOTTOM", t, "TOP", 0, 3)
       P.col[i] = n
