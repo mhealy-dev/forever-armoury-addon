@@ -4,6 +4,14 @@
 - The Ledger tab's "Sold, gold on its way" shows the gold coming to your mailbox, after the auction house's cut.
 - A stack that sells in part stays up with what is left of it.
 - The Ledger tab no longer covers the auctioneer's portrait.
+- Panels beside the talent, character and Legacy windows move to the window's left when the screen has no room on its right.
+- Drag a panel to put it where you like. /fa dock reset puts the panels back.
+- The Ledger window fits smaller screens and higher UI scales, and opens over the auction house's Ledger tab.
+- The Ledger's lists stay on the screen, and its lines stay sharp at every UI scale.
+- The Ledger's words are spaced by their real width, so fonts from other addons no longer overlap.
+- The Ledger tab follows an auction house resized by another addon, and starts its own row when other addons' tabs fill the screen.
+- The Legacy panel lists fewer perks on short screens instead of running off the bottom.
+- The FA button in the spell book no longer covers the maximise button.
 
 ## 0.7.1 (2026-12-09)
 - Fixed: the Ledger counting auctions you cancelled and posted again as sold.

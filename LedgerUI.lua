@@ -38,6 +38,15 @@ local function win()
   w.w, w.h = math.max(MIN_W, w.w), math.max(MIN_H, w.h)
   return w
 end
+--[[ The size the window can have on this screen: its saved one, no bigger than the screen less a margin (a size kept from
+     a bigger screen or a smaller UI scale would leave its bar or its corner off the screen), with that largest size. ]]
+local SCREEN_MARGIN = 20
+local function onScreen(w, h)
+  local ok, sw, sh = pcall(function() return UIParent:GetWidth(), UIParent:GetHeight() end)
+  if not (ok and type(sw) == "number" and type(sh) == "number" and sw > 0 and sh > 0) then return w, h end
+  local mw, mh = math.max(MIN_W, math.floor(sw - SCREEN_MARGIN)), math.max(MIN_H, math.floor(sh - SCREEN_MARGIN))
+  return math.min(w, mw), math.min(h, mh), mw, mh
+end
 local function days() local d = win().days; return d > 0 and d or nil end
 local function short(ch) return (ch or ""):match("^[^-]+") or "" end
 local function when(t) return date and date("%d %b, %H:%M", t) or "" end
@@ -543,6 +552,13 @@ local function text(parent, template, c)
 end
 
 --[[ A control that is only its words: muted, bright with a gold line under it while it is on. ]]
+--[[ How wide a font string's words are drawn, with 4 to spare: measured, so it holds with any font an addon swaps in;
+     guessed from the letters (per, a letter's width) only while the game can't say. ]]
+local function textW(fs, label, per)
+  local ok, w = pcall(function() return fs:GetStringWidth() end)
+  if ok and type(w) == "number" and w > 0 then return math.ceil(w) + 4 end
+  return #(label or "") * per + 4
+end
 local function word(parent, label, onClick)
   local b = CreateFrame("Button", nil, parent)
   b.label = text(b, "GameFontHighlightSmall", C.mut)
@@ -553,8 +569,9 @@ local function word(parent, label, onClick)
   paint(b.line, C.gold)
   b.line:SetPoint("BOTTOMLEFT", 0, 0)
   b.line:SetPoint("BOTTOMRIGHT", 0, 0)
-  b.line:SetHeight(1)
-  b:SetSize(#label * 6.4 + 4, 20)
+  FA.Hair(b.line, "h")
+  b.w = textW(b.label, label, 6.4)
+  b:SetSize(b.w, 20)
   b:SetScript("OnClick", onClick)
   function b.Light(self, on)
     self.line:SetShown(on)
@@ -579,7 +596,7 @@ local function makeRow(parent)
   f.unders = {}   -- the line under each lit word of a row of words
   f.rule, f.track, f.fill = f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "ARTWORK")
   paint(f.rule, C.rule); paint(f.track, C.track)
-  f.rule:SetHeight(1); f.track:SetHeight(3); f.fill:SetHeight(3)
+  FA.Hair(f.rule, "h"); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
   f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
   for i = 1, CELLS do
@@ -650,20 +667,22 @@ local function drawRow(f, r, width)
   if r.kind == "words" then   -- controls that are only their words, left to right; one marked right stands at the right edge
     local x, rx = 0, width
     for i, wd in ipairs(r.words) do
-      local fs, w = f.cells[i], #wd[1] * 6.2 + 4
+      local fs = f.cells[i]
+      fs:SetWidth(0)
+      fs:SetText(wd[1])
+      local w = textW(fs, wd[1], 6.2)
       local at = wd.right and (rx - w) or x
       if wd.right then rx = at - 18 end
       local tone = wd[2] and C.hi or C.mut
       fs:SetJustifyH("LEFT")
       fs:SetPoint("TOPLEFT", at, -6)
       fs:SetWidth(w + 12)
-      fs:SetText(wd[1])
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
       hit(f, i, at, w, 24, wd[3])
       if wd[2] then   -- a line of its own under each lit word
         local line = f.unders[i]
-        if not line then line = f:CreateTexture(nil, "ARTWORK"); line:SetHeight(1); f.unders[i] = line end
+        if not line then line = f:CreateTexture(nil, "ARTWORK"); FA.Hair(line, "h"); f.unders[i] = line end
         paint(line, C.gold); line:ClearAllPoints(); line:SetPoint("TOPLEFT", at, -22); line:SetWidth(w); line:Show()
       end
       if not wd.right then x = x + w + 16 end
@@ -727,7 +746,8 @@ local function drawRow(f, r, width)
     f.drawn = drawSpark(f, r.spark, 0, 24, width, 42, c, 2)
     return
   end
-  if r.kind == "stat" then
+  if r.kind == "stat" then   -- no wider than the slot: in a narrow one the words are cut, not run into the next module
+    f.left:SetWidth(width - 8); f.big:SetWidth(width - 8)
     f.left:SetPoint("TOPLEFT", 0, -8); f.left:SetText(r.left:upper()); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
     c = r.color or C.hi
     f.big:SetPoint("TOPLEFT", 0, -26); f.big:SetText(r.right); f.big:SetTextColor(c[1], c[2], c[3]); f.big:Show()
@@ -735,6 +755,7 @@ local function drawRow(f, r, width)
   elseif r.kind == "head" then
     f.left:SetPoint("BOTTOMLEFT", 0, 7); f.left:SetText(r.left:upper()); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
     if r.right then f.right:SetPoint("BOTTOMRIGHT", 0, 7); f.right:SetText(r.right); f.right:SetTextColor(c[1], c[2], c[3]); f.right:Show() end
+    f.left:SetWidth(math.max(20, width - (r.right and textW(f.right, r.right, 6.4) or 0) - 8))   -- clear of what stands at the right
     f.rule:SetPoint("BOTTOMLEFT", 0, 2); f.rule:SetPoint("BOTTOMRIGHT", 0, 2); f.rule:Show()
   elseif r.kind == "note" then
     f.left:SetPoint("TOPLEFT", 0, -4); f.left:SetWidth(width); f.left:SetText(r.left); f.left:SetTextColor(C.mut[1], C.mut[2], C.mut[3]); f.left:Show()
@@ -897,7 +918,7 @@ local function refreshWindow()
     state.rk = key
     box:ClearAllPoints()
     box:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -(top + toolsY + under - scroll + 26))
-    local function relabel(b, label) b.label:SetText(label); b:SetSize(#label * 6.4 + 4, 20) end
+    local function relabel(b, label) b.label:SetText(label); b.w = textW(b.label, label, 6.4); b:SetSize(b.w, 20) end
     relabel(box.col, Items.RuleName(key)); box.col:Light(true)
     relabel(box.op, state.rop == "under" and "is under" or "is over"); box.op:Light(true)
     box.unit:SetText(Items.RuleUnit(key) == "g" and "gold" or Items.RuleUnit(key))
@@ -913,7 +934,8 @@ end
 local function build()
   local w = win()
   local f = CreateFrame("Frame", "ForeverArmouryLedger", UIParent)
-  f:SetSize(w.w, w.h)
+  local width, height, maxW, maxH = onScreen(w.w, w.h)
+  f:SetSize(width, height)
   f:SetPoint("CENTER")
   f:SetFrameStrata("MEDIUM")
   if f.SetToplevel then f:SetToplevel(true) end   -- a click brings it over the game's windows, as theirs do
@@ -922,14 +944,14 @@ local function build()
   f:SetMovable(true)
   f:SetResizable(true)
   f:SetClampedToScreen(true)
-  if f.SetResizeBounds then pcall(f.SetResizeBounds, f, MIN_W, MIN_H) end
+  if f.SetResizeBounds then pcall(f.SetResizeBounds, f, MIN_W, MIN_H, maxW, maxH) end
   local bg = f:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); paint(bg, C.bg)
   local edge = { { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }
   for _, e in ipairs(edge) do
     local t = f:CreateTexture(nil, "BORDER")
     paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
-    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+    FA.Hair(t, e[3] > 0 and "w" or "h")
   end
 
   --[[ The top bar, dragged to move the window, in two lines so that nothing meets at the window's least width: the name,
@@ -942,7 +964,7 @@ local function build()
   bar:SetScript("OnDragStart", function() f:StartMoving() end)
   bar:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
   local under = bar:CreateTexture(nil, "BORDER")
-  paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); under:SetHeight(1)
+  paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); FA.Hair(under, "h")
   local name = text(bar, "GameFontNormal", C.hi)
   name:SetPoint("TOPLEFT", PAD, -12); name:SetText("Ledger")
   f.tabs, f.periods = {}, {}
@@ -951,7 +973,7 @@ local function build()
     local b = word(bar, t[2], function() win().tab = t[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = t[1]
     b:SetPoint("TOPLEFT", x, -8)
-    x = x + #t[2] * 6.4 + 22
+    x = x + b.w + 18
     f.tabs[#f.tabs + 1] = b
   end
   f.barFit = x + 64 + 16 + 44 + PAD   -- the tabs, then the fade and the close
@@ -985,7 +1007,7 @@ local function build()
     local b = word(bar, p[2], function() win().days = p[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = p[1]
     b:SetPoint("TOPLEFT", x, -36)
-    x = x + #p[2] * 6.4 + 4 + 12
+    x = x + b.w + 12
     f.periods[#f.periods + 1] = b
   end
   -- the character whose gold is shown: a click goes to the next, and round to all of them
@@ -993,13 +1015,14 @@ local function build()
        shuts the list, and so does anything else that redraws the window. ]]
   local menu = CreateFrame("Frame", nil, f)
   menu:SetFrameLevel(60)
+  menu:SetClampedToScreen(true)   -- near the screen's bottom it goes up, not off it
   menu:EnableMouse(true)
   local mbg = menu:CreateTexture(nil, "BACKGROUND")
   mbg:SetAllPoints(); paint(mbg, C.deep)
   for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
     local t = menu:CreateTexture(nil, "BORDER")
     paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
-    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+    FA.Hair(t, e[3] > 0 and "w" or "h")
   end
   menu.words = {}
   menu:Hide()
@@ -1015,11 +1038,12 @@ local function build()
         menu.words[i] = b
       end
       b.label:SetText(e[2])
-      b:SetSize(#e[2] * 6.4 + 4, 20)
+      b.w = textW(b.label, e[2], 6.4)
+      b:SetSize(b.w, 20)
       b:Light(e[3] == true)
       b:SetScript("OnClick", function() state.menu = nil; pick(e[1]); scroll = 0; FA.RefreshLedger() end)
       b:Show()
-      widest = math.max(widest, #e[2] * 6.4 + 4)
+      widest = math.max(widest, b.w)
     end
     for i = #entries + 1, #menu.words do menu.words[i]:Hide() end
     menu.count = #entries
@@ -1082,7 +1106,7 @@ local function build()
       local t = m:CreateTexture(nil, "BORDER")
       paint(t, C.rule); t:SetPoint(e[1], e[3] > 0 and (e[1] == "TOPLEFT" and -8 or 8) or -8, e[4] > 0 and (e[1] == "TOPLEFT" and 4 or -4) or 4)
       t:SetPoint(e[2], e[3] > 0 and (e[1] == "TOPLEFT" and -8 or 8) or 8, e[4] > 0 and (e[1] == "TOPLEFT" and 4 or -4) or -4)
-      if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+      FA.Hair(t, e[3] > 0 and "w" or "h")
       m.editing[#m.editing + 1] = t
     end
     m.remove = word(m, "Remove", function() Home.Remove(m.key); FA.RefreshLedger() end)
@@ -1138,7 +1162,7 @@ local function build()
   name:SetSize(150, 20)
   name:SetPoint("TOPLEFT", PAD + 325, -BAR_H - 8)
   local line = name:CreateTexture(nil, "ARTWORK")
-  paint(line, C.rule); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
+  paint(line, C.rule); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); FA.Hair(line, "h")
   name:SetScript("OnEnterPressed", function(self)
     local w, typed = win(), self:GetText()
     if Ledger.SavedReport(w.rm, w.rg) then Ledger.RenameReport(w.rm, w.rg, typed) else Ledger.SaveReport(w.rm, w.rg, typed) end
@@ -1158,6 +1182,7 @@ local function build()
   -- Your items' columns: a small list over the page, a word a column, lit while it is shown
   local pick = CreateFrame("Frame", nil, f)
   pick:SetFrameLevel(50)
+  pick:SetClampedToScreen(true)
   pick:EnableMouse(true)
   pick:SetSize(150, #FA.LedgerItems.ORDER * 20 + 40)
   local pbg = pick:CreateTexture(nil, "BACKGROUND")
@@ -1165,7 +1190,7 @@ local function build()
   for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
     local t = pick:CreateTexture(nil, "BORDER")
     paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
-    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+    FA.Hair(t, e[3] > 0 and "w" or "h")
   end
   pick.words = {}
   for i, key in ipairs(FA.LedgerItems.ORDER) do
@@ -1182,6 +1207,7 @@ local function build()
        rules there are, each taken out by a click. ]]
   local rules = CreateFrame("Frame", nil, f)
   rules:SetFrameLevel(50)
+  rules:SetClampedToScreen(true)
   rules:EnableMouse(true)
   rules:SetSize(290, 62 + FA.LedgerItems.MAX_RULES * 20 + 26)
   local rbg = rules:CreateTexture(nil, "BACKGROUND")
@@ -1189,7 +1215,7 @@ local function build()
   for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
     local t = rules:CreateTexture(nil, "BORDER")
     paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
-    if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+    FA.Hair(t, e[3] > 0 and "w" or "h")
   end
   rules.col = word(rules, "Earned", function()
     local entries = {}
@@ -1207,7 +1233,7 @@ local function build()
   amount:SetSize(60, 20)
   amount:SetPoint("TOPLEFT", 84, -32)
   local under = amount:CreateTexture(nil, "ARTWORK")
-  paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); under:SetHeight(1)
+  paint(under, C.rule); under:SetPoint("BOTTOMLEFT"); under:SetPoint("BOTTOMRIGHT"); FA.Hair(under, "h")
   rules.amount = amount
   rules.unit = text(rules, "GameFontHighlightSmall", C.mut)
   rules.unit:SetPoint("LEFT", amount, "RIGHT", 6, 0)
@@ -1240,7 +1266,7 @@ local function build()
     local b = word(f, t[2], function() win().sub = t[1]; scroll = 0; FA.RefreshLedger() end)
     b.key = t[1]
     b:SetPoint("TOPLEFT", sx, -BAR_H - 8)
-    sx = sx + #t[2] * 6.4 + 22
+    sx = sx + b.w + 18
     f.subs[#f.subs + 1] = b
   end
   f.rows = {}
@@ -1267,9 +1293,23 @@ local function build()
   return f
 end
 
+--[[ The window's layer: the game's windows' own, except while the Ledger tab's page is up, which is a layer above the
+     auction house's (its favourite stars are in HIGH): then one above that, or the page would lie over the window. ]]
+local function layer()
+  if not (window and window.SetFrameStrata) then return end
+  local page = _G.ForeverArmouryLedgerTabPage
+  window:SetFrameStrata(page and page:IsShown() and "DIALOG" or "MEDIUM")
+end
+
 function FA.ToggleLedger()
   if not window then state = {}; window = build() end
   if window:IsShown() then window:Hide() else
+    layer()
+    -- the screen may have changed since (its size, the UI scale): the window no bigger than it now is
+    local w = win()
+    local width, height, maxW, maxH = onScreen(w.w, w.h)
+    if window.SetResizeBounds then pcall(window.SetResizeBounds, window, MIN_W, MIN_H, maxW, maxH) end
+    window:SetSize(width, height)
     window:Show()
     if window.Raise then window:Raise() end   -- over what is open, the auction house too
     FA.RefreshLedger()
@@ -1455,16 +1495,26 @@ function FA.LedgerTabRows()
   return rows
 end
 
+-- the auction house window's size, from the game's layout: the page is the window less its title; the rows start 36
+-- down and stop PAD short. Used until the game has laid the page out, and for an auction house another addon resized,
+-- the page's own view is measured instead.
 local AH_W, AH_H = 800, 538
-local TAB_VIEW_H = AH_H - 25 - 36 - PAD   -- the page is the window less its title; the rows start 36 down and stop PAD short   -- the auction house window's size, from the game's layout
+local TAB_VIEW_W, TAB_VIEW_H = AH_W - 6 - PAD * 2, AH_H - 25 - 36 - PAD
+local function tabView()
+  local view = ahPage and ahPage.view
+  local ok, w, h = pcall(function() return view:GetWidth(), view:GetHeight() end)
+  w = ok and type(w) == "number" and w > 1 and w or TAB_VIEW_W
+  h = ok and type(h) == "number" and h > 1 and h or TAB_VIEW_H
+  return w, h
+end
 local function refreshTab()
   if not ahPage or ahPage:IsShown() == false then return end
   if not FA.PartOn("ledger") then ahPage:Hide(); return end
   local rows = FA.LedgerTabRows()
-  local width = AH_W - 6 - PAD * 2
+  local width, viewH = tabView()
   local placed, total = layout(rows, width)
   ahPage.content:SetSize(width, math.max(1, total))
-  tabScroll = math.max(0, math.min(tabScroll, total - TAB_VIEW_H))
+  tabScroll = math.max(0, math.min(tabScroll, total - viewH))
   ahPage.content:ClearAllPoints()
   ahPage.content:SetPoint("TOPLEFT", 0, tabScroll)
   ahPage.scroll, ahPage.total = tabScroll, total
@@ -1531,6 +1581,16 @@ local function placeTab()
   local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14   -- the library's own spacing
   ahTab:ClearAllPoints()
   if after then ahTab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else ahTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 300, -28) end
+  -- with many addons' tabs the row runs past the screen's edge: then the tab starts a row of its own, under the first
+  local ok, right, s, u, screen = pcall(function()
+    return ahTab:GetRight(), ahTab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
+  end)
+  local first = game[1]
+  if ok and type(right) == "number" and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number"
+      and right * s / u > screen and type(first) == "table" then
+    ahTab:ClearAllPoints()
+    ahTab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
+  end
 end
 FA.PlaceLedgerTab = placeTab
 
@@ -1559,13 +1619,15 @@ function FA.HookAuctionHouse()
     -- over everything of the auction house's: its sell page's buttons are at levels 300 and 350, its favourite stars in HIGH
     if page.SetFrameStrata then page:SetFrameStrata("HIGH") end
     page:SetFrameLevel(600)
+    page:HookScript("OnShow", layer)
+    page:HookScript("OnHide", layer)
     page:EnableMouse(true)   -- clicks stop here, not on the game's buttons underneath
     page:EnableMouseWheel(true)   -- and the wheel: the rows that don't fit are scrolled to
     page:SetScript("OnMouseWheel", function(_, delta)
       if type(delta) ~= "number" then return end
       tabScroll = math.max(0, tabScroll - delta * 44)
       if tabState.open or type(page.total) ~= "number" then tabState.open = nil; refreshTab(); return end   -- an open list goes with the rows
-      tabScroll = math.max(0, math.min(tabScroll, page.total - TAB_VIEW_H))   -- else the drawn rows are only moved
+      tabScroll = math.max(0, math.min(tabScroll, page.total - select(2, tabView())))   -- else the drawn rows are only moved
       page.content:ClearAllPoints()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
@@ -1607,6 +1669,7 @@ function FA.HookAuctionHouse()
     page.view:SetPoint("TOPLEFT", PAD, -36)
     page.view:SetPoint("BOTTOMRIGHT", -PAD, PAD)
     if page.view.SetClipsChildren then page.view:SetClipsChildren(true) end
+    page.view:SetScript("OnSizeChanged", function() refreshTab() end)   -- laid out, or the auction house resized
     page.content = CreateFrame("Frame", nil, page.view)
     page.content:SetPoint("TOPLEFT", 0, 0)
     page.rows = {}
@@ -1621,7 +1684,7 @@ function FA.HookAuctionHouse()
       for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
         local t = list:CreateTexture(nil, "BORDER")
         paint(t, C.rule); t:SetPoint(e[1]); t:SetPoint(e[2])
-        if e[3] > 0 then t:SetWidth(1) else t:SetHeight(1) end
+        FA.Hair(t, e[3] > 0 and "w" or "h")
       end
       list.words, list.isOn = {}, isOn
       for i, key in ipairs(keys) do
