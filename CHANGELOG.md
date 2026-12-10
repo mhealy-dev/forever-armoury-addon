@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Undercut counts another seller at your price: the Ledger tab calls it Matched.
+- An item with versions ("of the Owl", "of the Bear") is checked as the Sell page lists it, every version at once. A cheaper other version shows as "Other version … less", with its own filter and column.
+
 ## 0.8.0 (2026-12-09)
 - New: Fishing, off until you turn it on with /fa fishing on. One key puts on a lure, eats, casts and loots the bobber; a window counts the catch and the session. /fa fishing help lists its commands.
 

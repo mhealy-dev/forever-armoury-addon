@@ -5947,6 +5947,33 @@ class LedgerAuctions(unittest.TestCase):
         L.run("EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
         self.assertEqual((L.eval("AUC().low"), L.eval("AUC().under")), (850000, 1))
 
+    def test_another_seller_at_the_same_price_is_matched_and_counts_as_undercut(self):
+        L.run("UP(102, 12359, 'Thorium Bar', 27500, 20); LIST()")
+        L.run("RESULTS[12359] = { { unitPrice = 27500, quantity = 5, containsOwnerItem = false } }; EVENT('COMMODITY_SEARCH_RESULTS_UPDATED', 12359)")
+        a = L.eval("AUC()")
+        self.assertEqual((a.checks, a.under, a.ucAt), (1, 1, L.eval("NOW")))
+        self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC()) }").values()), ("matched", 0))
+        sum = L.eval("FA.Ledger.LiveSum()")
+        self.assertEqual((sum.under, sum.checked), (1, 1))
+
+    def test_a_search_of_every_version_checks_each_against_its_own_and_keeps_the_cheapest_other(self):
+        L.run("UP(1, 9999, 'Sage Robe of the Eagle', 50000); OWNED[1].itemKey.itemSuffix = 5; UP(2, 9999, 'Sage Robe of the Monkey', 90000); OWNED[2].itemKey.itemSuffix = 7; LIST()")
+        # the Sell page's search: no level, no version; each row says which version it is
+        L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 60000, quantity = 1 }, { itemKey = { itemID = 9999, itemSuffix = 9 }, buyoutAmount = 30000, quantity = 1 },"
+              " { itemKey = { itemID = 9999, itemSuffix = 7 }, buyoutAmount = 95000, quantity = 1 }, { itemKey = { itemID = 9999, itemSuffix = 7 }, buyoutAmount = 1000, quantity = 1, containsOwnerItem = true } }")
+        L.run("EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
+        self.assertEqual([(L.eval("AUC(%d).low" % i), L.eval("AUC(%d).lowv" % i), L.eval("AUC(%d).checks" % i), L.eval("AUC(%d).under or 0" % i)) for i in (1, 2)],
+                         [(60000, 30000, 1, 0), (95000, 30000, 1, 0)])
+        self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC(1)) }").values()), ("version", 20000))
+        self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC(2)) }").values()), ("version", 60000))
+        sum = L.eval("FA.Ledger.LiveSum()")
+        self.assertEqual((sum.under, sum.version), (0, 2))
+        # its own version cheaper still is an undercut; no other version left takes the mark off
+        L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 45000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
+        self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC(1)) }").values()), ("undercut", 5000))
+        self.assertEqual((L.eval("AUC(1).lowv"), L.eval("AUC(2).lowv"), tuple(L.eval("{ FA.Ledger.Standing(AUC(2)) }").values())), (None, 45000, ("version", 45000)))
+        L.run("RESULTS[9999] = nil")
+
     def test_the_trend_from_the_days_a_price_was_seen(self):
         L.run("FA.Ledger.Seen(12360, 300000); NOW = NOW + 3 * 86400; FA.Ledger.Seen(12360, 270000); NOW = NOW + 3 * 86400; FA.Ledger.Seen(12360, 240000)")
         t = L.eval("FA.Ledger.Trend(12360, 7)")
@@ -6087,6 +6114,15 @@ class LedgerChecks(unittest.TestCase):
     def test_a_price_the_player_looked_up_counts_as_asked(self):
         L.run("RESULTS[12360] = { { buyoutAmount = 300000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 12360 }); FLUSH(); FLUSH(); FLUSH()")
         self.assertEqual(self.sent(), [12359])
+
+    def test_an_item_with_versions_is_asked_as_the_sell_page_asks(self):
+        L.run("UP(5, 9999, 'Sage Robe of the Eagle', 50000); OWNED[#OWNED].itemKey.itemSuffix = 5; UP(6, 9999, 'Sage Robe of the Monkey', 90000); OWNED[#OWNED].itemKey.itemSuffix = 7; LIST()")
+        L.run("SELL = {}; C_AuctionHouse.SendSellSearchQuery = function(key, sorts, separate) SELL[#SELL + 1] = { key.itemID, key.itemLevel, key.itemSuffix, separate } end")
+        L.run("FLUSH(); FLUSH(); FLUSH(); FLUSH(); FLUSH()")
+        sell = L.eval("SELL")
+        self.assertEqual([tuple(sell[i].values()) for i in range(1, len(sell) + 1)], [(9999, 0, 0, False)])   # once for both versions
+        self.assertEqual(self.sent(), [12359, 12360])
+        L.run("C_AuctionHouse.SendSellSearchQuery = nil")
 
     def test_it_waits_while_the_game_is_throttling(self):
         L.run("READY = false; FLUSH(); FLUSH()")
@@ -6310,7 +6346,7 @@ class UILedgerTab(unittest.TestCase):
             ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
             ("Sold, gold on its way", "47s 50c", "1 sale, after the 5% cut"), ("Ending soon", "2 auctions", "within 2 hours")])
         self.assertEqual(rows[4].left, "Your auctions right now")
-        self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Cheapest", "Ending soon", "Columns", "Sections"])
+        self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Other versions", "Cheapest", "Ending soon", "Columns"])
         self.assertEqual(self.cells(rows[6]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
         self.assertEqual([self.cells(r) for r in rows[7:]], [                    # the soonest to end first
             ["Krol Blade", "90g", "-", "-", "Not checked yet", "Under 30 minutes"],
@@ -6505,16 +6541,16 @@ class UILedgerTab(unittest.TestCase):
         L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
         page = "ForeverArmouryLedgerTabPage"
         self.assertFalse(L.eval(page + ".lists.cols.shown"))
-        L.run(page + ".rows[6].hits[5].scripts.OnClick()")                 # Columns
+        L.run(page + ".rows[6].hits[6].scripts.OnClick()")                 # Columns
         self.assertEqual((L.eval(page + ".lists.cols.shown"), L.eval(page + ".lists.secs.shown")), (True, False))
-        L.run(page + ".lists.cols.words[6].scripts.OnClick()")             # Asking in all
+        L.run(page + ".lists.cols.words[7].scripts.OnClick()")             # Asking in all
         self.assertEqual(L.eval(page + ".rows[7].cells[7].text"), "ASKING IN ALL")
-        L.run(page + ".rows[6].hits[6].scripts.OnClick()")                 # Sections: the one list at a time
+        L.run(page + ".rows[6].hits[7].scripts.OnClick()")                 # Sections: the one list at a time
         self.assertEqual((L.eval(page + ".lists.cols.shown"), L.eval(page + ".lists.secs.shown")), (False, True))
         L.run(page + ".lists.secs.words[1].scripts.OnClick()")             # Up for sale now, off
         self.assertEqual(L.eval(page + ".rows[1].left.text"), "UNDERCUT RIGHT NOW")
         L.run(page + ".lists.secs.words[1].scripts.OnClick()")             # and on again
-        L.run(page + ".rows[6].hits[6].scripts.OnClick()")
+        L.run(page + ".rows[6].hits[7].scripts.OnClick()")
         self.assertFalse(L.eval(page + ".lists.secs.shown"))
         L.run(page + ".rows[7].hits[2].scripts.OnClick()")                 # the Your price heading
         self.assertEqual(L.eval(page + ".rows[8].cells[1].text"), "Krol Blade")
@@ -7108,7 +7144,7 @@ class UILedgerRules(unittest.TestCase):
         self.assertEqual(L.eval(page + ".scroll"), 0)
         # a list that is open is put away by the wheel
         tools = L.eval("(function() for i, r in ipairs(%s.shownRows) do if r.tools then return i end end end)()" % page)
-        L.run("%s.rows[%d].hits[5].scripts.OnClick()" % (page, tools))
+        L.run("%s.rows[%d].hits[6].scripts.OnClick()" % (page, tools))
         self.assertTrue(L.eval(page + ".lists.cols.shown"))
         L.run(page + ".scripts.OnMouseWheel(" + page + ", -1)")
         self.assertFalse(L.eval(page + ".lists.cols.shown"))

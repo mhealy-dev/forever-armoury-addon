@@ -1421,13 +1421,20 @@ local tabState = {}   -- which of the two lists is open: "cols" or "secs"
 local function standingOf(rec)
   local standing, by = Ledger.Standing(rec)
   if standing == "undercut" then return { "Undercut by " .. Ledger.Money(by), C.bad } end
+  if standing == "matched" then return { "Matched", C.bad } end
+  if standing == "version" then return { "Other version " .. Ledger.Money(by) .. " less", C.gold } end
   return { standing and "Cheapest" or "Not checked yet", standing and C.good or C.mut }
 end
 local TCOL = {
   price = { "Your price", function(r) return r.price end, function(r) return { Ledger.Money(r.price), C.hi } end },
   low = { "Lowest other", function(r) return r.low or 0 end, function(r) return { r.low and Ledger.Money(r.low) or "-" } end },
   trend = { "Trend, 7 days", function(r) return TREND[r] and TREND[r].pct or -math.huge end, function(r) return { trendWords(TREND[r]), trendColor(TREND[r]), spark = TREND[r] } end },
-  stand = { "Standing", function(r) local st, by = Ledger.Standing(r); return st == "undercut" and by or (st and 0 or -1) end, standingOf },
+  lowv = { "Other versions", function(r) return r.lowv or 0 end, function(r) return { r.lowv and Ledger.Money(r.lowv) or "-" } end },
+  stand = { "Standing", function(r)
+    local st, by = Ledger.Standing(r)
+    if st == "undercut" then return 3e9 + by elseif st == "matched" then return 2e9 elseif st == "version" then return 1e9 + by end
+    return st and 0 or -1
+  end, standingOf },
   left = { "Time left", function(r) return r.ends or math.huge end, function(r) return { Ledger.TimeLeft(r), r.ends and r.ends - time() <= 7200 and C.gold or nil } end },
   total = { "Asking in all", function(r) return r.price * Ledger.Left(r) end, function(r) return { Ledger.Money(r.price * Ledger.Left(r)) } end },
   dep = { "Deposit", function(r) return r.dep or 0 end, function(r) return { r.dep and Ledger.Money(r.dep) or "-" } end },
@@ -1435,11 +1442,12 @@ local TCOL = {
     function(r) local n = (r.checks or 0) > 0 and math.floor(100 * (r.under or 0) / r.checks + 0.5) or nil; return { n and (n .. "%") or "-", n and n >= 50 and C.bad or nil } end },
   checks = { "Checks", function(r) return r.checks or 0 end, function(r) return { tostring(r.checks or 0) } end },
 }
-local TCOL_ORDER = { "price", "low", "trend", "stand", "left", "total", "dep", "uc", "checks" }
+local TCOL_ORDER = { "price", "low", "lowv", "trend", "stand", "left", "total", "dep", "uc", "checks" }
 local TCOL_START = { "price", "low", "trend", "stand", "left" }
 local TQUICK = {
   { "all", "All" },
-  { "under", "Undercut", function(r) return Ledger.Standing(r) == "undercut" end },
+  { "under", "Undercut", function(r) local st = Ledger.Standing(r); return st == "undercut" or st == "matched" end },
+  { "version", "Other versions", function(r) return Ledger.Standing(r) == "version" end },
   { "best", "Cheapest", function(r) return Ledger.Standing(r) == "cheapest" end },
   { "soon", "Ending soon", function(r) return r.ends and r.ends - time() <= 7200 end },
 }
@@ -1447,7 +1455,7 @@ local function count(n) return n == 1 and "1 auction" or (n .. " auctions") end
 --[[ The sections: the figures across the top (four to a row), then the lists under the table. ]]
 local TSEC = {
   up = { "Up for sale now", function(sum) return { right = count(sum.up), sub = "asking " .. Ledger.Money(sum.asking) .. " in all" } end },
-  under = { "Undercut right now", function(sum) return { right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil, sub = sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far") } end },
+  under = { "Undercut right now", function(sum) return { right = sum.under .. " of " .. sum.up, color = sum.under > 0 and C.bad or nil, sub = (sum.version and sum.version > 0 and (sum.version .. " with a cheaper version, ") or "") .. (sum.checked == sum.up and "all checked" or (sum.checked .. " checked so far")) } end },
   waiting = { "Sold, gold on its way", function(sum, _, ch)
     local rate = Ledger.CutRate(ch)
     local pct = (math.floor(rate * 1000 + 0.5) / 10) .. "%"
