@@ -5442,7 +5442,7 @@ class Ledger(unittest.TestCase):
 
     def test_money_at_the_auction_house(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-1500); EVENT('AUCTION_HOUSE_CLOSED')")
-        self.assertEqual(self.gold(), ("auctions", -1500, "Paid at the auction house", None))
+        self.assertEqual(self.gold(), ("ahbuy", -1500, "Paid at the auction house", None))
 
     def test_a_trade_is_written_with_its_items_and_its_gold(self):
         L.run("""TRADE = { who = 'Brakk', give = 0, get = 120000,
@@ -5484,7 +5484,7 @@ class Ledger(unittest.TestCase):
         L.run("WHO = 'Bankalot'; MONEY = 70000; EVENT('PLAYER_ENTERING_WORLD'); EVENT('AUCTION_HOUSE_SHOW'); PAY(-500); EVENT('AUCTION_HOUSE_CLOSED')")
         s = L.eval("FA.Ledger.Totals()")
         self.assertEqual((s.earned, s.spent, s.net), (35000, 12500, 22500))
-        self.assertEqual((s.inn.vendor, s.inn.quests, s.out.training, s.out.vendor, s.out.auctions), (5000, 30000, 10000, 2000, 500))
+        self.assertEqual((s.inn.vendor, s.inn.quests, s.out.training, s.out.vendor, s.out.ahbuy), (5000, 30000, 10000, 2000, 500))
         s = L.eval("FA.Ledger.Totals(7)")
         self.assertEqual((s.earned, s.spent), (30000, 500))
         s = L.eval("FA.Ledger.Totals(7, 'Aldwyn-Stormforge')")
@@ -5492,12 +5492,12 @@ class Ledger(unittest.TestCase):
         s = L.eval("FA.Ledger.Totals(7, nil, true)")              # the seven days before
         self.assertEqual((s.earned, s.spent), (5000, 12000))
         rows = L.eval("FA.Ledger.Rows(FA.Ledger.Totals(), 'out')")
-        self.assertEqual([(rows[i].name, rows[i].amt) for i in (1, 2, 3)], [("Training", 10000), ("Bought from vendors", 2000), ("Auction fees and bids", 500)])
+        self.assertEqual([(rows[i].name, rows[i].amt) for i in (1, 2, 3)], [("Training", 10000), ("Bought from vendors", 2000), ("Bought at the auction house", 500)])
         self.assertEqual(L.eval("FA.Ledger.Compare(7)"), "3g 65s more than last week")   # 29,500 net beside -7,000
         self.assertEqual(L.eval("FA.Ledger.Compare(30)"), None)   # nothing in the month before
         self.assertEqual(L.eval("FA.Ledger.Compare()"), None)     # all time has no before
         self.assertEqual(L.eval("#FA.Ledger.Log()"), 5)
-        self.assertEqual(L.eval("FA.Ledger.Log()[1].cat"), "auctions")   # newest first
+        self.assertEqual(L.eval("FA.Ledger.Log()[1].cat"), "ahbuy")   # newest first
         self.assertEqual(L.eval("#FA.Ledger.Log(nil, nil, 'vendor')"), 2)
         self.assertEqual(L.eval("#FA.Ledger.Log(nil, nil, nil, 'out')"), 3)
         total, rows = L.eval("FA.Ledger.OnHand()")
@@ -5595,6 +5595,43 @@ class Ledger(unittest.TestCase):
             ("Latoosha", "transfer", 450000, "Ugnar"), ("Latoosha", "mail", 50088, None)])
         L.run("FA.db.ledger.gold[5].cat = 'mail'; FA.db.ledger.gold[6] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50118 }; FA.Ledger.Init()")
         self.assertEqual(L.eval("FA.db.ledger.gold[6].cat"), "mail")   # once: lines written since are left as they are
+
+    def test_gold_that_waits_for_the_games_accept_is_still_moved(self):
+        L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
+        # the game warns first and the gold goes when Accept is clicked, long after the letter was sent
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(980000); FA.Ledger.MailSent('Bongar'); NOW = NOW + 20; FA.Ledger.SendAccepted(); PAY(-980030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(-1 + self.count()), ("transfer", -980000, "Bongar-Stormforge", None))
+        self.assertEqual(self.gold(), ("mail", -30, None, None))
+        # an Accept with no letter of the account's waiting changes nothing
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); NOW = NOW + 20; FA.Ledger.SendAccepted(); PAY(-1030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # taken: the letter's gold comes after the warning's Accept
+        L.run("""MAILS = { { 'Bongar', 980000 }, { 'Stranger', 2000 } }
+          function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
+        self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(1); NOW = NOW + 20; FA.Ledger.TakeAccepted(); PAY(980000)")
+        self.assertEqual(self.gold(), ("transfer", 980000, "Bongar-Stormforge", None))
+        L.run("FA.Ledger.MailTaken(2); NOW = NOW + 20; FA.Ledger.TakeAccepted(); PAY(2000); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", 2000, None, None))
+
+    def test_gold_the_accept_hid_before_is_put_right_once_and_buys_kept_apart(self):
+        L.run("""local g = FA.db.ledger.gold
+          for i = #g, 1, -1 do g[i] = nil end
+          g[1] = { t = NOW - 7200, ch = 'Ugnar', cat = 'mail', amt = -980030 }
+          g[2] = { t = NOW - 7000, ch = 'Latoosha', cat = 'mail', amt = -180 }
+          g[3] = { t = NOW - 6000, ch = 'Ugnar', cat = 'mail', amt = -30, note = 'Postage' }
+          g[4] = { t = NOW - 3600, ch = 'Fusili', cat = 'mail', amt = 84 }
+          g[5] = { t = NOW - 1800, ch = 'Latoosha', cat = 'mail', amt = 980000 }
+          g[6] = { t = NOW - 900, ch = 'Latoosha', cat = 'auctions', amt = -15096, note = 'Paid at the auction house' }
+          g[7] = { t = NOW - 800, ch = 'Ugnar', cat = 'auctions', amt = -160, note = 'Deposit' }
+          FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.buys = true, nil, nil; FA.Ledger.Init()""")
+        rows = [L.eval("FA.db.ledger.gold[%d]" % i) for i in range(1, 9)]
+        self.assertEqual([(r.ch, r.cat, r.amt, r.note) for r in rows], [
+            ("Ugnar", "transfer", -980000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Latoosha", "mail", -180, None),
+            ("Ugnar", "mail", -30, "Postage"), ("Fusili", "mail", 84, None), ("Latoosha", "transfer", 980000, "Ugnar"),
+            ("Latoosha", "ahbuy", -15096, "Paid at the auction house"), ("Ugnar", "auctions", -160, "Deposit")])
+        L.run("FA.db.ledger.gold[9] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50030 }; FA.db.ledger.gold[10] = { t = NOW, ch = 'Fusili', cat = 'mail', amt = 50000 }; FA.Ledger.Init()")
+        self.assertEqual(L.eval("FA.db.ledger.gold[10].cat"), "mail")   # once
 
 
 class UILedger(unittest.TestCase):

@@ -27,7 +27,9 @@ Ledger.MAX_AUCTIONS = 3000 -- auctions kept; the oldest that have ended go first
 Ledger.DAY = 86400
 --[[ The categories, in the order the Ledger lists them, each with its name for gold coming in and gold going out. ]]
 Ledger.CATS = {
-  { key = "auctions", inn = "Auctions", out = "Auction fees and bids" },
+  { key = "auctions", inn = "Auctions", out = "Auction deposits" },
+  -- gold paid at the auction house that isn't a deposit: a buyout or a bid
+  { key = "ahbuy", inn = "Auction house", out = "Bought at the auction house" },
   { key = "quests", inn = "Quests", out = "Quests" },
   { key = "loot", inn = "Loot", out = "Loot" },
   { key = "vendor", inn = "Sold to vendors", out = "Bought from vendors" },
@@ -66,7 +68,9 @@ local function mark(key, note, item) soon[key] = { till = now() + GRACE, note = 
 local function fresh(key) local s = soon[key]; if s and s.till >= now() then return s end soon[key] = nil end
 
 local sendMoney, sending = 0, nil   -- the gold put on the letter being written; the letter sent, while its gold is taken
-function Ledger.Reset() sendMoney, sending = 0, nil; open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
+-- the game asks first before gold goes to (or is taken from) a character it doesn't know: the letter waits for Accept
+local sendWait, takeWait = nil, nil
+function Ledger.Reset() sendMoney, sending, sendWait, takeWait = 0, nil, nil, nil; open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
 
 --[[ Whether a name the mailbox gives ("Name", or "Name-Realm" from another realm) is one of the account's characters
      the Ledger has seen; their names as kept ("Name-Realm"). ]]
@@ -112,14 +116,18 @@ function Ledger.Init()
   -- written by a build that took gold mailed between the account's characters for gold spent and earned: a letter's
   -- gold taken from the mailbox that another character sent (its gold out less the 30c postage, at most a month
   -- before) was moved, not earned. The pairs are made once.
-  if not db.ledger.moved then
-    db.ledger.moved = true
+  -- moved2: the same again for gold that went through the game's Accept, which the Ledger missed: only gold of 1s or
+  -- more, paired with a letter's gold out that isn't a line of postage, the 30c a letter apart
+  local again = db.ledger.moved and not db.ledger.moved2
+  if not db.ledger.moved or again then
+    db.ledger.moved, db.ledger.moved2 = true, true
     local gold, used = db.ledger.gold, {}
     for i, inn in ipairs(gold) do
-      if inn.cat == "mail" and inn.amt > 0 then
+      if inn.cat == "mail" and inn.amt > 0 and (not again or inn.amt >= 100) then
         for j = 1, i - 1 do
           local out = gold[j]
-          local postage = out.cat == "mail" and not used[out] and out.ch ~= inn.ch and -out.amt - inn.amt
+          local postage = out.cat == "mail" and not used[out] and out.ch ~= inn.ch and (not again or out.note == nil) and -out.amt - inn.amt
+          if postage and again and postage % 30 ~= 0 then postage = nil end
           if postage and postage >= 0 and postage <= 100 and inn.t - out.t <= 30 * 86400 then
             used[out] = true
             inn.cat, inn.note = "transfer", out.ch
@@ -138,6 +146,11 @@ function Ledger.Init()
         e.postage = nil
       end
     end
+  end
+  -- gold paid at the auction house that wasn't a deposit was an item bought: kept apart from the deposits since
+  if not db.ledger.buys then
+    db.ledger.buys = true
+    for _, e in ipairs(db.ledger.gold) do if e.cat == "auctions" and e.amt < 0 and e.note == "Paid at the auction house" then e.cat = "ahbuy" end end
   end
   local oldest = math.floor((time and time() or 0) / 86400) - 90
   for item, days in pairs(db.ledger.prices) do
@@ -205,7 +218,8 @@ function Ledger.Why(delta)
       wantDeposit = nil
       return "auctions", "Deposit"
     end
-    return "auctions", delta < 0 and "Paid at the auction house" or nil
+    if delta < 0 then return "ahbuy", "Paid at the auction house" end
+    return "auctions"
   end
   if open.mail then
     s = fresh("invoice")
@@ -256,6 +270,7 @@ end
 
 --[[ Money about to be taken from a letter: an auction's invoice names the sale, so the gold is written as that item sold. ]]
 function Ledger.MailTaken(index)
+  takeWait = nil
   if not GetInboxInvoiceInfo then return end
   local kind, item = GetInboxInvoiceInfo(index)
   if kind == "seller" and item then
@@ -271,7 +286,21 @@ function Ledger.MailTaken(index)
   if not GetInboxHeaderInfo then return end
   local _, _, sender = GetInboxHeaderInfo(index)   -- its gold may read 0 already: the gain that follows says how much
   local own = Ledger.Own(sender)
+  takeWait = own
   if own then mark("transfer", own) end
+end
+--[[ The game's Accept for a letter's gold, after its warning about a sender or a recipient it doesn't know: the gold
+     moves now, however long the warning was up. ]]
+function Ledger.TakeAccepted()
+  local own = takeWait
+  if not own and C_SecureTransfer and C_SecureTransfer.GetMailReceiveInfo then
+    local ok, info = pcall(C_SecureTransfer.GetMailReceiveInfo)
+    own = ok and type(info) == "table" and Ledger.Own(info.sender) or nil
+  end
+  if own then mark("transfer", own) end
+end
+function Ledger.SendAccepted()
+  if sendWait then sending = { to = sendWait.to, left = sendWait.left, till = now() + GRACE } end
 end
 
 --[[ A letter sent: the gold put on it (SetSendMailMoney comes just before SendMail), when it goes to one of the
@@ -280,6 +309,7 @@ function Ledger.SetSendMoney(copper) sendMoney = tonumber(copper) or 0 end
 function Ledger.MailSent(to)
   local own = sendMoney > 0 and Ledger.Own(to)
   sending = own and { to = own, left = sendMoney, till = now() + GRACE } or nil
+  sendWait = own and { to = own, left = sendMoney } or nil
   sendMoney = 0
 end
 
@@ -584,7 +614,7 @@ function Ledger.OnEvent(event, a, b, c)
       if delta < 0 and sending and sending.till >= now() then   -- gold mailed to another character, apart from the postage
         local part, to = math.min(sending.left, -delta), sending.to
         sending.left = sending.left - part
-        if sending.left <= 0 then sending = nil end
+        if sending.left <= 0 then sending, sendWait = nil, nil end
         Ledger.Add("transfer", -part, to)
         delta = delta + part
       end
@@ -657,6 +687,10 @@ function Ledger.Hook()
   if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", Ledger.MailTaken) end
   if SetSendMailMoney then hooksecurefunc("SetSendMailMoney", Ledger.SetSendMoney) end
   if SendMail then hooksecurefunc("SendMail", Ledger.MailSent) end
+  if type(C_SecureTransfer) == "table" then
+    if C_SecureTransfer.SendMail then hooksecurefunc(C_SecureTransfer, "SendMail", Ledger.SendAccepted) end
+    if C_SecureTransfer.TakeMailMoney then hooksecurefunc(C_SecureTransfer, "TakeMailMoney", Ledger.TakeAccepted) end
+  end
   if C_AuctionHouse and C_AuctionHouse.CancelAuction then hooksecurefunc(C_AuctionHouse, "CancelAuction", Ledger.CancelAsked) end
   for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity" }) do   -- the deposit is the next gold out
     if C_AuctionHouse and C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() mark("post") end) end
