@@ -619,17 +619,29 @@ function Ledger.Hook()
   end
 end
 
---[[ Reading it back. days is how far back (nil for all time), ch a character (nil for all). ]]
-local function within(e, since, ch) return (not since or e.t >= since) and (not ch or e.ch == ch) end
-local function sinceOf(days, offset) return days and (time() - (days + (offset or 0)) * Ledger.DAY) or nil end
+--[[ Reading it back. days is how far back: a number of days to now, nil for all time, or a stretch of the calendar
+     { from = time, to = time } (to not in it); ch a character (nil for all). ]]
+local function within(e, since, ch, till) return (not since or e.t >= since) and (not till or e.t < till) and (not ch or e.ch == ch) end
+--[[ Where a stretch starts and stops (nil: no end); before = true gives the stretch as long just before it. ]]
+local function rangeOf(days, before)
+  if type(days) == "table" then
+    local from, to = days.from, days.to
+    if before then return from - (to - from), from end
+    return from, to
+  end
+  if not days then return nil, nil end
+  if before then return time() - 2 * days * Ledger.DAY, time() - days * Ledger.DAY end
+  return time() - days * Ledger.DAY, nil
+end
+Ledger.RangeOf = rangeOf
 
 --[[ Gold in and out by category: { earned, spent, net, inn = { cat = copper }, out = { cat = copper } }. before = true
      asks for the same length of time just before, for "more than last week". ]]
 function Ledger.Totals(days, ch, before)
-  local since, till = sinceOf(days, before and days or 0), before and sinceOf(days) or nil
+  local since, till = rangeOf(days, before)
   local sum = { earned = 0, spent = 0, net = 0, inn = {}, out = {} }
   for _, e in ipairs(data().gold) do
-    if within(e, since, ch) and (not till or e.t < till) and e.cat ~= "transfer" then   -- gold moved between characters is neither
+    if within(e, since, ch, till) and e.cat ~= "transfer" then   -- gold moved between characters is neither
       if e.amt > 0 then sum.earned = sum.earned + e.amt; sum.inn[e.cat] = (sum.inn[e.cat] or 0) + e.amt
       else sum.spent = sum.spent - e.amt; sum.out[e.cat] = (sum.out[e.cat] or 0) - e.amt end
     end
@@ -651,20 +663,22 @@ end
 
 --[[ The lines of gold, newest first. cat narrows to a category; side to "inn" or "out". ]]
 function Ledger.Log(days, ch, cat, side)
-  local since, rows = sinceOf(days), {}
+  local since, till = rangeOf(days)
+  local rows = {}
   local gold = data().gold
   for i = #gold, 1, -1 do
     local e = gold[i]
-    if within(e, since, ch) and (not cat or e.cat == cat) and (not side or (side == "inn") == (e.amt > 0)) then rows[#rows + 1] = e end
+    if within(e, since, ch, till) and (not cat or e.cat == cat) and (not side or (side == "inn") == (e.amt > 0)) then rows[#rows + 1] = e end
   end
   return rows
 end
 
 --[[ The trades, newest first. ]]
 function Ledger.Trades(days, ch)
-  local since, rows = sinceOf(days), {}
+  local since, till = rangeOf(days)
+  local rows = {}
   local trades = data().trades
-  for i = #trades, 1, -1 do if within(trades[i], since, ch) then rows[#rows + 1] = trades[i] end end
+  for i = #trades, 1, -1 do if within(trades[i], since, ch, till) then rows[#rows + 1] = trades[i] end end
   return rows
 end
 
@@ -677,9 +691,9 @@ function Ledger.OnHand()
 end
 
 --[[ "118g more than last week": this stretch's net beside the stretch before it, or nil when there is nothing before. ]]
-Ledger.BEFORE = { [7] = "last week", [30] = "last month", [90] = "the last 3 months" }
+Ledger.BEFORE = { [1] = "the day before", [7] = "last week", [30] = "last month", [90] = "the last 3 months" }
 function Ledger.Compare(days, ch)
-  local name = Ledger.BEFORE[days]
+  local name = type(days) == "table" and "the days before" or Ledger.BEFORE[days]
   if not name then return nil end
   local was = Ledger.Totals(days, ch, true)
   if was.earned == 0 and was.spent == 0 then return nil end
@@ -718,11 +732,12 @@ end
 
 --[[ The auctions posted in the stretch, newest first; out narrows to an ending, or "live" for those still up. ]]
 function Ledger.Auctions(days, ch, out)
-  local since, rows = sinceOf(days), {}
+  local since, till = rangeOf(days)
+  local rows = {}
   local list = data().auctions
   for i = #list, 1, -1 do
     local rec = list[i]
-    if within(rec, since, ch) and (not out or (out == "live" and not rec.out) or rec.out == out) then rows[#rows + 1] = rec end
+    if within(rec, since, ch, till) and (not out or (out == "live" and not rec.out) or rec.out == out) then rows[#rows + 1] = rec end
   end
   return rows
 end
@@ -740,9 +755,12 @@ end
 function Ledger.Trend(itemID, days)
   local seen = data().prices[itemID]
   if not seen then return nil end
-  local first = days and (dayOf(time()) - days) or nil
+  local since, till = rangeOf(days)
+  local first, last = since and dayOf(since), till and dayOf(till - 1)
   local list = {}
-  for day, low in pairs(seen) do if not first or day >= first then list[#list + 1] = { day = day, low = low } end end
+  for day, low in pairs(seen) do
+    if (not first or day >= first) and (not last or day <= last) then list[#list + 1] = { day = day, low = low } end
+  end
   if #list < 2 then return nil end
   table.sort(list, function(x, y) return x.day < y.day end)
   local from, to = list[1].low, list[#list].low
@@ -815,7 +833,7 @@ end
 Ledger.MEASURES = {
   { key = "gnet", name = "Net gold", of = "gold", unit = "signed" },
   { key = "gin", name = "Gross gold", of = "gold", unit = "money" },
-  { key = "gout", name = "Gold out", of = "gold", unit = "money" },
+  { key = "gout", name = "Expenses", of = "gold", unit = "money" },
   { key = "earned", name = "Gold from auctions", of = "auctions", unit = "money" },
   { key = "sold", name = "Auctions sold", of = "auctions", unit = "count" },
   { key = "posted", name = "Auctions posted", of = "auctions", unit = "count" },
@@ -875,8 +893,8 @@ end
 
 --[[ The net gold of each of the last days, the oldest first, by the player's own clock:
      { { day = of the month, month = "Dec", wd = 1 Monday to 7 Sunday, net = copper }, ... }. ]]
-function Ledger.Daily(days, ch)
-  local list, at, now = {}, {}, time()
+function Ledger.Daily(days, ch, last)   -- last: a time in the last day (now, unless given)
+  local list, at, now = {}, {}, last or time()
   for i = days - 1, 0, -1 do
     local t = now - i * Ledger.DAY
     local d = { day = tonumber(date("%d", t)), month = date("%b", t), wd = weekday(t), net = 0 }
