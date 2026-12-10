@@ -355,6 +355,15 @@ local function boot()
     end
   end
 
+  -- The splash switched on or off (the window's speaker button and /fa fishing splash on | off).
+  local speaker               -- the window's speaker button, set further down
+  local function setSplash(v)
+    DB.splash = v and true or false
+    if DB.splash then splash(hasPole()) else splash(false) end
+    say("splash " .. (DB.splash and "on: with a pole on, the bobber is heard with the game in the background and other sounds go quiet." or "off: your sound settings are as you had them."))
+    if speaker then speaker.draw() end
+  end
+
   -- The meal is followed by its buffs: the key waits while the eating buff is on and Well Fed hasn't
   -- come yet. Well Fed ends the wait (casting then stops the eating, which no longer matters). The
   -- eating buff gone without Well Fed means you stood up or moved: the next press eats again. A food
@@ -803,7 +812,32 @@ local function boot()
       t:SetWidth(width); t:SetJustifyH(justify or "LEFT"); t:SetWordWrap(false)
       return t
     end
-    text("GameFontNormal", 10, -8, W - 170, "LEFT"):SetText("Fishing")
+    text("GameFontNormal", 10, -8, W - 196, "LEFT"):SetText("Fishing")
+    -- the speaker: the splash on (waves) or off (grey); click to switch
+    speaker = CreateFrame("Button", nil, win)
+    speaker:SetSize(18, 18); speaker:SetPoint("TOPRIGHT", -166, -5)
+    speaker.icon = speaker:CreateTexture(nil, "ARTWORK"); speaker.icon:SetAllPoints()
+    speaker.icon:SetTexture("Interface\\Common\\VoiceChat-Speaker")
+    speaker.waves = speaker:CreateTexture(nil, "OVERLAY"); speaker.waves:SetAllPoints()
+    speaker.waves:SetTexture("Interface\\Common\\VoiceChat-On")
+    speaker:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    speaker.draw = function()
+      if DB.splash then
+        speaker.waves:Show(); speaker.icon:SetVertexColor(1, 1, 1)
+        if speaker.icon.SetDesaturated then speaker.icon:SetDesaturated(false) end
+      else
+        speaker.waves:Hide(); speaker.icon:SetVertexColor(0.5, 0.5, 0.5)
+        if speaker.icon.SetDesaturated then speaker.icon:SetDesaturated(true) end
+      end
+    end
+    speaker:SetScript("OnClick", function(self) setSplash(not DB.splash); self:GetScript("OnEnter")(self) end)
+    speaker:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Splash: " .. (DB.splash and "on" or "off") .. "\nWith a pole on, the bobber is heard while the game\nis in the background, and other sounds go quiet.\nClick to switch.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    speaker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    speaker.draw()
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() DB.shown = false; win:Hide() end)
@@ -1507,9 +1541,7 @@ local function boot()
     elseif cmd == "stop" then S().state = "stopped"; refresh()
     elseif cmd == "reset" then sessionReset(); refresh(); say("session cleared.")
     elseif cmd == "splash" and (arg == "on" or arg == "off") then
-      DB.splash = (arg == "on")
-      if DB.splash then splash(hasPole()) else splash(false) end
-      say("splash " .. arg .. (DB.splash and ": with a pole on, the bobber is heard with the game in the background and other sounds go quiet." or ": your sound settings are as you had them."))
+      setSplash(arg == "on")
     elseif cmd == "splash" and arg:match("^volume") then
       local v = arg:match("^volume%s+(%S+)$")
       local n = tonumber(v)

@@ -327,6 +327,12 @@ slash("splash on")
 check(cvars.Sound_EnableMusic == "0" and cvars.Sound_MasterVolume == "0.45", "on again with the pole on")
 fire("PLAYER_LOGOUT")
 check(cvars.Sound_EnableMusic == "1" and cvars.Sound_MasterVolume == "0.1", "logout: the game saves yours")
+local speaker = speakerButton()
+check(speaker and speaker.waves.shown, "the speaker shows waves with the splash on")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == false and not speaker.waves.shown and cvars.Sound_EnableMusic == "1", "click: splash off, yours back")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == true and speaker.waves.shown and cvars.Sound_EnableMusic == "0", "click again: splash on with the pole on")
 """,
 
 "splash: settings a crash left changed are put back even with the part off": r"""

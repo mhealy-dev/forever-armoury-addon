@@ -137,7 +137,7 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing loot on` / `off` | loot the catch by itself |
 | `/fa fishing sound on` / `off` / `test` | sounds for lures and meals |
 | `/fa fishing sound start <name>` / `done <name>` | pick them: bag, click, ping, coin, quest, auction, ready |
-| `/fa fishing splash on` / `off` | with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
+| `/fa fishing splash on` / `off` | (or the speaker button by the window's title) with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
 | `/fa fishing splash volume <0-100>` / `off` | the master volume while a pole is on (off: left as you set it) |
 | `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
