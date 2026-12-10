@@ -61,6 +61,7 @@ local function boot()
     autoLoot = true, shown = true,
     gear = true,        -- put the fishing gear on when the pole goes on, and your own back when it comes off
     gloves = "auto",    -- "auto" (the pair with the most Fishing), "off" or an item id
+    splash = true,      -- while the pole is on: the bobber heard with the game in the background, other sounds down
     -- total: everything the line brought in, clams and crates included; what is in them is not caught
     session = { state = "idle", elapsed = 0, casts = 0, catches = 0, away = 0, total = 0, fish = {} },
   }
@@ -323,6 +324,33 @@ local function boot()
         if not cvarSet(n, v) then all = false end
       end
       if all then DB.savedCVars = nil end      -- otherwise kept, to try again later
+    end
+  end
+
+  -- The splash: while a pole is on, the game keeps playing sound when another window is in front, and music,
+  -- ambience, voices, emotes and pets go quiet so the bobber's splash stands out; effects go to full. With a volume
+  -- chosen (/fa fishing splash volume), the master volume goes there too. Your own settings are kept in the saved
+  -- variables, like the soft-target ones, and put back when the pole comes off, at logout and at the next login
+  -- after a crash. A setting this game doesn't have is left alone.
+  local SPLASH = { Sound_EnableSoundWhenGameIsInBG = 1, Sound_EnableMusic = 0, Sound_EnableAmbience = 0,
+                   Sound_EnableDialog = 0, Sound_EnableEmoteSounds = 0, Sound_EnablePetSounds = 0, Sound_SFXVolume = 1 }
+  local function splash(on)
+    if not DB then return end
+    if on and DB.splash then
+      DB.savedSound = DB.savedSound or {}
+      local want = {}
+      for n, v in pairs(SPLASH) do want[n] = v end
+      if DB.splashVolume then want.Sound_MasterVolume = DB.splashVolume end
+      for n, v in pairs(want) do
+        if DB.savedSound[n] == nil then DB.savedSound[n] = cvarGet(n) end
+        cvarSet(n, v)
+      end
+    elseif DB.savedSound then
+      local all = true
+      for n, v in pairs(DB.savedSound) do
+        if not cvarSet(n, v) then all = false end
+      end
+      if all then DB.savedSound = nil end      -- otherwise kept, to try again later
     end
   end
 
@@ -1157,6 +1185,7 @@ local function boot()
         if pole then gearOn(false) else gearBack(false) end
       end
       if not pole then softTarget(false) end
+      splash(pole)
       if DB.shown then show(pole) end
     end
     update()
@@ -1245,6 +1274,7 @@ local function boot()
       gotAway(e, a1); gotAway(e, a2)
     elseif e == "PLAYER_LOGOUT" then
       softTarget(false)
+      splash(false)      -- the game writes its settings at logout: yours, not the splash's
     end
   end)
 
@@ -1271,6 +1301,7 @@ local function boot()
       ClearOverrideBindings(owner)
       softTarget(false)
     end
+    splash(false)
     if S().state == "running" then S().state = "paused" end
     win:Hide()
   end
@@ -1352,6 +1383,28 @@ local function boot()
     elseif cmd == "start" then S().state = "running"; refresh()
     elseif cmd == "stop" then S().state = "stopped"; refresh()
     elseif cmd == "reset" then sessionReset(); refresh(); say("session cleared.")
+    elseif cmd == "splash" and (arg == "on" or arg == "off") then
+      DB.splash = (arg == "on")
+      if DB.splash then splash(hasPole()) else splash(false) end
+      say("splash " .. arg .. (DB.splash and ": with a pole on, the bobber is heard with the game in the background and other sounds go quiet." or ": your sound settings are as you had them."))
+    elseif cmd == "splash" and arg:match("^volume") then
+      local v = arg:match("^volume%s+(%S+)$")
+      local n = tonumber(v)
+      if v == "off" then
+        DB.splashVolume = nil
+        if hasPole() and DB.savedSound and DB.savedSound.Sound_MasterVolume then
+          cvarSet("Sound_MasterVolume", DB.savedSound.Sound_MasterVolume); DB.savedSound.Sound_MasterVolume = nil
+        end
+        say("splash volume off: the master volume is left as you set it.")
+      elseif n and n >= 0 and n <= 100 then
+        DB.splashVolume = n / 100
+        if hasPole() then splash(true) end
+        say("splash volume " .. n .. "%: the master volume while a pole is on.")
+      else
+        say("/fa fishing splash volume <0-100> | off")
+      end
+    elseif cmd == "splash" then
+      say("splash " .. (DB.splash and "on" or "off") .. ", volume " .. (DB.splashVolume and (math.floor(DB.splashVolume * 100 + 0.5) .. "%") or "as you set it") .. ". /fa fishing splash on | off, /fa fishing splash volume <0-100> | off")
     elseif cmd == "sound" and (arg == "on" or arg == "off") then
       DB.sound = (arg == "on"); say("sounds for lures and food: " .. arg .. ".")
       if DB.sound then cue("done") end
@@ -1414,6 +1467,8 @@ local function boot()
       out("  /fa fishing loot on | off - loot the catch by itself")
       out("  /fa fishing sound on | off | test - a sound when a lure or a meal starts and is done")
       out("  /fa fishing sound start <name> | done <name> - pick them: bag, click, ping, coin, quest, auction, ready")
+      out("  /fa fishing splash on | off - with a pole on, hear the bobber with the game in the background, other sounds quiet")
+      out("  /fa fishing splash volume <0-100> | off - the master volume while a pole is on")
       out("  /fa fishing show | hide - the window")
       out("  /fa fishing start | stop | reset - the session")
       out("  /fa fishing add <how many> <item> - add to the session's catch (under 0 takes away)")
@@ -1440,7 +1495,7 @@ function Fishing.Import()
   local first = type(FA.db.fishing) ~= "table" or not FA.db.fishing.imported
   FA.db.fishing = deepCopy(old)
   FA.db.fishing.imported = true
-  FA.db.fishing.savedCVars, FA.db.fishing.worn = nil, nil   -- the other addon's to put back, not this part's
+  FA.db.fishing.savedCVars, FA.db.fishing.savedSound, FA.db.fishing.worn = nil, nil, nil   -- the other addon's to put back, not this part's
   if first then FA.db.parts.fishing = true end
   return true
 end
@@ -1472,6 +1527,13 @@ function Fishing.Sync()
         if not cvarSet(n, v) then all = false end
       end
       if all then db.savedCVars = nil end
+    end
+    if type(db) == "table" and type(db.savedSound) == "table" then
+      local all = true
+      for n, v in pairs(db.savedSound) do
+        if not cvarSet(n, v) then all = false end
+      end
+      if all then db.savedSound = nil end
     end
   end
 end

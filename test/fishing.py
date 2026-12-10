@@ -284,6 +284,59 @@ slash("gear"); check(lastSaid():find("is idle", 1, true), "a command says so too
 ForeverArmouryFishingDB.session.casts = 9      -- the other addon carried on
 """,
 
+"splash: with a pole on the bobber is heard in the background and other sounds go quiet; yours come back": r"""
+inv[16] = 100
+bags[0][1] = 900
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1", "nothing changed without a pole")
+check(DB.savedSound == nil, "nothing kept without a pole")
+equipFromBag(900, 16); swapEvents()
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "heard in the background")
+check(cvars.Sound_EnableMusic == "0" and cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableDialog == "0"
+      and cvars.Sound_EnableEmoteSounds == "0", "other sounds quiet")
+check(cvars.Sound_SFXVolume == "1", "effects full")
+check(cvars.Sound_MasterVolume == "0.1", "master volume left alone without a volume chosen")
+check(cvars.Sound_EnablePetSounds == nil, "a setting the game lacks is not made up")
+check(DB.savedSound and DB.savedSound.Sound_EnableMusic == "1" and DB.savedSound.Sound_SFXVolume == "0.5", "yours kept")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "0", "still quiet between casts")
+equipFromBag(100, 16); swapEvents()
+check(inv[16] == 100, "pole off")
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableAmbience == "1"
+      and cvars.Sound_EnableDialog == "1" and cvars.Sound_EnableEmoteSounds == "1" and cvars.Sound_SFXVolume == "0.5", "yours back")
+check(DB.savedSound == nil, "and forgotten")
+""",
+
+"splash: a volume, off and on again, and logout": r"""
+inv[16] = 900
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "a pole on at login: splash on")
+slash("splash volume 45")
+check(cvars.Sound_MasterVolume == "0.45", "master volume chosen: " .. tostring(cvars.Sound_MasterVolume))
+slash("splash volume loud"); check(lastSaid():find("0-100", 1, true), "a wrong volume is explained")
+slash("splash")
+check(lastSaid():find("volume 45%", 1, true), "/fa fishing splash says how it stands: " .. lastSaid())
+slash("splash volume off")
+check(cvars.Sound_MasterVolume == "0.1" and DB.splashVolume == nil, "volume off: master back")
+slash("splash volume 45")
+slash("splash off")
+check(cvars.Sound_MasterVolume == "0.1" and cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableSoundWhenGameIsInBG == "0", "off: all back")
+check(DB.savedSound == nil, "nothing kept")
+slash("splash on")
+check(cvars.Sound_EnableMusic == "0" and cvars.Sound_MasterVolume == "0.45", "on again with the pole on")
+fire("PLAYER_LOGOUT")
+check(cvars.Sound_EnableMusic == "1" and cvars.Sound_MasterVolume == "0.1", "logout: the game saves yours")
+""",
+
+"splash: settings a crash left changed are put back even with the part off": r"""
+cvars.Sound_EnableSoundWhenGameIsInBG, cvars.Sound_EnableMusic = "1", "0"
+ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedSound = { Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1" } } }
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1", "put back")
+check(DB.savedSound == nil, "and forgotten")
+""",
+
 "settings a session left changed are put back even with the part off": r"""
 cvars.SoftTargetInteract, cvars.SoftTargetInteractRange = "3", "30"
 ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedCVars = { SoftTargetInteract = "0", SoftTargetInteractRange = "10.000000" } } }

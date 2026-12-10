@@ -6,7 +6,10 @@ strings = {}
 function shown(text) for _, t in ipairs(strings) do if type(t.text) == 'string' and t.text:find(text, 1, true) then return t.text end end end
 combat, channel = false, nil
 cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
-          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1" }
+          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1",
+          -- the sound settings the splash changes; Sound_EnablePetSounds is missing on purpose: a setting this game lacks
+          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1",
+          Sound_EnableEmoteSounds = "1", Sound_SFXVolume = "0.5", Sound_MasterVolume = "0.1" }
 binding = nil
 buffList = {}          -- { name=, expires=, tip= }
 lureOnPole = false
