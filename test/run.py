@@ -5631,7 +5631,7 @@ class UILedger(unittest.TestCase):
         L.run("FA.ToggleLedger()")
         self.assertTrue(L.eval("ForeverArmouryLedger.shown"))
         self.assertEqual(L.eval("#ForeverArmouryLedger.shownMods"), 7)
-        self.assertEqual(L.eval("ForeverArmouryLedger.mods[1].rows[1].big.text"), "+2g")
+        self.assertEqual(L.eval("ForeverArmouryLedger.mods[1].rows[1].big.text"), "102g")   # gold on hand, first
         self.assertEqual(L.eval("ForeverArmouryLedger.who.label.text"), "All characters")
         L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         self.assertEqual(L.eval("FA.db.ledger.win.tab"), "gold")
@@ -6175,9 +6175,9 @@ class LedgerReports(unittest.TestCase):
         names = lambda: [r.name for r in L.eval("FA.Ledger.Reports()").values()]
         self.assertEqual(names(), ["Where gold goes", "Net gold by week", "Best sellers", "Share sold by item"])
         L.run("FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gout', 'kind')")
-        self.assertEqual(names()[4:], ["Gold in by character"])                # once, and one already saved isn't saved again
+        self.assertEqual(names()[4:], ["Gross gold by character"])                # once, and one already saved isn't saved again
         L.run("FA.Ledger.RemoveReport('gnet', 'week'); FA.Ledger.RemoveReport('sold', 'dow')")
-        self.assertEqual(names(), ["Where gold goes", "Best sellers", "Share sold by item", "Gold in by character"])
+        self.assertEqual(names(), ["Where gold goes", "Best sellers", "Share sold by item", "Gross gold by character"])
         L.run("for i = 1, 4 do local r = FA.Ledger.Reports()[1]; FA.Ledger.RemoveReport(r.m, r.g) end")
         self.assertEqual(names(), [])                                           # emptied stays empty: the first four don't come back
         self.assertEqual(L.eval("FA.Ledger.ReportName('pct', 'dow')"), "Share of auctions sold by day of the week")
@@ -6211,7 +6211,7 @@ class UILedgerReports(unittest.TestCase):
         rows = self.rows()
         self.assertEqual([(r.left, r.right) for r in rows[5:]], [("Share sold by item, the last 30 days", "0%"), ("Nothing in the last 30 days.", None)])
         L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'gin', 'ch'")
-        self.assertEqual(self.rows()[5].left, "Gold in by character, the last 30 days")   # one not saved goes by what it is
+        self.assertEqual(self.rows()[5].left, "Gross gold by character, the last 30 days")   # one not saved goes by what it is
 
     def test_the_words_and_the_rows_in_the_window(self):
         L.run("FA.ToggleLedger()")
@@ -6232,23 +6232,23 @@ class UILedgerReports(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
         # Show: every measure; one of the auctions' has items in place of kinds
         L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()")
-        self.assertEqual(menu(), ["Net gold", "Gold in", "Gold out", "Gold from auctions", "Auctions sold", "Auctions posted", "Share of auctions sold", "Deposits paid"])
+        self.assertEqual(menu(), ["Net gold", "Gross gold", "Gold out", "Gold from auctions", "Auctions sold", "Auctions posted", "Share of auctions sold", "Deposits paid"])
         pick(4)
         self.assertEqual((label("measure"), label("group")), ("Show: Gold from auctions", "By: character"))
         L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
         self.assertEqual(menu(), ["item", "character", "day of the week", "week"])       # the list shorter or longer than the last is drawn whole
         pick(1)
         L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()"); pick(2)
-        self.assertEqual((label("measure"), label("group")), ("Show: Gold in", "By: kind"))   # back to gold: no items there
+        self.assertEqual((label("measure"), label("group")), ("Show: Gross gold", "By: kind"))   # back to gold: no items there
         # the name: typed and Enter saves the report under it; typed again renames it; nothing typed gives it its own name back
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return '  Where it |comes from  ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual((label("save"), name(), L.eval("FA.Ledger.Reports()[5].name")), ("Remove", "Where it comes from", "Where it comes from"))
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return string.rep('x', 90) end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual((L.eval("#FA.Ledger.Reports()"), len(name())), (5, 60))
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return ' | ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
-        self.assertEqual(name(), "Gold in by kind")
+        self.assertEqual(name(), "Gross gold by kind")
         L.run("ForeverArmouryLedger.rep.name.text = 'half typed'; ForeverArmouryLedger.rep.name.scripts.OnEscapePressed(ForeverArmouryLedger.rep.name)")
-        self.assertEqual(name(), "Gold in by kind")                                      # Escape puts it back
+        self.assertEqual(name(), "Gross gold by kind")                                      # Escape puts it back
         L.run("ForeverArmouryLedger.rep.name.GetText = nil; ForeverArmouryLedger.rep.save.scripts.OnClick()")
         self.assertEqual((label("save"), L.eval("#FA.Ledger.Reports()")), ("Save", 4))
         # a saved report clicked
@@ -6543,11 +6543,11 @@ class UILedgerHome(unittest.TestCase):
     def test_the_modules_it_starts_with(self):
         mods = self.mods()
         self.assertEqual([(m.key, m.col, m.row, m.across, m.down) for m in mods], [
-            ("net", 0, 0, 1, 1), ("hand", 1, 0, 1, 1), ("cin", 2, 0, 1, 1), ("cout", 3, 0, 1, 1),
+            ("hand", 0, 0, 1, 1), ("net", 1, 0, 1, 1), ("cin", 2, 0, 1, 1), ("cout", 3, 0, 1, 1),
             ("from", 0, 1, 2, 3), ("went", 2, 1, 2, 3), ("chars", 0, 4, 2, 2)])
         self.assertEqual([(m.rows[1].left, m.rows[1].right, m.rows[1].sub) for m in mods[:4]], [
-            ("Net gold", "+2g", "the last 30 days"), ("Gold on hand", "102g", "1 character"),
-            ("Gold in", "5g", "the last 30 days"), ("Gold out", "3g", "the last 30 days")])
+            ("Gold on hand", "102g", "1 character"), ("Net gold", "+2g", "the last 30 days"),
+            ("Gross gold", "5g", "the last 30 days"), ("Gold out", "3g", "the last 30 days")])
         self.assertEqual(self.lines(mods[4]), [("Where gold came from", None), ("Sold to vendors", "5g")])
         self.assertEqual(self.lines(mods[5]), [("Where it went", None), ("Bought from vendors", "2g"), ("Training", "1g")])
         self.assertEqual([round(mods[5].rows[i].bar, 2) for i in (2, 3)], [0.67, 0.33])
@@ -6558,9 +6558,9 @@ class UILedgerHome(unittest.TestCase):
 
     def test_net_gold_names_the_stretch_before(self):
         L.run("NOW = NOW + 31 * 86400; EVENT('MERCHANT_SHOW'); PAY(80000)")
-        self.assertEqual(self.mods()[0].rows[1].sub, "6g more than last month")
+        self.assertEqual(self.mods()[1].rows[1].sub, "6g more than last month")
         L.run("FA.db.ledger.win.days = 0")
-        self.assertEqual(self.mods()[0].rows[1].sub, "all time")
+        self.assertEqual(self.mods()[1].rows[1].sub, "all time")
 
     def test_the_other_modules(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); LIST(); OWNED[1].status = 1; LIST(); FA.Ledger.Seen(12360, 300000)")
@@ -6596,21 +6596,27 @@ class UILedgerHome(unittest.TestCase):
         self.assertEqual([tray[i].title for i in range(1, len(tray) + 1)], ["Gold on hand", "Latest gold", "Latest trades", "Earned from auctions", "Auctions sold", "Deposits paid",
                          "Time undercut", "Net gold each day", "Report: Where gold goes", "Report: Best sellers", "Report: Share sold by item"])
         home.Reset()
-        self.assertEqual(self.keys(), ["net", "hand", "cin", "cout", "from", "went", "chars"])
+        self.assertEqual(self.keys(), ["hand", "net", "cin", "cout", "from", "went", "chars"])
         self.assertEqual(self.mods()[0].across, 1)
+
+    def test_an_overview_kept_from_before_has_gold_on_hand_first_once(self):
+        L.run("FA.LedgerRows('home'); FA.db.ledger.win.home = { 'chars', 'net', 'cin', 'hand' }; FA.db.ledger.win.handFirst = nil")
+        self.assertEqual(self.keys(), ["chars", "hand", "cin", "net"])
+        L.run("FA.db.ledger.win.home = { 'net', 'hand' }")   # put back by the player afterwards: left so
+        self.assertEqual(self.keys(), ["net", "hand"])
 
     def test_a_drop_and_a_pull_of_the_corner_by_where_the_pointer_is(self):
         home = L.eval("FA.LedgerHome")
-        self.assertEqual((home.At(10, 10, 724), home.At(600, 30, 724), home.At(400, 200, 724), home.At(175, 30, 724), home.At(600, 400, 724)), ("net", "cout", "went", None, None))
-        self.assertTrue(home.Drop("chars", 200, 30, 724))        # onto Gold on hand
-        self.assertEqual(self.keys()[:3], ["net", "chars", "hand"])
+        self.assertEqual((home.At(10, 10, 724), home.At(600, 30, 724), home.At(400, 200, 724), home.At(175, 30, 724), home.At(600, 400, 724)), ("hand", "cout", "went", None, None))
+        self.assertTrue(home.Drop("chars", 200, 30, 724))        # onto Net gold
+        self.assertEqual(self.keys()[:3], ["hand", "chars", "net"])
         self.assertFalse(home.Drop("chars", 175, 30, 724))       # onto the gutter: nothing
         home.Reset()
-        self.assertTrue(home.Span("net", 300, 100, 724))         # the corner let go in the second slot across, the second down
+        self.assertTrue(home.Span("hand", 300, 100, 724))         # the corner let go in the second slot across, the second down
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (2, 2))
-        home.Span("net", 700, 40, 724)
+        home.Span("hand", 700, 40, 724)
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (4, 1))
-        home.Span("net", -50, -50, 724)
+        home.Span("hand", -50, -50, 724)
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (1, 1))   # never less than a slot
         self.assertFalse(home.Span("gone", 10, 10, 724))
 
@@ -6634,7 +6640,7 @@ class UILedgerHome(unittest.TestCase):
         # dragged: the pointer let go over the first module, read against the grid's top left
         L.run("ForeverArmouryLedger.GetEffectiveScale = function() return 2 end; ForeverArmouryLedger.content.GetLeft = function() return 100 end; ForeverArmouryLedger.content.GetTop = function() return 900 end")
         L.run("GetCursorPosition = function() return 2 * (100 + 20), 2 * (900 - 20) end; ForeverArmouryLedger.mods[3].scripts.OnDragStop()")
-        self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "net"))
+        self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "hand"))
         L.run("GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); local was = FA.RefreshLedger; local n = 0; FA.RefreshLedger = function() n = n + 1 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp(); FA.RefreshLedger = was; CLICKED = n")
         self.assertEqual(L.eval("CLICKED"), 0)                                       # a click on the corner, no drag: nothing changes
         L.run("GetCursorPosition = function() return 2 * 100, 2 * 900 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")
