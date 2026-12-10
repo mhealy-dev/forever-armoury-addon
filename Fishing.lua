@@ -562,7 +562,7 @@ local function boot()
   -- the window
   ------------------------------------------------------------------------
   local LINES, W = 12, 300
-  local TOP_LINES = 240     -- where the lines of the catch start, from the top of the window
+  local TOP_LINES = 256     -- where the lines of the catch start, from the top of the window
   local win, mini, P = nil, nil, {}
   local drawMini, setMini      -- set further down
 
@@ -750,10 +750,10 @@ local function boot()
     end
     local note = ""
     if not value then
-      P.value:SetText("Value: needs the Auctionator addon"); P.hourly:SetText("")
+      P.value:SetText("needs Auctionator"); P.hourly:SetText("-")
     else
-      P.value:SetText("Value " .. money(value))
-      P.hourly:SetText(s.elapsed > 60 and (money(value / s.elapsed * 3600) .. " /hr") or "")
+      P.value:SetText(money(value))
+      P.hourly:SetText(s.elapsed > 60 and money(value / s.elapsed * 3600) or "-")
       if vendor > 0 then note = note .. "  |cff999999(" .. vendor .. " at vendor)|r" end
       if closed > 0 then note = note .. "  |cff999999(" .. closed .. " to open)|r" end
       if locked > 0 then note = note .. "  |cff999999(" .. locked .. " locked)|r" end
@@ -955,18 +955,27 @@ local function boot()
     end
 
     -- what the catch is worth at the auction house
-    -- (the total on the left, an hour's worth on the right)
-    P.value = text("GameFontHighlightSmall", 10, -168, (W - 20) / 2)
-    P.hourly = text("GameFontHighlightSmall", -10, -168, (W - 20) / 2, "RIGHT")
+    -- (two columns like the row above: the amount over its label, centred at a third and two thirds of the width)
+    local function money2(i, label)
+      local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      n:SetPoint("TOP", win, "TOPLEFT", W * i / 3, -164)
+      n:SetWidth(W / 2 - 16); n:SetJustifyH("CENTER"); n:SetWordWrap(false)
+      local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      t:SetPoint("TOP", n, "BOTTOM", 0, -2); t:SetText(label)
+      return n
+    end
+    P.value = money2(1, "Value")
+    P.hourly = money2(2, "Gold per hour")
+    win.value, win.hourly = P.value, P.hourly
     -- how many fish and other things were caught in all, and what has no auction price
-    P.total = text("GameFontHighlightSmall", 10, -184, W - 20)
+    P.total = text("GameFontHighlightSmall", 10, -198, W - 20)
 
     -- one icon a kind of fish with the session's count on it, the kind caught last on the left:
     -- hover one for the item's tooltip
     P.recent = {}
     for i = 1, RECENT do
       local b = CreateFrame("Frame", nil, win)
-      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -202)
+      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -216)
       b:EnableMouse(true)
       b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
       b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")

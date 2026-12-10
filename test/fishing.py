@@ -199,7 +199,7 @@ loot = { { 7973, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSE
 loot = { { 6358, 3 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 advance(1)
 check(shown("Total caught |cffffffff4|r"), "total: 3 fish and a clam: " .. tostring(shown("Total caught")))
-check(shown("Value 1500c"), "an unopened clam is worth nothing: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "1500c", "an unopened clam is worth nothing: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(shown("(1 to open)"), "the unopened clam is noted")
 fishingLoot = false
 C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -207,7 +207,7 @@ check(DB.session.fish["Black Pearl"] and DB.session.fish["Black Pearl"].n == 1, 
 check(DB.session.fish["Big-mouth Clam"] == nil, "the opened clam is off the count")
 check(DB.session.catches == 2, "opening is not a catch")
 advance(1)
-check(shown("Value 3500c"), "the pearl counts once the clam is opened: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "3500c", "the pearl counts once the clam is opened: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(not shown("to open"), "nothing left to open")
 check(shown("Total caught |cffffffff4|r"), "the opened clam still counts as caught, the pearl doesn't: " .. tostring(shown("Total caught")))
 function GetLootSourceInfo() return "Item-0-1" end
@@ -388,7 +388,7 @@ check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
 check(shown("|cff999999locked|r"), "a locked chest with no auction price is locked")
 check(shown("(1 locked)"), "and noted")
 check(shown("900c"), "a locked chest with an auction price is worth it")
-check(shown("Value 2425c"), "the value: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "2425c", "the value: " .. tostring(ForeverArmouryFishingWindow.value.text))
 """,
 
 "mini: one icon shows what the key does next": r"""
