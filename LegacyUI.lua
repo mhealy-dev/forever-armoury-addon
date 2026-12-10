@@ -41,6 +41,19 @@ local function underTabs()
   return TABS_BOTTOM
 end
 
+--[[ How many perks the panel can list before it would run past the screen's bottom, PERK_ROWS at most and 3 at least:
+     from where its top docks (under the side tabs; the screen's bottom is 0 in the panel's own units), less what stands
+     above the perks (y), the line saying how many more, and the foot. ]]
+local function perkRows(y)
+  local ok, top = pcall(function()
+    local under = underTabs()
+    if type(under) == "table" then return under:GetBottom() - 4 end
+    return window:GetTop() - under
+  end)
+  if not ok or type(top) ~= "number" then return PERK_ROWS end
+  return math.max(3, math.min(PERK_ROWS, math.floor((top - y - 50 - 8) / PERK_H) - 1))
+end
+
 --[[ ---- the strip of icons beside the Legacy window ---- ]]
 --[[ Buys the plan's next ranks (the first `limit` of them, else all Apply would): tree by tree, all or none in each
      (FA.ApplyLegacy), then a line in chat and a redraw. The confirm's Buy and the strip's click both come here. ]]
@@ -132,15 +145,19 @@ end
 function owner.spendAll() FA.AskApplyLegacy() end
 
 --[[ The panel sits against the strip while there is one to show, else against the window under its side tabs. ]]
+local function dockAt(side, dx, dy)
+  panel:ClearAllPoints()
+  local by, under = panelBy or window, underTabs()
+  if window == UIParent then panel:SetPoint("CENTER", dx, dy)
+  elseif side == "left" then panel:SetPoint("TOPRIGHT", window, "TOPLEFT", 2 + dx, (type(under) == "number" and -under or -20) + dy)
+  elseif by ~= window then panel:SetPoint("TOPLEFT", by, "TOPRIGHT", -2 + dx, dy)
+  elseif type(under) == "table" then panel:SetPoint("TOPLEFT", under, "BOTTOMLEFT", -2 + dx, -4 + dy)
+  else panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2 + dx, -under + dy) end
+end
 local function anchorPanel(by)
   if panelBy == by then return end
   panelBy = by
-  panel:ClearAllPoints()
-  local under = underTabs()
-  if window == UIParent then panel:SetPoint("CENTER")
-  elseif by ~= window then panel:SetPoint("TOPLEFT", by, "TOPRIGHT", -2, 0)
-  elseif type(under) == "table" then panel:SetPoint("TOPLEFT", under, "BOTTOMLEFT", -2, -4)
-  else panel:SetPoint("TOPLEFT", window, "TOPRIGHT", -2, -under) end
+  if FA.DockFit then FA.DockFit(panel) else dockAt("right", 0, 0) end
 end
 
 --[[ The strip for the followed plan and where the account is on it (Progress's answer, nil without a plan that can be
@@ -166,6 +183,7 @@ local function makePanel()
   if window ~= UIParent then strip = FA.Strip.New(owner) end
   panel = CreateFrame("Frame", "ForeverArmouryLegacyPanel", window, TEMPLATE)
   panel:SetSize(WIDTH, HEIGHT)
+  if FA.Dock then FA.Dock(panel, "legacy", window ~= UIParent and window or nil, dockAt) end
   anchorPanel(window)
   panel:SetBackdrop(BACKDROP)
   panel:SetFrameStrata("HIGH")
@@ -435,14 +453,15 @@ function FA.RefreshLegacy()
   panel.perksHeader:SetText(active and "Perks" or "")
   place(panel.perksHeader, 16, y + 4)
   y = y + 24
+  local fit = window == UIParent and PERK_ROWS or perkRows(y)
   for r, row in ipairs(panel.perks) do
     local i = rows[r]
-    if i and r <= PERK_ROWS then
+    if i and r <= fit then
       perkRow(row, i, active, p, nextPerk)
       place(row, 16, y + (r - 1) * PERK_H)
       row:Show()
-    elseif r == PERK_ROWS + 1 and #rows > PERK_ROWS then
-      row.name:SetText(GREY .. "and " .. (#rows - PERK_ROWS) .. " more|r")
+    elseif r == fit + 1 and #rows > fit then
+      row.name:SetText(GREY .. "and " .. (#rows - fit) .. " more|r")
       row.ranks:SetText("")
       place(row, 16, y + (r - 1) * PERK_H)
       row:Show()
@@ -450,7 +469,7 @@ function FA.RefreshLegacy()
       row:Hide()
     end
   end
-  y = y + math.min(#rows, PERK_ROWS + (#rows > PERK_ROWS and 1 or 0)) * PERK_H
+  y = y + math.min(#rows, fit + (#rows > fit and 1 or 0)) * PERK_H
   panel:SetHeight(y + 50)
 
   local buttons, seen = {}, {}

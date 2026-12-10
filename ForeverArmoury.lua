@@ -161,6 +161,104 @@ function FA.SetPart(key, on)
   if on then FA.db.shown[key] = true end
   FA.RefreshAll()
 end
+--[[ ---- panels docked beside a game window ----
+     A panel goes to the window's right; where the screen has no room there and the window's left has, to its left. The
+     player can drag it anywhere: where it was put, as an offset from where it docks, is kept (FA.db.dock[key]), and
+     /fa dock reset puts every panel back. place(side, dx, dy) is the panel's own: it sets its points for a side
+     ("right" or "left") moved by dx, dy. ]]
+--[[ ---- lines a pixel thick ----
+     A line 1 unit thick is 0.64 of a pixel at a UI scale of 0.64 (then 0 or 1 pixel, by where it falls, so it flickers as
+     a page scrolls) and 3 at 4K at 1.15. FA.Hair(texture, "h" or "w") makes it one pixel of the screen, and again when
+     the screen or the UI scale changes. ]]
+local hairs = setmetatable({}, { __mode = "k" })
+local function onePixel(t)
+  local ok, _, high = pcall(GetPhysicalScreenSize)
+  local ok2, scale = pcall(function() return t:GetEffectiveScale() end)
+  if ok and type(high) == "number" and high > 0 and ok2 and type(scale) == "number" and scale > 0 then
+    return 768 / high / scale
+  end
+  return 1
+end
+function FA.Hair(t, axis)
+  hairs[t] = axis
+  if axis == "w" then t:SetWidth(onePixel(t)) else t:SetHeight(onePixel(t)) end
+end
+do
+  local watch = CreateFrame("Frame")
+  watch:RegisterEvent("UI_SCALE_CHANGED")
+  watch:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  watch:SetScript("OnEvent", function() for t, axis in pairs(hairs) do FA.Hair(t, axis) end end)
+end
+
+local docked = {}
+local function num(v) return type(v) == "number" and v or nil end
+--[[ A frame's left and right edges in UIParent's units, or nil before the game has laid it out. ]]
+local function edges(frame)
+  local ok, l, r, s, u = pcall(function()
+    return frame:GetLeft(), frame:GetRight(), frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+  end)
+  if not (ok and num(l) and num(r) and num(s) and num(u) and u > 0) then return nil end
+  return l * s / u, r * s / u
+end
+local function screenRight()
+  local ok, r = pcall(function() return UIParent:GetRight() end)
+  return ok and num(r) or nil
+end
+local function kept(key)
+  local all = FA.db and FA.db.dock
+  local k = type(all) == "table" and all[key]
+  return type(k) == "table" and k or nil
+end
+--[[ Docks a panel again: where the player put it, else on the window's right, else on its left when only that has room. ]]
+function FA.DockFit(panel)
+  local d = docked[panel]
+  if not d then return end
+  local k = kept(d.key)
+  if k then
+    d.side = k.side == "left" and "left" or "right"
+    d.place(d.side, num(k.dx) or 0, num(k.dy) or 0)
+    return
+  end
+  d.side = "right"
+  d.place("right", 0, 0)
+  local pl, pr = edges(panel)
+  local screen = screenRight()
+  local winLeft = d.window and (edges(d.window))
+  if pl and screen and winLeft and pr > screen + 0.5 and winLeft - (pr - pl) >= 0 then
+    d.side = "left"
+    d.place("left", 0, 0)
+  end
+end
+function FA.Dock(panel, key, window, place)
+  docked[panel] = { key = key, window = window, place = place, side = "right" }
+  panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetScript("OnDragStart", function(self) self:StartMoving() end)
+  panel:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    if self.SetUserPlaced then self:SetUserPlaced(false) end   -- the addon keeps the place, not the game
+    local d = docked[self]
+    local l, t = num(self:GetLeft()), num(self:GetTop())
+    place(d.side, 0, 0)   -- where it docks, to measure the offset from
+    local l0, t0 = num(self:GetLeft()), num(self:GetTop())
+    if l and t and l0 and t0 then
+      FA.db.dock = type(FA.db.dock) == "table" and FA.db.dock or {}
+      FA.db.dock[key] = { side = d.side, dx = math.floor(l - l0 + 0.5), dy = math.floor(t - t0 + 0.5) }
+    end
+    FA.DockFit(self)
+  end)
+  -- the game sets the window's size and scale as it opens it: fit now and again once it has
+  panel:HookScript("OnShow", function(self)
+    FA.DockFit(self)
+    if C_Timer and C_Timer.After then C_Timer.After(0, function() FA.DockFit(self) end) end
+  end)
+end
+function FA.DockReset()
+  if FA.db then FA.db.dock = nil end
+  for panel in pairs(docked) do FA.DockFit(panel) end
+end
+
 function FA.SetPanelShown(key, on)
   FA.db.shown[key] = on and true or false
   FA.RefreshAll()
@@ -211,7 +309,15 @@ local function makeWindowButton(key, window)
   local button = CreateFrame("Button", "ForeverArmoury" .. key:sub(1, 1):upper() .. key:sub(2) .. "Button", window)
   button.key = key
   button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
-  if close then button:SetPoint("RIGHT", close, "LEFT", -BUTTON_GAP, 0) else button:SetPoint("TOPRIGHT", window, "TOPRIGHT", -34, -6) end
+  -- left of the close button, or of the window's maximise button while that shows (the spell book's, beside its close)
+  local maxi = type(window.MaximizeMinimizeButton) == "table" and window.MaximizeMinimizeButton or nil
+  local function anchor()
+    button:ClearAllPoints()
+    local by = maxi and maxi:IsShown() and maxi or close
+    if by then button:SetPoint("RIGHT", by, "LEFT", -BUTTON_GAP, 0) else button:SetPoint("TOPRIGHT", window, "TOPRIGHT", -34, -6) end
+  end
+  anchor()
+  if maxi and maxi.HookScript then maxi:HookScript("OnShow", anchor); maxi:HookScript("OnHide", anchor) end
   local ok, level = pcall(function() return (close or window):GetFrameLevel() end)
   if ok and type(level) == "number" then button:SetFrameLevel(level + (close and 0 or 10)) end
   button:RegisterForClicks("LeftButtonUp")
@@ -264,6 +370,7 @@ local HELP = {
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
+  "/fa dock reset  the panels you dragged, back beside their windows",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
@@ -319,6 +426,9 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing off. The key is yours again, and nothing is counted while it is off.")
     elseif not FA.PartOn("fishing") then FA.Print("The Fishing part is off. /fa fishing on turns it on.")
     elseif FA.Fishing then FA.Fishing.Command(rest) end
+  elseif cmd == "dock" and rest:lower() == "reset" then
+    FA.DockReset()
+    FA.Print("The panels are back beside their windows.")
   elseif cmd == "options" or cmd == "settings" then
     if FA.OpenOptions then FA.OpenOptions() end
   elseif cmd == "debug" and rest:lower() == "nodes" then

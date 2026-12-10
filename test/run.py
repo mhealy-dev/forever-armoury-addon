@@ -3905,6 +3905,13 @@ class UI(unittest.TestCase):
         L.run("MADE = FA.WindowButton('nowhere', CharacterFrame)")
         self.assertIsNone(L.eval("MADE"))   # not a part
 
+    def test_the_button_stands_clear_of_a_maximise_button(self):
+        other = self.hooked_with("PlayerSpellsFrame.MaximizeMinimizeButton = CreateFrame('Frame', 'Maxi'); PlayerSpellsFrame.MaximizeMinimizeButton.shown = true")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrame.MaximizeMinimizeButton"))
+        other.run("PlayerSpellsFrame.MaximizeMinimizeButton.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrame.CloseButton"))
+        self.assertEqual(other.eval("#ForeverArmouryPlanButton.points"), 1)
+
     def hooked_with(self, before):
         """The three windows hooked in a runtime of their own, `before` (Lua) having run first; the window hooks it installs are run as the game would."""
         other = Lua()
@@ -4482,6 +4489,88 @@ class UI(unittest.TestCase):
         # hanging right under the window's lowest side tab, on its edge
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), -4)
+
+    def test_a_line_is_one_pixel_of_the_screen(self):
+        L.run("""HAIR = { GetEffectiveScale = function() return 0.64 end,
+                          SetHeight = function(self, h) self.h = h end, SetWidth = function(self, w) self.w = w end }
+          GetPhysicalScreenSize = function() return 2560, 1440 end
+          FA.Hair(HAIR, 'h')""")
+        self.addCleanup(L.run, "GetPhysicalScreenSize = nil; HAIR = nil")
+        self.assertAlmostEqual(L.eval("HAIR.h"), 768 / 1440 / 0.64)
+        L.run("GetPhysicalScreenSize = function() return 3840, 2160 end; HAIR.GetEffectiveScale = function() return 1.15 end; FA.Hair(HAIR, 'w')")
+        self.assertAlmostEqual(L.eval("HAIR.w"), 768 / 2160 / 1.15)
+        L.run("GetPhysicalScreenSize = nil; FA.Hair(HAIR, 'h')")   # no screen size from the game: a unit, as before
+        self.assertEqual(L.eval("HAIR.h"), 1)
+
+    def test_a_docked_panel_goes_left_when_the_screen_has_no_room_on_the_right(self):
+        self.legacy()
+        L.run("""
+          local P = ForeverArmouryLegacyPanel
+          WIN_LEFT = 300
+          local function left() return P.points[1] and P.points[1][1] == "TOPRIGHT" end
+          P.GetLeft = function() return left() and WIN_LEFT - 230 or 1000 end
+          P.GetRight = function() return left() and WIN_LEFT or 1230 end
+          P.GetTop = function() return 700 end
+          P.GetEffectiveScale = function() return 1 end
+          LegacySystemFrame.GetLeft = function() return WIN_LEFT end
+          LegacySystemFrame.GetRight = function() return 1000 end
+          LegacySystemFrame.GetEffectiveScale = function() return 1 end
+          UIParent.GetRight = function() return 1024 end
+          UIParent.GetEffectiveScale = function() return 1 end
+          FA.db.dock = nil""")
+        def clean():
+            L.run("""local P = ForeverArmouryLegacyPanel
+              P.GetLeft, P.GetRight, P.GetTop, P.GetEffectiveScale = nil, nil, nil, nil
+              LegacySystemFrame.GetLeft, LegacySystemFrame.GetRight, LegacySystemFrame.GetEffectiveScale = nil, nil, nil
+              UIParent.GetRight, UIParent.GetEffectiveScale = nil, nil
+              FA.db.dock = nil; FA.DockFit(P)""")
+        self.addCleanup(clean)
+        L.run("FA.DockFit(ForeverArmouryLegacyPanel)")
+        # 1230 is past the screen's 1024 and the window's left has 300: the panel goes to the window's left
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][1]"), "TOPRIGHT")
+        self.assertTrue(L.eval("ForeverArmouryLegacyPanel.points[1][2] == LegacySystemFrame"))
+        self.assertEqual(L.eval("#ForeverArmouryLegacyPanel.points"), 1)
+        # with no room on the left either it stays on the right, where the game keeps it on the screen
+        L.run("WIN_LEFT = 100; FA.DockFit(ForeverArmouryLegacyPanel)")
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][1]"), "TOPLEFT")
+        # a place the player dragged it to is kept, as an offset from where it docks
+        L.run("FA.db.dock = { legacy = { side = 'right', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -42)
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), 8)
+        L.run("FA.db.dock = { legacy = 'junk' }; FA.DockFit(ForeverArmouryLegacyPanel)")   # a broken entry is passed over
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
+        # dragging it keeps where it was dropped
+        L.run("""FA.db.dock = nil; FA.DockFit(ForeverArmouryLegacyPanel)
+          local P = ForeverArmouryLegacyPanel; local gl, gt = P.GetLeft, P.GetTop
+          P.GetLeft = function() return 950 end; P.GetTop = function() return 720 end
+          local stop = P.scripts.OnDragStop
+          P.StopMovingOrSizing = function() end
+          P.GetLeft, P.GetTop = function() return 950 end, function() return 720 end
+          local real = P.ClearAllPoints
+          P.ClearAllPoints = function(self) self.GetLeft, self.GetTop = gl, gt; return real(self) end
+          stop(P)
+          P.ClearAllPoints = real""")
+        self.assertEqual(L.eval("FA.db.dock.legacy.side"), "right")
+        self.assertEqual((L.eval("FA.db.dock.legacy.dx"), L.eval("FA.db.dock.legacy.dy")), (-50, 20))
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -52)
+        # /fa dock reset puts it back
+        L.run("SlashCmdList.FOREVERARMOURY('dock reset')")
+        self.assertIsNone(L.eval("FA.db.dock"))
+        self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
+
+    def test_the_perks_listed_fit_above_the_screens_bottom(self):
+        L.run("LEGACY_ON = true")
+        ok, _ = L.eval("function(t) return FA.ImportText(t) end")(SAMPLE)
+        self.assertTrue(ok)
+        shown = "(function() local n = 0 for _, r in ipairs(ForeverArmouryLegacyPanel.perks) do if r:IsShown() then n = n + 1 end end return n end)()"
+        L.run("FA.RefreshLegacy()")
+        full = L.eval(shown)
+        self.assertGreater(full, 4)
+        # the side tabs end low on a short screen: three perks, and a line for the rest
+        L.run("LegacySystemFrame.LegacyTreeTab.GetBottom = function() return 10 end; FA.RefreshLegacy()")
+        self.addCleanup(L.run, "LegacySystemFrame.LegacyTreeTab.GetBottom = function() return 700 end; FA.RefreshLegacy()")
+        self.assertEqual(L.eval(shown), 4)
+        self.assertIn("more", L.eval("ForeverArmouryLegacyPanel.perks[4].name.text"))
 
     def test_import_follow_light_and_apply_a_legacy_plan(self):
         L.run("LEGACY_ON = true")
@@ -5240,7 +5329,7 @@ class UI(unittest.TestCase):
 LEDGER_STUB = r"""
 NOW, MONEY, WHO, REALM = 1800000000, 1000000, "Aldwyn", "Stormforge"
 TRADE, INVOICE = { mine = {}, theirs = {} }, {}
-function time() return NOW end
+function time(t) if t then return os.time(t) end return NOW end   -- with a date, that date's time, as the game's does
 function GetTime() return NOW end
 date = os.date
 function GetMoney() return MONEY end
@@ -5448,6 +5537,65 @@ class Ledger(unittest.TestCase):
         L.run("COUNT = 0; local keep = FA.Refresh; FA.Refresh = function() COUNT = COUNT + 1 end; EVENT('MERCHANT_SHOW'); PAY(5); FLUSH(); FA.Refresh = keep")
         self.assertEqual(L.eval("COUNT"), 0)
 
+    def test_a_stretch_of_the_calendar(self):
+        L.run("EVENT('MERCHANT_SHOW'); PAY(1000); NOW = NOW + 86400; PAY(-300); NOW = NOW + 86400; PAY(5000); EVENT('MERCHANT_CLOSED')")
+        L.run("FA.Ledger.Seen(12360, 100); NOW = NOW - 86400; FA.Ledger.Seen(12360, 200); NOW = NOW + 86400")
+        middle = "{ from = NOW - 86400 - 10, to = NOW - 10 }"   # the second day only
+        sum = L.eval("FA.Ledger.Totals(%s)" % middle)
+        self.assertEqual((sum.earned, sum.spent), (0, 300))
+        self.assertEqual(L.eval("#FA.Ledger.Log(%s)" % middle), 1)
+        self.assertEqual(L.eval("FA.Ledger.Report('gout', 'kind', %s).total" % middle), 300)
+        self.assertEqual(L.eval("FA.Ledger.Compare(%s)" % middle), "13s less than the days before")
+        self.assertIsNone(L.eval("FA.Ledger.Trend(12360, { from = NOW - 10, to = NOW + 10 })"))   # one price in it: no trend
+        self.assertEqual(L.eval("FA.Ledger.Trend(12360, { from = NOW - 86400 - 10, to = NOW + 10 }).pct"), -50)
+
+    def test_gold_mailed_to_another_character_is_moved_not_spent(self):
+        L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
+        # the game sets the letter's gold, then sends it; the gold and the 30c postage go together
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(450000); FA.Ledger.MailSent('bongar'); PAY(-450030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(-1 + self.count()), ("transfer", -450000, "Bongar-Stormforge", None))
+        self.assertEqual(self.gold(), ("mail", -30, None, None))
+        self.assertEqual(L.eval("FA.Ledger.Words(GOLD(#FA.db.ledger.gold - 1))"), "To Bongar")
+        sum = L.eval("FA.Ledger.Totals(7)")
+        self.assertEqual((sum.earned, sum.spent), (0, 30))   # the postage is spent; the gold is still the account's
+        # to somebody else it is gold out, as before
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # a letter with no gold on it is only postage
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(0); FA.Ledger.MailSent('Bongar'); PAY(-30); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", -30, None, None))
+
+    def test_gold_taken_from_another_characters_letter_is_moved_not_earned(self):
+        L.run("""FA.db.ledger.chars['Bongar-Stormforge'] = 5
+          MAILS = { { 'Bongar', 450000 }, { 'Stranger', 2000 }, { 'Bongar-Stormforge', 100 } }
+          function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
+        self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); FA.Ledger.MailTaken(1); PAY(450000)")
+        self.assertEqual(self.gold(), ("transfer", 450000, "Bongar-Stormforge", None))
+        self.assertEqual(L.eval("FA.Ledger.Words(GOLD())"), "From Bongar")
+        L.run("FA.Ledger.MailTaken(2); PAY(2000)")
+        self.assertEqual(self.gold(), ("mail", 2000, None, None))
+        L.run("FA.Ledger.MailTaken(3); PAY(100); EVENT('MAIL_CLOSED')")   # a name with its realm
+        self.assertEqual(self.gold()[0], "transfer")
+        self.assertEqual(L.eval("FA.Ledger.Totals(7).earned"), 2000)
+        self.assertEqual(L.eval("FA.Ledger.Daily(1)[1].net"), 2000)
+        self.assertEqual(L.eval("FA.Ledger.Report('gin', 'cat', 7).total"), 2000)
+
+    def test_gold_mailed_between_characters_before_is_put_right_once(self):
+        L.run("""local g = FA.db.ledger.gold
+          for i = #g, 1, -1 do g[i] = nil end
+          g[1] = { t = NOW - 7200, ch = 'Ugnar', cat = 'mail', amt = -450030 }
+          g[2] = { t = NOW - 3600, ch = 'Maltheus', cat = 'mail', amt = -60 }
+          g[3] = { t = NOW - 1800, ch = 'Latoosha', cat = 'mail', amt = 450000 }
+          g[4] = { t = NOW - 900, ch = 'Latoosha', cat = 'mail', amt = 50088 }
+          FA.db.ledger.moved = nil; FA.Ledger.Init()""")
+        rows = [L.eval("FA.db.ledger.gold[%d]" % i) for i in range(1, 6)]
+        self.assertEqual([(r.ch, r.cat, r.amt, r.note) for r in rows], [
+            ("Ugnar", "transfer", -450000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Maltheus", "mail", -60, None),
+            ("Latoosha", "transfer", 450000, "Ugnar"), ("Latoosha", "mail", 50088, None)])
+        L.run("FA.db.ledger.gold[5].cat = 'mail'; FA.db.ledger.gold[6] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50118 }; FA.Ledger.Init()")
+        self.assertEqual(L.eval("FA.db.ledger.gold[6].cat"), "mail")   # once: lines written since are left as they are
+
 
 class UILedger(unittest.TestCase):
     """LedgerUI.lua against the mock of the frame API: each page's rows, the columns they stand in, and the window's controls."""
@@ -5495,7 +5643,7 @@ class UILedger(unittest.TestCase):
         L.run("FA.ToggleLedger()")
         self.assertTrue(L.eval("ForeverArmouryLedger.shown"))
         self.assertEqual(L.eval("#ForeverArmouryLedger.shownMods"), 7)
-        self.assertEqual(L.eval("ForeverArmouryLedger.mods[1].rows[1].big.text"), "+2g")
+        self.assertEqual(L.eval("ForeverArmouryLedger.mods[1].rows[1].big.text"), "102g")   # gold on hand, first
         self.assertEqual(L.eval("ForeverArmouryLedger.who.label.text"), "All characters")
         L.run("ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         self.assertEqual(L.eval("FA.db.ledger.win.tab"), "gold")
@@ -5503,13 +5651,13 @@ class UILedger(unittest.TestCase):
         self.assertFalse(L.eval("ForeverArmouryLedger.mods[1].shown"))             # the Overview's modules are put away
         L.run("PAY(-100)")                                                           # a change while it is open is drawn
         self.assertEqual(L.eval("ForeverArmouryLedger.rows[2].left.text"), "Other")
-        # the bar's two lines: neither meets itself at the window's least width (560)
-        self.assertLessEqual(L.eval("ForeverArmouryLedger.barFit"), 560)
+        # the bar's two lines: neither meets itself at the window's least width (680)
+        self.assertLessEqual(L.eval("ForeverArmouryLedger.barFit"), 680)
         self.assertEqual((L.eval("ForeverArmouryLedger.tabs[1].points[1][3]"), L.eval("ForeverArmouryLedger.close.points[1][1]")), (-8, "TOPRIGHT"))
         self.assertEqual((L.eval("ForeverArmouryLedger.who.points[1][3]"), L.eval("ForeverArmouryLedger.periods[1].points[1][3]")), (-36, -36))
-        last = L.eval("ForeverArmouryLedger.periods[4]")
-        self.assertEqual(last.key, 0)
-        self.assertLessEqual(L.eval("ForeverArmouryLedger.periods[4].points[1][2]") + len("All time") * 6.4 + 4, 560 - 18)
+        self.assertEqual([L.eval("ForeverArmouryLedger.periods[%d].key" % i) for i in range(1, 7)], [1, 7, 30, 90, 0, -1])
+        # the custom days after Custom: two days with their arrows, and "to"
+        self.assertLessEqual(L.eval("ForeverArmouryLedger.range.points[1][2]") + 2 * (3 * 4 + 2 * 10.4 + 42.4) + 20, 680 - 18)
         # the character: a list drops from the word, a click picks and shuts it
         self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
         L.run("ForeverArmouryLedger.who.scripts.OnClick()")
@@ -5526,7 +5674,7 @@ class UILedger(unittest.TestCase):
         L.run("ForeverArmouryLedger.fade.scripts.OnValueChanged(nil, 0.1)")
         self.assertEqual((L.eval("FA.db.ledger.win.alpha"), L.eval("ForeverArmouryLedger.alpha")), (0.25, 0.25))   # never faded out of sight
         L.run("ForeverArmouryLedger.scripts.OnSizeChanged(nil, 300, 900)")
-        self.assertEqual((L.eval("FA.db.ledger.win.w"), L.eval("FA.db.ledger.win.h")), (560, 900))
+        self.assertEqual((L.eval("FA.db.ledger.win.w"), L.eval("FA.db.ledger.win.h")), (680, 900))
         L.run("FA.ToggleLedger()")
         self.assertFalse(L.eval("ForeverArmouryLedger.shown"))
 
@@ -5676,6 +5824,26 @@ class LedgerAuctions(unittest.TestCase):
         L.run("UP(3, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 3600; DOWN(3); LIST()")   # gone, and nothing put up after: left as it was
         L.run("FA.Ledger.Init()")
         self.assertEqual((L.eval("AUC(1).out"), L.eval("AUC(3).out")), ("cancelled", "sold"))
+
+    def test_part_of_a_stack_sold_keeps_the_rest_up_and_its_gold_is_on_its_way(self):
+        # as the game lists it: the stack, now 83, still up; each part sold a row of its own, its amount in all
+        L.run("UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
+        L.run("OWNED[1].quantity = 83; OWNED[2] = { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 4, buyoutAmount = 3252, timeLeftSeconds = 3480 }; OWNED[3] = { auctionID = 9001, itemKey = { itemID = 13930 }, status = 1, quantity = 13, buyoutAmount = 10569, timeLeftSeconds = 3420 }; LIST()")
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().out"), L.eval("FA.Ledger.Left(AUC())")), (1, None, 83))   # no sale taken for a post
+        s = L.eval("FA.Ledger.LiveSum()")
+        self.assertEqual((s.up, s.waiting, s.owed, s.asking), (1, 2, 13821, 813 * 83))
+        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95))         # 5% until a letter states the cut
+        # a sale's letter states this house's cut: it is the one used from then on
+        L.run("EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Grilled Squid', bid = 10000, cut = 1500 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85)))
+        L.run("FA.db.ledger.cuts = nil")
+        self.assertEqual(L.eval("FA.db.ledger.lastList.rows[2].s"), 1)
+        # the hour gone, the gold is in the mailbox: no longer on its way
+        L.run("NOW = NOW + 3600")
+        self.assertEqual(L.eval("FA.Ledger.LiveSum().waiting"), 0)
+        # the rest sells: none of the stack is up, so the stack is sold
+        L.run("OWNED = { { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 83, buyoutAmount = 67479, timeLeftSeconds = 3600 } }; LIST()")
+        self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.LiveSum().waiting"), L.eval("FA.Ledger.LiveSum().up")), ("sold", None, 1, 0))
 
     def test_a_secret_name_is_no_name(self):
         # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
@@ -6019,9 +6187,9 @@ class LedgerReports(unittest.TestCase):
         names = lambda: [r.name for r in L.eval("FA.Ledger.Reports()").values()]
         self.assertEqual(names(), ["Where gold goes", "Net gold by week", "Best sellers", "Share sold by item"])
         L.run("FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gin', 'ch'); FA.Ledger.SaveReport('gout', 'kind')")
-        self.assertEqual(names()[4:], ["Gold in by character"])                # once, and one already saved isn't saved again
+        self.assertEqual(names()[4:], ["Gross gold by character"])                # once, and one already saved isn't saved again
         L.run("FA.Ledger.RemoveReport('gnet', 'week'); FA.Ledger.RemoveReport('sold', 'dow')")
-        self.assertEqual(names(), ["Where gold goes", "Best sellers", "Share sold by item", "Gold in by character"])
+        self.assertEqual(names(), ["Where gold goes", "Best sellers", "Share sold by item", "Gross gold by character"])
         L.run("for i = 1, 4 do local r = FA.Ledger.Reports()[1]; FA.Ledger.RemoveReport(r.m, r.g) end")
         self.assertEqual(names(), [])                                           # emptied stays empty: the first four don't come back
         self.assertEqual(L.eval("FA.Ledger.ReportName('pct', 'dow')"), "Share of auctions sold by day of the week")
@@ -6055,7 +6223,7 @@ class UILedgerReports(unittest.TestCase):
         rows = self.rows()
         self.assertEqual([(r.left, r.right) for r in rows[5:]], [("Share sold by item, the last 30 days", "0%"), ("Nothing in the last 30 days.", None)])
         L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'gin', 'ch'")
-        self.assertEqual(self.rows()[5].left, "Gold in by character, the last 30 days")   # one not saved goes by what it is
+        self.assertEqual(self.rows()[5].left, "Gross gold by character, the last 30 days")   # one not saved goes by what it is
 
     def test_the_words_and_the_rows_in_the_window(self):
         L.run("FA.ToggleLedger()")
@@ -6065,34 +6233,34 @@ class UILedgerReports(unittest.TestCase):
         name = lambda: L.eval("ForeverArmouryLedger.rep.name.text")
         menu = lambda: [L.eval("ForeverArmouryLedger.menu.words[%d].label.text" % i) for i in range(1, L.eval("ForeverArmouryLedger.menu.count") + 1)]
         pick = lambda i: L.run("ForeverArmouryLedger.menu.words[%d].scripts.OnClick()" % i)
-        self.assertEqual((label("measure"), label("group"), label("save"), name()), ("Show: Gold out", "By: kind", "Remove", "Where gold goes"))
+        self.assertEqual((label("measure"), label("group"), label("save"), name()), ("Show: Expenses", "By: kind", "Remove", "Where gold goes"))
         self.assertTrue(L.eval("ForeverArmouryLedger.rep.name.shown"))
         # By: the groupings this measure has, the one in force lit
         L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
         self.assertEqual(menu(), ["kind", "character", "day of the week", "week"])
         self.assertEqual(L.eval("ForeverArmouryLedger.menu.words[1].line.shown"), True)
         pick(2)
-        self.assertEqual((label("group"), label("save"), name()), ("By: character", "Save", "Gold out by character"))
+        self.assertEqual((label("group"), label("save"), name()), ("By: character", "Save", "Expenses by character"))
         self.assertFalse(L.eval("ForeverArmouryLedger.menu.shown"))
         # Show: every measure; one of the auctions' has items in place of kinds
         L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()")
-        self.assertEqual(menu(), ["Net gold", "Gold in", "Gold out", "Gold from auctions", "Auctions sold", "Auctions posted", "Share of auctions sold", "Deposits paid"])
+        self.assertEqual(menu(), ["Net gold", "Gross gold", "Expenses", "Gold from auctions", "Auctions sold", "Auctions posted", "Share of auctions sold", "Deposits paid"])
         pick(4)
         self.assertEqual((label("measure"), label("group")), ("Show: Gold from auctions", "By: character"))
         L.run("ForeverArmouryLedger.rep.group.scripts.OnClick()")
         self.assertEqual(menu(), ["item", "character", "day of the week", "week"])       # the list shorter or longer than the last is drawn whole
         pick(1)
         L.run("ForeverArmouryLedger.rep.measure.scripts.OnClick()"); pick(2)
-        self.assertEqual((label("measure"), label("group")), ("Show: Gold in", "By: kind"))   # back to gold: no items there
+        self.assertEqual((label("measure"), label("group")), ("Show: Gross gold", "By: kind"))   # back to gold: no items there
         # the name: typed and Enter saves the report under it; typed again renames it; nothing typed gives it its own name back
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return '  Where it |comes from  ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual((label("save"), name(), L.eval("FA.Ledger.Reports()[5].name")), ("Remove", "Where it comes from", "Where it comes from"))
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return string.rep('x', 90) end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
         self.assertEqual((L.eval("#FA.Ledger.Reports()"), len(name())), (5, 60))
         L.run("ForeverArmouryLedger.rep.name.GetText = function() return ' | ' end; ForeverArmouryLedger.rep.name.scripts.OnEnterPressed(ForeverArmouryLedger.rep.name)")
-        self.assertEqual(name(), "Gold in by kind")
+        self.assertEqual(name(), "Gross gold by kind")
         L.run("ForeverArmouryLedger.rep.name.text = 'half typed'; ForeverArmouryLedger.rep.name.scripts.OnEscapePressed(ForeverArmouryLedger.rep.name)")
-        self.assertEqual(name(), "Gold in by kind")                                      # Escape puts it back
+        self.assertEqual(name(), "Gross gold by kind")                                      # Escape puts it back
         L.run("ForeverArmouryLedger.rep.name.GetText = nil; ForeverArmouryLedger.rep.save.scripts.OnClick()")
         self.assertEqual((label("save"), L.eval("#FA.Ledger.Reports()")), ("Save", 4))
         # a saved report clicked
@@ -6140,7 +6308,7 @@ class UILedgerTab(unittest.TestCase):
         rows = self.rows()
         self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
             ("Up for sale now", "3 auctions", "asking 176g in all"), ("Undercut right now", "1 of 3", "2 checked so far"),
-            ("Sold, not yet collected", "1 auction", "50s before the auction house's cut"), ("Ending soon", "2 auctions", "within 2 hours")])
+            ("Sold, gold on its way", "47s 50c", "1 sale, after the 5% cut"), ("Ending soon", "2 auctions", "within 2 hours")])
         self.assertEqual(rows[4].left, "Your auctions right now")
         self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Undercut", "Cheapest", "Ending soon", "Columns", "Sections"])
         self.assertEqual(self.cells(rows[6]), ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
@@ -6154,6 +6322,79 @@ class UILedgerTab(unittest.TestCase):
         L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
         rows = self.rows()
         self.assertEqual((rows[0].right, rows[1].right, rows[6].left), ("0 auctions", "0 of 0", "Nothing up for sale on Bankalot."))
+
+    def test_the_tab_starts_a_row_of_its_own_past_the_screens_edge(self):
+        L.run("""ForeverArmouryLedgerTab.GetRight = function() return 1300 end
+          ForeverArmouryLedgerTab.GetEffectiveScale = function() return 1 end
+          UIParent.GetEffectiveScale = function() return 1 end; UIParent.GetRight = function() return 1280 end
+          FA.PlaceLedgerTab()""")
+        self.addCleanup(L.run, "ForeverArmouryLedgerTab.GetRight = nil; ForeverArmouryLedgerTab.GetEffectiveScale = nil; "
+                               "UIParent.GetEffectiveScale = nil; UIParent.GetRight = nil; FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.Tabs[1]"))
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "BOTTOMLEFT")
+        L.run("UIParent.GetRight = function() return 1920 end; FA.PlaceLedgerTab()")   # room: after the last tab, as before
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
+
+    def test_words_are_spaced_by_their_drawn_width(self):
+        # a font another addon swaps in draws wider: the words are measured, so they don't overlap
+        L.run("""local p = ForeverArmouryLedgerTabPage; p:Show(); p.view.scripts.OnSizeChanged()
+          for i = 1, 6 do p.rows[6].cells[i].GetStringWidth = function() return 100 end end
+          p.view.scripts.OnSizeChanged()""")
+        self.addCleanup(L.run, "local p = ForeverArmouryLedgerTabPage; for i = 1, 6 do p.rows[6].cells[i].GetStringWidth = nil end; p:Hide()")
+        self.assertEqual([L.eval("ForeverArmouryLedgerTabPage.rows[6].cells[%d].points[1][2]" % i) for i in (1, 2, 3)], [0, 120, 240])
+
+    def test_the_page_follows_a_resized_auction_house(self):
+        # an addon that makes the auction house smaller: the rows are as wide as the view, and the last can be scrolled to
+        L.run("""local v = ForeverArmouryLedgerTabPage.view
+          v.GetWidth = function() return 600 end; v.GetHeight = function() return 200 end
+          ForeverArmouryLedgerTabPage:Show(); v.scripts.OnSizeChanged()
+          ForeverArmouryLedgerTabPage.scripts.OnMouseWheel(nil, -50)""")
+        self.addCleanup(L.run, "local v = ForeverArmouryLedgerTabPage.view; v.GetWidth, v.GetHeight = nil, nil; ForeverArmouryLedgerTabPage:Hide()")
+        total = L.eval("ForeverArmouryLedgerTabPage.total")
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.scroll"), total - 200)
+        self.assertEqual(L.eval("ForeverArmouryLedgerTabPage.content.width"), 600)
+
+    def test_the_ledger_window_fits_the_screen(self):
+        # a size kept from a bigger screen is cut to this one, less a margin; the saved size is the one the window has
+        L.run("""if ForeverArmouryLedger and ForeverArmouryLedger:IsShown() then FA.ToggleLedger() end
+          FA.ToggleLedger(); FA.ToggleLedger()
+          FA.db.ledger.win.w, FA.db.ledger.win.h = 1400, 1100
+          BOUNDS = nil; ForeverArmouryLedger.SetResizeBounds = function(_, ...) BOUNDS = { ... } end
+          SIZE = nil; ForeverArmouryLedger.SetSize = function(_, w, h) SIZE = { w, h } end
+          UIParent.GetWidth = function() return 1187 end; UIParent.GetHeight = function() return 668 end
+          FA.ToggleLedger()""")
+        self.addCleanup(L.run, "UIParent.GetWidth = nil; UIParent.GetHeight = nil; ForeverArmouryLedger.SetResizeBounds = nil; ForeverArmouryLedger.SetSize = nil; "
+                               "FA.db.ledger.win.w, FA.db.ledger.win.h = 760, 520; ForeverArmouryLedger:Hide()")
+        self.assertEqual((L.eval("SIZE[1]"), L.eval("SIZE[2]")), (1167, 648))
+        self.assertEqual([L.eval("BOUNDS[%d]" % i) for i in range(1, 5)], [680, 360, 1167, 648])
+        # one that fits is left as it is
+        L.run("ForeverArmouryLedger:Hide(); FA.db.ledger.win.w, FA.db.ledger.win.h = 760, 520; FA.ToggleLedger()")
+        self.assertEqual((L.eval("SIZE[1]"), L.eval("SIZE[2]")), (760, 520))
+
+    def test_the_ledger_window_opens_over_the_page(self):
+        # the page is a layer above the auction house's; the window opened from it goes one above that, and back after
+        L.run("""FA.ToggleLedger(); FA.ToggleLedger()
+          LAYER = {}; ForeverArmouryLedger.SetFrameStrata = function(_, s) LAYER[#LAYER + 1] = s end
+          ForeverArmouryLedgerTabPage:Show(); FA.ToggleLedger()""")
+        self.addCleanup(L.run, "ForeverArmouryLedger.SetFrameStrata = nil; ForeverArmouryLedger:Hide()")
+        self.assertEqual(L.eval("LAYER[#LAYER]"), "DIALOG")
+        L.run("ForeverArmouryLedger:Hide(); ForeverArmouryLedgerTabPage:Hide(); FA.ToggleLedger()")
+        self.assertEqual(L.eval("LAYER[#LAYER]"), "MEDIUM")
+
+    def test_the_page_leaves_the_auctioneers_portrait_uncovered(self):
+        band, ground = L.eval("ForeverArmouryLedgerTabPage.band"), L.eval("ForeverArmouryLedgerTabPage.ground")
+        cx, cy, r = L.eval("ForeverArmouryLedgerTabPage.hole[1]"), L.eval("ForeverArmouryLedgerTabPage.hole[2]"), L.eval("ForeverArmouryLedgerTabPage.hole[3]")
+        w, h = band.points[1][2], band.height
+        self.assertEqual((w, h, ground.points[1][3]), (52, 30, -30))
+        rim = [tuple(x.values()) for x in L.eval("ForeverArmouryLedgerTabPage.rim").values()]
+        covered = set()
+        for x1, x2, y, hh in rim:
+            for yy in range(y, y + hh):
+                for xx in range(x1, x2): covered.add((xx, yy))
+        dist = lambda x, y: ((x + 0.5 - cx) ** 2 + (-(y + 0.5) - cy) ** 2) ** 0.5
+        self.assertFalse(any(dist(x, y) < r - 1 for x, y in covered))              # nothing laid over the ring
+        self.assertTrue(all((x, y) in covered for x in range(w) for y in range(h) if dist(x, y) > r + 1))   # and nothing of the game's showing beyond it
+        self.assertLess(len(rim), 60)
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
         made = L.eval("ForeverArmouryLedgerTab ~= nil")
@@ -6314,11 +6555,11 @@ class UILedgerHome(unittest.TestCase):
     def test_the_modules_it_starts_with(self):
         mods = self.mods()
         self.assertEqual([(m.key, m.col, m.row, m.across, m.down) for m in mods], [
-            ("net", 0, 0, 1, 1), ("hand", 1, 0, 1, 1), ("cin", 2, 0, 1, 1), ("cout", 3, 0, 1, 1),
+            ("hand", 0, 0, 1, 1), ("net", 1, 0, 1, 1), ("cin", 2, 0, 1, 1), ("cout", 3, 0, 1, 1),
             ("from", 0, 1, 2, 3), ("went", 2, 1, 2, 3), ("chars", 0, 4, 2, 2)])
         self.assertEqual([(m.rows[1].left, m.rows[1].right, m.rows[1].sub) for m in mods[:4]], [
-            ("Net gold", "+2g", "the last 30 days"), ("Gold on hand", "102g", "1 character"),
-            ("Gold in", "5g", "the last 30 days"), ("Gold out", "3g", "the last 30 days")])
+            ("Gold on hand", "102g", "1 character"), ("Net gold", "+2g", "the last 30 days"),
+            ("Gross gold", "5g", "the last 30 days"), ("Expenses", "3g", "the last 30 days")])
         self.assertEqual(self.lines(mods[4]), [("Where gold came from", None), ("Sold to vendors", "5g")])
         self.assertEqual(self.lines(mods[5]), [("Where it went", None), ("Bought from vendors", "2g"), ("Training", "1g")])
         self.assertEqual([round(mods[5].rows[i].bar, 2) for i in (2, 3)], [0.67, 0.33])
@@ -6327,11 +6568,41 @@ class UILedgerHome(unittest.TestCase):
         self.assertEqual([(round(m.x), m.y, round(m.w), m.h) for m in mods[:5]], [(0, 0, 163, 70), (187, 0, 163, 70), (374, 0, 163, 70), (561, 0, 163, 70), (0, 80, 350, 230)])
         self.assertEqual(L.eval("select(2, FA.LedgerModules(nil, 724))"), 6 * 80 - 10)
 
+    def test_one_day_and_custom_days(self):
+        L.run("FA.LedgerRows('home'); FA.db.ledger.win.days = 1")
+        self.assertEqual([(m.rows[1].left, m.rows[1].right, m.rows[1].sub) for m in self.mods()[1:4]], [
+            ("Net gold", "+2g", "the last day"), ("Gross gold", "5g", "the last day"), ("Expenses", "3g", "the last day")])
+        # the gold of two days ago, seen in custom days that hold it and not in ones that don't
+        L.run("NOW = NOW + 2 * 86400; EVENT('MERCHANT_SHOW'); PAY(70000); EVENT('MERCHANT_CLOSED')")
+        L.run("FA.ToggleLedger(); FA.db.ledger.win.days = 7; ForeverArmouryLedger.periods[6].scripts.OnClick()")
+        self.addCleanup(L.run, "FA.db.ledger.win.days = 30; if ForeverArmouryLedger:IsShown() then FA.ToggleLedger() end")
+        self.assertEqual(L.eval("FA.db.ledger.win.days"), -1)
+        self.assertEqual(L.eval("math.floor((FA.db.ledger.win.to - FA.db.ledger.win.from) / 86400 + 0.5)"), 6)   # started as the 7 days shown
+        self.assertTrue(L.eval("ForeverArmouryLedger.range.shown"))
+        name = lambda days_back: L.eval("(function(t) return tonumber(os.date('%%d', t)) .. ' ' .. os.date('%%b', t) end)(NOW - %d * 86400)" % days_back)
+        self.assertEqual(L.eval("ForeverArmouryLedger.range.to.label.text"), name(0))
+        self.assertEqual(L.eval("ForeverArmouryLedger.range.from.label.text"), name(6))
+        self.assertEqual(self.mods()[1].rows[1].right, "+9g")
+        self.assertEqual(self.mods()[1].rows[1].sub, name(6) + " to " + name(0))
+        # the end a day back: today's 7g is out, the 2g of two days ago in; the arrows can't go past today
+        L.run("ForeverArmouryLedger.range.to.scripts.OnMouseWheel(nil, -1)")
+        self.assertEqual(self.mods()[1].rows[1].right, "+2g")
+        L.run("for i = 1, 3 do ForeverArmouryLedger.range.to.scripts.OnMouseWheel(nil, 1) end")
+        self.assertEqual(L.eval("ForeverArmouryLedger.range.to.label.text"), name(0))
+        # the start moved past the end takes the end with it: one day, today
+        L.run("FA.db.ledger.win.from = FA.db.ledger.win.to; FA.RefreshLedger()")
+        self.assertEqual((self.mods()[1].rows[1].right, self.mods()[1].rows[1].sub), ("+7g", name(0)))
+        L.run("FA.db.ledger.win.to = FA.db.ledger.win.to - 86400; FA.db.ledger.win.from = FA.db.ledger.win.to; FA.RefreshLedger()")
+        self.assertEqual(self.mods()[1].rows[1].right, "+0c")
+        # a saved custom stretch that can't be is put back
+        L.run("FA.db.ledger.win.from = 'x'; FA.RefreshLedger()")
+        self.assertEqual(L.eval("FA.db.ledger.win.days"), 30)
+
     def test_net_gold_names_the_stretch_before(self):
         L.run("NOW = NOW + 31 * 86400; EVENT('MERCHANT_SHOW'); PAY(80000)")
-        self.assertEqual(self.mods()[0].rows[1].sub, "6g more than last month")
+        self.assertEqual(self.mods()[1].rows[1].sub, "6g more than last month")
         L.run("FA.db.ledger.win.days = 0")
-        self.assertEqual(self.mods()[0].rows[1].sub, "all time")
+        self.assertEqual(self.mods()[1].rows[1].sub, "all time")
 
     def test_the_other_modules(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); LIST(); OWNED[1].status = 1; LIST(); FA.Ledger.Seen(12360, 300000)")
@@ -6367,21 +6638,27 @@ class UILedgerHome(unittest.TestCase):
         self.assertEqual([tray[i].title for i in range(1, len(tray) + 1)], ["Gold on hand", "Latest gold", "Latest trades", "Earned from auctions", "Auctions sold", "Deposits paid",
                          "Time undercut", "Net gold each day", "Report: Where gold goes", "Report: Best sellers", "Report: Share sold by item"])
         home.Reset()
-        self.assertEqual(self.keys(), ["net", "hand", "cin", "cout", "from", "went", "chars"])
+        self.assertEqual(self.keys(), ["hand", "net", "cin", "cout", "from", "went", "chars"])
         self.assertEqual(self.mods()[0].across, 1)
+
+    def test_an_overview_kept_from_before_has_gold_on_hand_first_once(self):
+        L.run("FA.LedgerRows('home'); FA.db.ledger.win.home = { 'chars', 'net', 'cin', 'hand' }; FA.db.ledger.win.handFirst = nil")
+        self.assertEqual(self.keys(), ["chars", "hand", "cin", "net"])
+        L.run("FA.db.ledger.win.home = { 'net', 'hand' }")   # put back by the player afterwards: left so
+        self.assertEqual(self.keys(), ["net", "hand"])
 
     def test_a_drop_and_a_pull_of_the_corner_by_where_the_pointer_is(self):
         home = L.eval("FA.LedgerHome")
-        self.assertEqual((home.At(10, 10, 724), home.At(600, 30, 724), home.At(400, 200, 724), home.At(175, 30, 724), home.At(600, 400, 724)), ("net", "cout", "went", None, None))
-        self.assertTrue(home.Drop("chars", 200, 30, 724))        # onto Gold on hand
-        self.assertEqual(self.keys()[:3], ["net", "chars", "hand"])
+        self.assertEqual((home.At(10, 10, 724), home.At(600, 30, 724), home.At(400, 200, 724), home.At(175, 30, 724), home.At(600, 400, 724)), ("hand", "cout", "went", None, None))
+        self.assertTrue(home.Drop("chars", 200, 30, 724))        # onto Net gold
+        self.assertEqual(self.keys()[:3], ["hand", "chars", "net"])
         self.assertFalse(home.Drop("chars", 175, 30, 724))       # onto the gutter: nothing
         home.Reset()
-        self.assertTrue(home.Span("net", 300, 100, 724))         # the corner let go in the second slot across, the second down
+        self.assertTrue(home.Span("hand", 300, 100, 724))         # the corner let go in the second slot across, the second down
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (2, 2))
-        home.Span("net", 700, 40, 724)
+        home.Span("hand", 700, 40, 724)
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (4, 1))
-        home.Span("net", -50, -50, 724)
+        home.Span("hand", -50, -50, 724)
         self.assertEqual((self.mods()[0].across, self.mods()[0].down), (1, 1))   # never less than a slot
         self.assertFalse(home.Span("gone", 10, 10, 724))
 
@@ -6405,7 +6682,7 @@ class UILedgerHome(unittest.TestCase):
         # dragged: the pointer let go over the first module, read against the grid's top left
         L.run("ForeverArmouryLedger.GetEffectiveScale = function() return 2 end; ForeverArmouryLedger.content.GetLeft = function() return 100 end; ForeverArmouryLedger.content.GetTop = function() return 900 end")
         L.run("GetCursorPosition = function() return 2 * (100 + 20), 2 * (900 - 20) end; ForeverArmouryLedger.mods[3].scripts.OnDragStop()")
-        self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "net"))
+        self.assertEqual((L.eval("FA.db.ledger.win.home[1]"), L.eval("FA.db.ledger.win.home[2]")), ("cout", "hand"))
         L.run("GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); local was = FA.RefreshLedger; local n = 0; FA.RefreshLedger = function() n = n + 1 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp(); FA.RefreshLedger = was; CLICKED = n")
         self.assertEqual(L.eval("CLICKED"), 0)                                       # a click on the corner, no drag: nothing changes
         L.run("GetCursorPosition = function() return 2 * 100, 2 * 900 end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseDown(); GetCursorPosition = function() return 2 * (100 + 300), 2 * (900 - 100) end; ForeverArmouryLedger.mods[1].grip.scripts.OnMouseUp()")
@@ -6843,7 +7120,7 @@ class UILedgerRules(unittest.TestCase):
     def test_saved_settings_the_window_cant_use_are_put_right(self):
         L.run("FA.ToggleLedger(); local w = FA.db.ledger.win; w.days, w.tab, w.alpha, w.w, w.h = 14, 'nowhere', 0, 10, 10; FA.RefreshLedger()")
         w = L.eval("FA.db.ledger.win")
-        self.assertEqual((w.days, w.tab, w.alpha, w.w, w.h), (30, "home", 0.25, 560, 360))
+        self.assertEqual((w.days, w.tab, w.alpha, w.w, w.h), (30, "home", 0.25, 680, 360))
         L.run("local w = FA.db.ledger.win; w.alpha, w.w, w.h = 1, 760, 520; FA.ToggleLedger()")
 
     def test_a_name_being_typed_is_left_alone_and_the_lists_go_as_the_rows_scroll(self):
@@ -6877,7 +7154,8 @@ class UILedgerRules(unittest.TestCase):
     def test_a_row_used_again_keeps_no_width_from_before(self):
         L.run("FA.ToggleLedger(); ForeverArmouryLedger.tabs[2].scripts.OnClick()")
         L.run("ForeverArmouryLedger.rows[1].left:SetWidth(115); FA.RefreshLedger()")
-        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.width"), 0)
+        # a heading: as wide as the row less what stands at its right, not the 115 it was left with
+        self.assertEqual(L.eval("ForeverArmouryLedger.rows[1].left.width"), 716)
         L.run("FA.ToggleLedger()")
 
     def test_a_row_of_the_tab_takes_the_click(self):

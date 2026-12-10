@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0 (2026-12-09)
+- New: Fishing, off until you turn it on with /fa fishing on. One key puts on a lure, eats, casts and loots the bobber; a window counts the catch and the session. /fa fishing help lists its commands.
+
+## 0.7.2 (2026-12-09)
+- The Ledger shows the last day, and custom days: choose Custom, then set the first and last day with the arrows or the mouse wheel (Shift moves a week). Every tab follows them.
+- Gold out is now Expenses.
+- The Ledger's Overview: Gold in is now Gross gold, and Gold on hand comes first.
+- Gold mailed between your own characters no longer counts as gold in or out. The Gold tab lists it in grey; only the postage counts as spent. Mail already recorded is corrected.
+- The Ledger tab's "Sold, gold on its way" shows the gold coming to your mailbox, after the auction house's cut.
+- A stack that sells in part stays up with what is left of it.
+- The Ledger tab no longer covers the auctioneer's portrait.
+- Panels beside the talent, character and Legacy windows move to the window's left when the screen has no room on its right.
+- Drag a panel to put it where you like. /fa dock reset puts the panels back.
+- The Ledger window fits smaller screens and higher UI scales, and opens over the auction house's Ledger tab.
+- The Ledger's lists stay on the screen, and its lines stay sharp at every UI scale.
+- The Ledger's words are spaced by their real width, so fonts from other addons no longer overlap.
+- The Ledger tab follows an auction house resized by another addon, and starts its own row when other addons' tabs fill the screen.
+- The Legacy panel lists fewer perks on short screens instead of running off the bottom.
+- The FA button in the spell book no longer covers the maximise button.
+
 ## 0.7.1 (2026-12-09)
 - Fixed: the Ledger counting auctions you cancelled and posted again as sold.
 - Gold earned from auctions is now what your sale letters paid.
