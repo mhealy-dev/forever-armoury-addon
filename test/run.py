@@ -5537,6 +5537,53 @@ class Ledger(unittest.TestCase):
         L.run("COUNT = 0; local keep = FA.Refresh; FA.Refresh = function() COUNT = COUNT + 1 end; EVENT('MERCHANT_SHOW'); PAY(5); FLUSH(); FA.Refresh = keep")
         self.assertEqual(L.eval("COUNT"), 0)
 
+    def test_gold_mailed_to_another_character_is_moved_not_spent(self):
+        L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
+        # the game sets the letter's gold, then sends it; the gold and the 30c postage go together
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(450000); FA.Ledger.MailSent('bongar'); PAY(-450030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(-1 + self.count()), ("transfer", -450000, "Bongar-Stormforge", None))
+        self.assertEqual(self.gold(), ("mail", -30, None, None))
+        self.assertEqual(L.eval("FA.Ledger.Words(GOLD(#FA.db.ledger.gold - 1))"), "To Bongar")
+        sum = L.eval("FA.Ledger.Totals(7)")
+        self.assertEqual((sum.earned, sum.spent), (0, 30))   # the postage is spent; the gold is still the account's
+        # to somebody else it is gold out, as before
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # a letter with no gold on it is only postage
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(0); FA.Ledger.MailSent('Bongar'); PAY(-30); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(), ("mail", -30, None, None))
+
+    def test_gold_taken_from_another_characters_letter_is_moved_not_earned(self):
+        L.run("""FA.db.ledger.chars['Bongar-Stormforge'] = 5
+          MAILS = { { 'Bongar', 450000 }, { 'Stranger', 2000 }, { 'Bongar-Stormforge', 100 } }
+          function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
+        self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); FA.Ledger.MailTaken(1); PAY(450000)")
+        self.assertEqual(self.gold(), ("transfer", 450000, "Bongar-Stormforge", None))
+        self.assertEqual(L.eval("FA.Ledger.Words(GOLD())"), "From Bongar")
+        L.run("FA.Ledger.MailTaken(2); PAY(2000)")
+        self.assertEqual(self.gold(), ("mail", 2000, None, None))
+        L.run("FA.Ledger.MailTaken(3); PAY(100); EVENT('MAIL_CLOSED')")   # a name with its realm
+        self.assertEqual(self.gold()[0], "transfer")
+        self.assertEqual(L.eval("FA.Ledger.Totals(7).earned"), 2000)
+        self.assertEqual(L.eval("FA.Ledger.Daily(1)[1].net"), 2000)
+        self.assertEqual(L.eval("FA.Ledger.Report('gin', 'cat', 7).total"), 2000)
+
+    def test_gold_mailed_between_characters_before_is_put_right_once(self):
+        L.run("""local g = FA.db.ledger.gold
+          for i = #g, 1, -1 do g[i] = nil end
+          g[1] = { t = NOW - 7200, ch = 'Ugnar', cat = 'mail', amt = -450030 }
+          g[2] = { t = NOW - 3600, ch = 'Maltheus', cat = 'mail', amt = -60 }
+          g[3] = { t = NOW - 1800, ch = 'Latoosha', cat = 'mail', amt = 450000 }
+          g[4] = { t = NOW - 900, ch = 'Latoosha', cat = 'mail', amt = 50088 }
+          FA.db.ledger.moved = nil; FA.Ledger.Init()""")
+        rows = [L.eval("FA.db.ledger.gold[%d]" % i) for i in range(1, 6)]
+        self.assertEqual([(r.ch, r.cat, r.amt, r.note) for r in rows], [
+            ("Ugnar", "transfer", -450000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Maltheus", "mail", -60, None),
+            ("Latoosha", "transfer", 450000, "Ugnar"), ("Latoosha", "mail", 50088, None)])
+        L.run("FA.db.ledger.gold[5].cat = 'mail'; FA.db.ledger.gold[6] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50118 }; FA.Ledger.Init()")
+        self.assertEqual(L.eval("FA.db.ledger.gold[6].cat"), "mail")   # once: lines written since are left as they are
+
 
 class UILedger(unittest.TestCase):
     """LedgerUI.lua against the mock of the frame API: each page's rows, the columns they stand in, and the window's controls."""

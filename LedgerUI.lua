@@ -127,7 +127,7 @@ local MODS = {
   end },
   look = { "Latest gold", 2, 3, function(ch, d)
     local log, list = Ledger.Log(d, ch), {}
-    for i = 1, math.min(#log, 12) do list[i] = { name = Ledger.Words(log[i]), amt = 0, text = signed(log[i].amt), color = log[i].amt < 0 and C.bad or C.good } end
+    for i = 1, math.min(#log, 12) do list[i] = { name = Ledger.Words(log[i]), amt = 0, text = signed(log[i].amt), color = log[i].cat == "transfer" and C.mut or (log[i].amt < 0 and C.bad or C.good) } end
     local rows = listRows("Latest gold", list, 0)
     for _, r in ipairs(rows) do r.bar = nil end
     return rows
@@ -286,7 +286,7 @@ function PAGE.gold(rows, ch)
   if #log == 0 then rows[#rows + 1] = { kind = "note", left = "Nothing in " .. SPAN[win().days] .. "." } end
   for i = 1, math.min(#log, 400) do
     local e = log[i]
-    rows[#rows + 1] = { kind = "line", left = Ledger.Words(e), sub = when(e.t) .. "  " .. short(e.ch), right = signed(e.amt), color = e.amt < 0 and C.bad or C.good }
+    rows[#rows + 1] = { kind = "line", left = Ledger.Words(e), sub = when(e.t) .. "  " .. short(e.ch), right = signed(e.amt), color = e.cat == "transfer" and C.mut or (e.amt < 0 and C.bad or C.good) }
   end
 end
 function PAGE.trades(rows, ch)

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.2 (2026-12-09)
+- Gold mailed between your own characters no longer counts as gold in or out. The Gold tab lists it in grey; only the postage counts as spent. Mail already recorded is corrected.
 - The Ledger tab's "Sold, gold on its way" shows the gold coming to your mailbox, after the auction house's cut.
 - A stack that sells in part stays up with what is left of it.
 - The Ledger tab no longer covers the auctioneer's portrait.
