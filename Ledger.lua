@@ -33,6 +33,8 @@ Ledger.CATS = {
   { key = "vendor", inn = "Sold to vendors", out = "Bought from vendors" },
   { key = "trades", inn = "Trades", out = "Trades" },
   { key = "mail", inn = "Mail", out = "Postage and mail" },
+  -- gold one of the account's characters mailed another: written down, but neither earned nor spent
+  { key = "transfer", inn = "From your characters", out = "To your characters" },
   { key = "repair", inn = "Repairs", out = "Repairs" },
   { key = "training", inn = "Training", out = "Training" },
   { key = "flights", inn = "Flights", out = "Flights" },
@@ -63,7 +65,21 @@ local function now() return GetTime and GetTime() or 0 end
 local function mark(key, note, item) soon[key] = { till = now() + GRACE, note = note, item = item } end
 local function fresh(key) local s = soon[key]; if s and s.till >= now() then return s end soon[key] = nil end
 
-function Ledger.Reset() open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
+local sendMoney, sending = 0, nil   -- the gold put on the letter being written; the letter sent, while its gold is taken
+function Ledger.Reset() sendMoney, sending = 0, nil; open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
+
+--[[ Whether a name the mailbox gives ("Name", or "Name-Realm" from another realm) is one of the account's characters
+     the Ledger has seen; their names as kept ("Name-Realm"). ]]
+function Ledger.Own(name)
+  if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then return nil end
+  name = name:gsub("%s", "")
+  local realm = Ledger.Char():match("%-(.+)$")   -- none where the game gives no realm's name: then names are kept bare
+  if realm and not name:find("-", 1, true) then name = name .. "-" .. realm:gsub("%s", "") end
+  local chars = FA.db and type(FA.db.ledger) == "table" and type(FA.db.ledger.chars) == "table" and FA.db.ledger.chars or {}
+  for ch in pairs(chars) do
+    if type(ch) == "string" and ch:gsub("%s", ""):lower() == name:lower() then return ch end
+  end
+end
 
 function Ledger.Char()
   local name = UnitName and UnitName("player") or "?"
@@ -92,6 +108,36 @@ function Ledger.Init()
   -- written by a build that took every auction gone from the list for sold: one put up again within minutes was cancelled
   for _, rec in ipairs(db.ledger.auctions) do
     if rec.out == "sold" and rec.guess and not rec.got and reposted(rec, db.ledger.auctions) then rec.out, rec.guess = "cancelled", nil end
+  end
+  -- written by a build that took gold mailed between the account's characters for gold spent and earned: a letter's
+  -- gold taken from the mailbox that another character sent (its gold out less the 30c postage, at most a month
+  -- before) was moved, not earned. The pairs are made once.
+  if not db.ledger.moved then
+    db.ledger.moved = true
+    local gold, used = db.ledger.gold, {}
+    for i, inn in ipairs(gold) do
+      if inn.cat == "mail" and inn.amt > 0 then
+        for j = 1, i - 1 do
+          local out = gold[j]
+          local postage = out.cat == "mail" and not used[out] and out.ch ~= inn.ch and -out.amt - inn.amt
+          if postage and postage >= 0 and postage <= 100 and inn.t - out.t <= 30 * 86400 then
+            used[out] = true
+            inn.cat, inn.note = "transfer", out.ch
+            out.cat, out.amt, out.note = "transfer", -inn.amt, inn.ch
+            if postage > 0 then out.postage = postage end
+            break
+          end
+        end
+      end
+    end
+    -- the postage stays spent: a line of its own beside the gold sent
+    for i = #gold, 1, -1 do
+      local e = gold[i]
+      if e.postage then
+        table.insert(gold, i + 1, { t = e.t, ch = e.ch, cat = "mail", amt = -e.postage, note = "Postage" })
+        e.postage = nil
+      end
+    end
   end
   local oldest = math.floor((time and time() or 0) / 86400) - 90
   for item, days in pairs(db.ledger.prices) do
@@ -164,6 +210,8 @@ function Ledger.Why(delta)
   if open.mail then
     s = fresh("invoice")
     if s then soon.invoice = nil; return "auctions", s.note, s.item end
+    s = fresh("transfer")
+    if s and delta > 0 then soon.transfer = nil; return "transfer", s.note end
     return "mail"   -- out: postage, gold sent or a C.O.D. paid; the game doesn't say which
   end
   if fresh("loot") and delta > 0 then return "loot" end
@@ -217,7 +265,22 @@ function Ledger.MailTaken(index)
     -- the house's cut as the letter states it, kept for the character: the share of the sale price it takes
     if bid >= 100 then data().cuts = data().cuts or {}; data().cuts[Ledger.Char()] = cut / bid end
     paid(item, bid + (tonumber(deposit) or 0) - cut, bid)
+    return
   end   -- a "buyer" invoice is an item bought: its letter has the item and no gold
+  -- gold another of the account's characters sent: moved, not earned
+  if not GetInboxHeaderInfo then return end
+  local _, _, sender = GetInboxHeaderInfo(index)   -- its gold may read 0 already: the gain that follows says how much
+  local own = Ledger.Own(sender)
+  if own then mark("transfer", own) end
+end
+
+--[[ A letter sent: the gold put on it (SetSendMailMoney comes just before SendMail), when it goes to one of the
+     account's characters, is the next gold out, less the postage. ]]
+function Ledger.SetSendMoney(copper) sendMoney = tonumber(copper) or 0 end
+function Ledger.MailSent(to)
+  local own = sendMoney > 0 and Ledger.Own(to)
+  sending = own and { to = own, left = sendMoney, till = now() + GRACE } or nil
+  sendMoney = 0
 end
 
 local TRADE_DONE = ERR_TRADE_COMPLETE or "Trade complete."
@@ -476,8 +539,18 @@ function Ledger.OnEvent(event, a, b, c)
   if event == "PLAYER_MONEY" or event == "PLAYER_ENTERING_WORLD" then
     local have = GetMoney()
     if event == "PLAYER_MONEY" and last and have ~= last then
-      local cat, note, item = Ledger.Why(have - last)
-      Ledger.Add(cat, have - last, note, item)
+      local delta = have - last
+      if delta < 0 and sending and sending.till >= now() then   -- gold mailed to another character, apart from the postage
+        local part, to = math.min(sending.left, -delta), sending.to
+        sending.left = sending.left - part
+        if sending.left <= 0 then sending = nil end
+        Ledger.Add("transfer", -part, to)
+        delta = delta + part
+      end
+      if delta ~= 0 then
+        local cat, note, item = Ledger.Why(delta)
+        Ledger.Add(cat, delta, note, item)
+      end
       if FA.RefreshLedger then FA.RefreshLedger() end
     end
     last = have
@@ -538,6 +611,8 @@ function Ledger.Hook()
   if RepairAllItems then hooksecurefunc("RepairAllItems", function() mark("repair") end) end
   if TakeInboxMoney then hooksecurefunc("TakeInboxMoney", Ledger.MailTaken) end
   if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", Ledger.MailTaken) end
+  if SetSendMailMoney then hooksecurefunc("SetSendMailMoney", Ledger.SetSendMoney) end
+  if SendMail then hooksecurefunc("SendMail", Ledger.MailSent) end
   if C_AuctionHouse and C_AuctionHouse.CancelAuction then hooksecurefunc(C_AuctionHouse, "CancelAuction", Ledger.CancelAsked) end
   for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity" }) do   -- the deposit is the next gold out
     if C_AuctionHouse and C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() mark("post") end) end
@@ -554,7 +629,7 @@ function Ledger.Totals(days, ch, before)
   local since, till = sinceOf(days, before and days or 0), before and sinceOf(days) or nil
   local sum = { earned = 0, spent = 0, net = 0, inn = {}, out = {} }
   for _, e in ipairs(data().gold) do
-    if within(e, since, ch) and (not till or e.t < till) then
+    if within(e, since, ch) and (not till or e.t < till) and e.cat ~= "transfer" then   -- gold moved between characters is neither
       if e.amt > 0 then sum.earned = sum.earned + e.amt; sum.inn[e.cat] = (sum.inn[e.cat] or 0) + e.amt
       else sum.spent = sum.spent - e.amt; sum.out[e.cat] = (sum.out[e.cat] or 0) - e.amt end
     end
@@ -618,6 +693,7 @@ function Ledger.Words(e)
   local text = e.note or Ledger.CatName(e.cat, e.amt)
   if e.item then text = text .. ": " .. e.item end
   if e.cat == "trades" and e.note then text = (e.amt > 0 and "From " or "To ") .. e.note end
+  if e.cat == "transfer" and e.note then text = (e.amt > 0 and "From " or "To ") .. (e.note:match("^[^-]+") or e.note) end
   return text
 end
 
@@ -808,7 +884,7 @@ function Ledger.Daily(days, ch)
     at[date("%Y%m%d", t)] = d
   end
   for _, e in ipairs(data().gold) do
-    local d = (not ch or e.ch == ch) and at[date("%Y%m%d", e.t)]
+    local d = (not ch or e.ch == ch) and e.cat ~= "transfer" and at[date("%Y%m%d", e.t)]
     if d then d.net = d.net + e.amt end
   end
   return list
@@ -851,10 +927,12 @@ function Ledger.Report(m, g, days, ch)
   local total, ended = 0, 0
   if measure.of == "gold" then
     for _, e in ipairs(Ledger.Log(days, ch, nil, m == "gin" and "inn" or (m == "gout" and "out" or nil))) do
-      local value = m == "gout" and -e.amt or e.amt
-      local name, order = groupOf(g, e.t, e.ch, Ledger.CatName(e.cat, e.amt))
-      add(name, order, value)
-      total = total + value
+      if e.cat ~= "transfer" then   -- gold moved between the account's characters is neither earned nor spent
+        local value = m == "gout" and -e.amt or e.amt
+        local name, order = groupOf(g, e.t, e.ch, Ledger.CatName(e.cat, e.amt))
+        add(name, order, value)
+        total = total + value
+      end
     end
   else
     for _, rec in ipairs(Ledger.Auctions(days, ch)) do
