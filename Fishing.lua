@@ -916,9 +916,12 @@ local function boot()
     P.next = text("GameFontDisableSmall", 10, -54, W - 20)
 
     -- Lure and Food: whether the key puts them on (click to switch), and how long what is on has left
+    -- sized for their words ("Lure off (3:54)" the longest), the pair centred
+    local STEP_W, STEP_GAP = 100, 8
+    local stepX = (W - 2 * STEP_W - STEP_GAP) / 2
     local function stepButton(field, x, tip)
       local b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-      b:SetSize((W - 26) / 2, 20); b:SetPoint("TOPLEFT", x, -70)
+      b:SetSize(STEP_W, 20); b:SetPoint("TOPLEFT", x, -70)
       b:SetScript("OnClick", function()
         if DB[field] == "off" then DB[field] = DB[field .. "Last"] or "auto" else DB[field .. "Last"] = DB[field]; DB[field] = "off" end
         if field == "lure" then skipLure = false; lureTries = 0 else skipFood = false; foodTries = 0 end
@@ -934,8 +937,8 @@ local function boot()
       b:SetScript("OnLeave", function() GameTooltip:Hide() end)
       return b
     end
-    P.lureBtn = stepButton("lure", 10, "Lure: whether the fishing key puts a lure on\nthe pole when there is none.")
-    P.foodBtn = stepButton("food", 16 + (W - 26) / 2, "Food: whether the fishing key eats fishing food\nwhen you aren't Well Fed.")
+    P.lureBtn = stepButton("lure", stepX, "Lure: whether the fishing key puts a lure on\nthe pole when there is none.")
+    P.foodBtn = stepButton("food", stepX + STEP_W + STEP_GAP, "Food: whether the fishing key eats fishing food\nwhen you aren't Well Fed.")
     P.lure, P.food = P.lureBtn, P.foodBtn       -- the buttons carry the timers
 
     -- skill: your own, what gear and consumables add, and the two together
