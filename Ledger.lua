@@ -213,7 +213,10 @@ function Ledger.MailTaken(index)
   if kind == "seller" and item then
     mark("invoice", "Sold", item)
     local _, _, _, bid, _, deposit, cut = GetInboxInvoiceInfo(index)
-    paid(item, (tonumber(bid) or 0) + (tonumber(deposit) or 0) - (tonumber(cut) or 0), tonumber(bid))
+    bid, cut = tonumber(bid) or 0, tonumber(cut) or 0
+    -- the house's cut as the letter states it, kept for the character: the share of the sale price it takes
+    if bid >= 100 then data().cuts = data().cuts or {}; data().cuts[Ledger.Char()] = cut / bid end
+    paid(item, bid + (tonumber(deposit) or 0) - cut, bid)
   end   -- a "buyer" invoice is an item bought: its letter has the item and no gold
 end
 
@@ -282,10 +285,30 @@ function Ledger.ReadOwned()
   if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then return end
   Ledger.NameAuctions()
   local list, ch, t, seen = data().auctions, Ledger.Char(), time(), {}
+  local rows, up, incoming, raw = {}, {}, {}, {}
   for i = 1, AH.GetNumOwnedAuctions() or 0 do
     local o = AH.GetOwnedAuctionInfo(i)
     if o and o.auctionID then
-      seen[o.auctionID] = true
+      rows[#rows + 1] = o
+      if o.status ~= 1 then up[o.auctionID] = true end
+      if #raw < 40 then raw[#raw + 1] = { a = o.auctionID, id = o.itemKey and o.itemKey.itemID, s = o.status, q = o.quantity, b = tonumber(o.buyoutAmount), tl = o.timeLeftSeconds } end
+    end
+  end
+  data().lastList = { t = t, ch = ch, rows = raw }   -- the list as the game last gave it, for when a figure has to be explained
+  for _, o in ipairs(rows) do
+    seen[o.auctionID] = true
+    if o.status == 1 then
+      -- A sale: the game lists it, apart from what is still up, until its gold goes to the mailbox (within the hour).
+      -- Part of a stack sold is a row of its own, the rest of the stack staying up; only a stack none of which is up
+      -- any more is sold as a whole. A sale is never taken for an auction posted.
+      local id = o.itemKey and o.itemKey.itemID
+      local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id) or ("Item " .. tostring(id))
+      local rec = auctionById(o.auctionID, ch)
+      -- the sale's share of its stack's deposit, which its letter gives back
+      local dep = rec and rec.dep and rec.qty and rec.qty > 0 and math.floor(rec.dep * math.min(1, (o.quantity or 1) / rec.qty) + 0.5) or 0
+      incoming[#incoming + 1] = { name = name, id = id, qty = o.quantity or 1, amt = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, dep = dep, by = t + (tonumber(o.timeLeftSeconds) or 3600) }
+      if rec and not up[o.auctionID] and (not rec.out or rec.guess) then finish(rec, "sold") end
+    else
       local rec = auctionById(o.auctionID, ch)
       if not rec then
         local id = o.itemKey and o.itemKey.itemID
@@ -305,11 +328,13 @@ function Ledger.ReadOwned()
         end
       end
       -- listed after all: an ending that was only worked out (another auction house's list, a list that came empty) is taken back
-      if rec.out and rec.guess and o.status ~= 1 then rec.out, rec.done, rec.guess = nil, nil, nil end
+      if rec.out and rec.guess then rec.out, rec.done, rec.guess = nil, nil, nil end
       if o.timeLeftSeconds then rec.ends = t + o.timeLeftSeconds end
-      if not rec.out and o.status == 1 then finish(rec, "sold") end
+      rec.left = (o.quantity and o.quantity ~= rec.qty) and o.quantity or nil   -- what is left of a stack sold in part
     end
   end
+  data().incoming = data().incoming or {}
+  data().incoming[ch] = incoming
   if AH.HasFullOwnedAuctionResults and not AH.HasFullOwnedAuctionResults() then return end   -- part of the list: nothing can be called gone
   for i = #list, 1, -1 do
     local rec = list[i]
@@ -917,20 +942,45 @@ function Ledger.Live(ch)
   return rows
 end
 
---[[ Them summed: { up, asking, checked, under, soon = ending within two hours, waiting = sold and not yet collected, owed }. ]]
+--[[ Them summed: { up, asking, checked, under, soon = ending within two hours, waiting = sales the game lists whose gold is on its way, owed = their gold }. ]]
+--[[ How many of a stack are still up. ]]
+function Ledger.Left(rec) return rec.left or rec.qty or 1 end
+
+--[[ The sales the game lists as made, whose gold is on its way to the mailbox: { name, id, qty, amt, by = when it is due }. ]]
+function Ledger.Incoming(ch)
+  local out, t = {}, time()
+  for who, rows in pairs(data().incoming or {}) do
+    if (not ch or who == ch) and type(rows) == "table" then
+      for _, r in ipairs(rows) do if type(r) == "table" and (r.by or 0) > t then out[#out + 1] = r end end
+    end
+  end
+  return out
+end
+
+--[[ The share of a sale the auction house keeps: the character's, as its last sale letter stated it, else 5%. The second
+     value is true when it is the letter's. ]]
+Ledger.CUT = 0.05
+function Ledger.CutRate(ch)
+  local rate = (data().cuts or {})[ch or Ledger.Char()]
+  if type(rate) == "number" and rate >= 0 and rate < 1 then return rate, true end
+  return Ledger.CUT, false
+end
+--[[ What a sale's letter will carry: its price less the cut, and its deposit back. ]]
+function Ledger.AfterCut(amt, dep, ch) return math.floor(amt * (1 - (Ledger.CutRate(ch))) + 0.5) + (dep or 0) end
+
 function Ledger.LiveSum(ch)
   local sum, t = { up = 0, asking = 0, checked = 0, under = 0, soon = 0, waiting = 0, owed = 0 }, time()
   for _, rec in ipairs(Ledger.Auctions(nil, ch)) do
     if not rec.out then
-      sum.up, sum.asking = sum.up + 1, sum.asking + rec.price * (rec.qty or 1)
+      sum.up, sum.asking = sum.up + 1, sum.asking + rec.price * Ledger.Left(rec)
       local standing = Ledger.Standing(rec)
       if standing then sum.checked = sum.checked + 1 end
       if standing == "undercut" then sum.under = sum.under + 1 end
       if rec.ends and rec.ends - t <= 7200 then sum.soon = sum.soon + 1 end
-    elseif rec.out == "sold" and not rec.got then
-      sum.waiting, sum.owed = sum.waiting + 1, sum.owed + rec.price * (rec.qty or 1)
     end
   end
+  sum.net = 0
+  for _, r in ipairs(Ledger.Incoming(ch)) do sum.waiting, sum.owed, sum.net = sum.waiting + 1, sum.owed + r.amt, sum.net + Ledger.AfterCut(r.amt, r.dep, ch) end
   return sum
 end
 

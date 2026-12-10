@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 (2026-12-09)
+- The Ledger tab's "Sold, gold on its way" shows the gold coming to your mailbox, after the auction house's cut.
+- A stack that sells in part stays up with what is left of it.
+- The Ledger tab no longer covers the auctioneer's portrait.
+
 ## 0.7.1 (2026-12-09)
 - Fixed: the Ledger counting auctions you cancelled and posted again as sold.
 - Gold earned from auctions is now what your sale letters paid.
