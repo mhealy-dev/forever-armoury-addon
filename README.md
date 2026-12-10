@@ -116,7 +116,7 @@ Every action takes a key press of your own; the part only decides what the next 
 - Caught, Got away and Per hour.
 - The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
 - Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
-- One icon per kind of catch with the session's count, and a list of totals with what all of each kind fetch on the right (Auctionator's price; grey: the vendor's; "to open" for a clam or crate).
+- One icon per kind of catch with the session's count, and a list of totals with what all of each kind fetch on the right (Auctionator's price; grey: the vendor's; "to open" for a clam or crate). A locked chest is worth its auction price if it has one; otherwise it says "locked", adds nothing and is noted on the Total caught line, since it has to be unlocked, often on another character.
 - Every line has its width: text that doesn't fit ends in "..." instead of running past the edge.
 
 **Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.

@@ -574,15 +574,22 @@ local function boot()
   end
   -- A clam, a crate or a trunk is there to be opened: it counts for nothing itself, and what is in
   -- it counts once it is opened. Told by the "<Right Click to Open>" line of its tooltip.
+  -- A locked chest ("Locked" in its tooltip) is opened only once a rogue or a key has unlocked it, often
+  -- on another character: it is worth its auction price if it has one, otherwise nothing, and said to be locked.
   local OPEN_LINE = ITEM_OPENABLE or "<Right Click to Open>"
+  local LOCKED_LINE = LOCKED or "Locked"
   local openable = {}
-  local function isOpenable(link)
+  -- "open", "locked" or false
+  local function opening(link)
     if openable[link] ~= nil then return openable[link] end
     local found = false
     local ok, lines = pcall(tooltipLines, "link", link)
     if ok and type(lines) == "table" then
       for _, t in ipairs(lines) do
-        if type(t) == "string" and (t == OPEN_LINE or t:find("Right Click to Open", 1, true)) then found = true end
+        if type(t) == "string" then
+          if t == LOCKED_LINE then found = "locked"
+          elseif not found and (t == OPEN_LINE or t:find("Right Click to Open", 1, true)) then found = "open" end
+        end
       end
       if #lines > 1 then openable[link] = found end      -- kept once the tooltip was really there
     end
@@ -590,9 +597,10 @@ local function boot()
   end
   -- The prices are looked up again only when the catch changes, or every 30 seconds for new scans.
   local VALUE_EVERY = 30
-  local valueKey, valueAt, valueTotal, valueVendor, valueClosed
-  -- each kind's price as last looked up, by name: { each = copper, from = "ah" | "vendor" | "open" }
+  local valueKey, valueAt, valueWas
+  -- each kind's price as last looked up, by name: { each = copper, from = "ah" | "vendor" | "open" | "locked" }
   local each = {}
+  -- What the catch fetches, how many kinds at the vendor's price, how many to open and how many locked.
   local function sessionValue()
     local api = Auctionator and Auctionator.API and Auctionator.API.v1
     if not (api and api.GetAuctionPriceByItemLink) then return nil end
@@ -601,22 +609,23 @@ local function boot()
     for name, f in pairs(S().fish) do parts[#parts + 1] = name .. "=" .. f.n end
     table.sort(parts)
     local key = tostring(S()) .. ":" .. table.concat(parts, ",")
-    if key == valueKey and GetTime() - valueAt < VALUE_EVERY then return valueTotal, valueVendor, valueClosed end
-    local total, vendor, closed = 0, 0, 0
+    if key == valueKey and GetTime() - valueAt < VALUE_EVERY then return unpack(valueWas) end
+    local total, vendor, closed, locked = 0, 0, 0, 0
     each = {}
     for name, f in pairs(S().fish) do
+      local kind = f.link and opening(f.link)
       local ok, price
-      if f.link and isOpenable(f.link) then
+      if f.link and kind ~= "open" then ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link) end
+      local priced = ok and type(price) == "number" and price > 0
+      if kind == "open" then
         closed = closed + f.n
-        each[name] = { each = 0, from = "open" }
-      elseif f.link then
-        ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link)
-      end
-      if f.link and isOpenable(f.link) then
-        -- nothing: worth what is in it
-      elseif ok and type(price) == "number" and price > 0 then
+        each[name] = { each = 0, from = "open" }         -- worth what is in it
+      elseif priced then
         total = total + price * f.n
         each[name] = { each = price, from = "ah" }
+      elseif kind == "locked" then
+        locked = locked + f.n
+        each[name] = { each = 0, from = "locked" }
       elseif f.link then
         local sell = tonumber(select(11, (C_Item and C_Item.GetItemInfo or GetItemInfo)(f.link))) or 0
         total = total + sell * f.n
@@ -624,8 +633,8 @@ local function boot()
         each[name] = { each = sell, from = "vendor" }
       end
     end
-    valueKey, valueAt, valueTotal, valueVendor, valueClosed = key, GetTime(), total, vendor, closed
-    return total, vendor, closed
+    valueKey, valueAt, valueWas = key, GetTime(), { total, vendor, closed, locked }
+    return total, vendor, closed, locked
   end
 
   -- the lure on the pole and how long it has left
@@ -706,7 +715,7 @@ local function boot()
     else
       P.skill:SetText("Fishing not learned"); P.skillFrom:SetText("")
     end
-    local value, vendor, closed = sessionValue()      -- before the lines: it looks up each kind's price
+    local value, vendor, closed, locked = sessionValue()      -- before the lines: it looks up each kind's price
     if not value then each = {} end
     local used = 0
     for i = 1, LINES do
@@ -718,6 +727,7 @@ local function boot()
         local e = each[row.name]
         if not e then price:SetText("")
         elseif e.from == "open" then price:SetText("|cff999999to open|r")
+        elseif e.from == "locked" then price:SetText("|cff999999locked|r")
         elseif e.from == "vendor" then price:SetText("|cff999999" .. (e.each > 0 and money(e.each * row.n) or "-") .. "|r")
         else price:SetText(money(e.each * row.n)) end      -- what all of that kind caught fetches
         price:Show()
@@ -737,6 +747,7 @@ local function boot()
       P.hourly:SetText(s.elapsed > 60 and (money(value / s.elapsed * 3600) .. " /hr") or "")
       if vendor > 0 then note = note .. "  |cff999999(" .. vendor .. " at vendor)|r" end
       if closed > 0 then note = note .. "  |cff999999(" .. closed .. " to open)|r" end
+      if locked > 0 then note = note .. "  |cff999999(" .. locked .. " locked)|r" end
     end
     P.total:SetText(("Total caught |cffffffff%d|r"):format(s.total or 0) .. note)
     if not s.recent then      -- a session from before the row was kept by kind: the most caught first

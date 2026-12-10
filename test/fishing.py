@@ -362,8 +362,13 @@ inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
 items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
+items[13918] = { "Reinforced Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+items[13875] = { "Ironbound Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+prices[13875] = 900
 """ + START + r"""
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
+loot = { { 13918, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13875, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 6358, 3 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 7973, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 5523, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -374,7 +379,10 @@ for i, t in ipairs(strings) do if rawget(t, "text") == "|T134400:14|t Oily Black
 check(line > 0 and rawget(strings[line + 1], "text") == "1500c", "the line's price is all three: " .. tostring(line > 0 and rawget(strings[line + 1], "text")))
 check(shown("|cff999999to open|r"), "a clam is to open")
 check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
-check(shown("Value 1525c"), "the value")
+check(shown("|cff999999locked|r"), "a locked chest with no auction price is locked")
+check(shown("(1 locked)"), "and noted")
+check(shown("900c"), "a locked chest with an auction price is worth it")
+check(shown("Value 2425c"), "the value: " .. tostring(shown("Value")))
 """,
 
 "mini: one icon shows what the key does next": r"""
