@@ -153,6 +153,11 @@ function LootSlot() end
 function IsFishingLoot() return fishingLoot end
 function GetLootSourceInfo() return "GameObject-0-1" end
 function GetCoinTextureString(c) return c .. "c" end
+function GetItemIcon(id) return "icon" .. id end
+-- a frame by the text on it, colour codes left out (the window's buttons have no names)
+function plain(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function speakerButton() for _, f in ipairs(frames) do if rawget(f, "waves") then return f end end end
+function button(prefix) for _, f in ipairs(frames) do if f.scripts.OnClick and plain(f.text):sub(1, #prefix) == prefix then return f end end end
 prices = { [6358] = 500 }
 Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) return prices[tonumber(link:match("item:(%d+)"))] end } } }
 SlashCmdList = {}

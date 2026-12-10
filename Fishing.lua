@@ -296,6 +296,7 @@ local function boot()
     pcall(PlaySound, SOUNDS[name] or SOUNDS[CUES[kind]], "Master")
   end
   local mode                   -- what the key does now: "bobber", "lure", "food", "wait", "cast" or nil
+  local modeItem, lastFood     -- the lure or food the key uses now, and the food eaten last (for "wait")
   local refresh                -- asks for the window to be redrawn, set further down
   local gearToggle             -- the Gear button, set further down
 
@@ -354,6 +355,15 @@ local function boot()
     end
   end
 
+  -- The splash switched on or off (the window's speaker button and /fa fishing splash on | off).
+  local speaker               -- the window's speaker button, set further down
+  local function setSplash(v)
+    DB.splash = v and true or false
+    if DB.splash then splash(hasPole()) else splash(false) end
+    say("splash " .. (DB.splash and "on: with a pole on, the bobber is heard with the game in the background and other sounds go quiet." or "off: your sound settings are as you had them."))
+    if speaker then speaker.draw() end
+  end
+
   -- The meal is followed by its buffs: the key waits while the eating buff is on and Well Fed hasn't
   -- come yet. Well Fed ends the wait (casting then stops the eating, which no longer matters). The
   -- eating buff gone without Well Fed means you stood up or moved: the next press eats again. A food
@@ -391,7 +401,7 @@ local function boot()
   local function update()
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    mode = nil
+    mode, modeItem = nil, nil
     if not on or not DB.enabled or DB.key == "" or not hasPole() then
       if refresh then refresh() end
       return
@@ -406,11 +416,11 @@ local function boot()
       local lure = not lureOn() and pickLure()
       local food = not lure and not eatPressedAt and not hasBuff(WELL_FED) and pickFood()
       if lure then
-        mode = "lure"
+        mode, modeItem = "lure", lure
         lureBtn:SetAttribute("macrotext", "/use item:" .. lure .. "\n/use 16")
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingLure")
       elseif food then
-        mode = "food"
+        mode, modeItem, lastFood = "food", food, food
         foodBtn:SetAttribute("macrotext", "/use item:" .. food)
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingFood")
       elseif eatPressedAt then
@@ -551,8 +561,10 @@ local function boot()
   ------------------------------------------------------------------------
   -- the window
   ------------------------------------------------------------------------
-  local LINES, W = 12, 270
-  local win, P = nil, {}
+  local LINES, W = 12, 300
+  local TOP_LINES = 256     -- where the lines of the catch start, from the top of the window
+  local win, mini, P = nil, nil, {}
+  local drawMini, setMini      -- set further down
 
   local function clock(sec)
     sec = math.floor(sec)
@@ -571,23 +583,41 @@ local function boot()
   end
   -- A clam, a crate or a trunk is there to be opened: it counts for nothing itself, and what is in
   -- it counts once it is opened. Told by the "<Right Click to Open>" line of its tooltip.
+  -- A locked chest ("Locked" in its tooltip) is opened only once a rogue or a key has unlocked it, often
+  -- on another character: it is worth its auction price if it has one, otherwise nothing, and said to be locked.
   local OPEN_LINE = ITEM_OPENABLE or "<Right Click to Open>"
+  local LOCKED_LINE = LOCKED or "Locked"
+  -- The containers the line brings in, by item id, for when the tooltip isn't there yet or words it otherwise.
+  local CONTAINERS = {
+    [7973] = "open", [5523] = "open", [5524] = "open", [15874] = "open",          -- clams
+    [6351] = "open", [6352] = "open", [6353] = "open", [6357] = "open",           -- crates and a small chest
+    [13874] = "open", [21113] = "open", [21150] = "open", [21228] = "open",       -- crates and trunks
+    [6354] = "locked", [6355] = "locked", [13875] = "locked", [13918] = "locked", -- locked chests
+  }
   local openable = {}
-  local function isOpenable(link)
-    if openable[link] ~= nil then return openable[link] end
-    local found = false
+  -- "open", "locked" or false, and whether that is known yet (false while the tooltip hasn't loaded)
+  local function opening(link)
+    if openable[link] ~= nil then return openable[link], true end
+    local found = CONTAINERS[tonumber(tostring(link):match("item:(%d+)")) or 0] or false
     local ok, lines = pcall(tooltipLines, "link", link)
-    if ok and type(lines) == "table" then
+    local ready = ok and type(lines) == "table" and #lines > 1
+    if ready then
       for _, t in ipairs(lines) do
-        if type(t) == "string" and (t == OPEN_LINE or t:find("Right Click to Open", 1, true)) then found = true end
+        if type(t) == "string" then
+          if t:find(LOCKED_LINE, 1, true) == 1 or t:find("Lockpicking", 1, true) then found = "locked"
+          elseif not found and (t == OPEN_LINE or t:find("Click to Open", 1, true)) then found = "open" end
+        end
       end
-      if #lines > 1 then openable[link] = found end      -- kept once the tooltip was really there
+      openable[link] = found      -- kept once the tooltip was really there
     end
-    return found
+    return found, ready or found ~= false
   end
   -- The prices are looked up again only when the catch changes, or every 30 seconds for new scans.
   local VALUE_EVERY = 30
-  local valueKey, valueAt, valueTotal, valueVendor, valueClosed
+  local valueKey, valueAt, valueWas
+  -- each kind's price as last looked up, by name: { each = copper, from = "ah" | "vendor" | "open" | "locked" }
+  local each = {}
+  -- What the catch fetches, how many kinds at the vendor's price, how many to open and how many locked.
   local function sessionValue()
     local api = Auctionator and Auctionator.API and Auctionator.API.v1
     if not (api and api.GetAuctionPriceByItemLink) then return nil end
@@ -596,51 +626,54 @@ local function boot()
     for name, f in pairs(S().fish) do parts[#parts + 1] = name .. "=" .. f.n end
     table.sort(parts)
     local key = tostring(S()) .. ":" .. table.concat(parts, ",")
-    if key == valueKey and GetTime() - valueAt < VALUE_EVERY then return valueTotal, valueVendor, valueClosed end
-    local total, vendor, closed = 0, 0, 0
-    for _, f in pairs(S().fish) do
+    if key == valueKey and GetTime() - valueAt < VALUE_EVERY then return unpack(valueWas) end
+    local total, vendor, closed, locked = 0, 0, 0, 0
+    local unsure = false      -- a tooltip not loaded yet: looked at again in a second, not in 30
+    each = {}
+    for name, f in pairs(S().fish) do
+      local kind, known = false, true
+      if f.link then kind, known = opening(f.link) end
+      if not known then unsure = true end
       local ok, price
-      if f.link and isOpenable(f.link) then
+      if f.link and kind ~= "open" then ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link) end
+      local priced = ok and type(price) == "number" and price > 0
+      if kind == "open" then
         closed = closed + f.n
-      elseif f.link then
-        ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link)
-      end
-      if f.link and isOpenable(f.link) then
-        -- nothing: worth what is in it
-      elseif ok and type(price) == "number" and price > 0 then
+        each[name] = { each = 0, from = "open" }         -- worth what is in it
+      elseif priced then
         total = total + price * f.n
+        each[name] = { each = price, from = "ah" }
+      elseif kind == "locked" then
+        locked = locked + f.n
+        each[name] = { each = 0, from = "locked" }
       elseif f.link then
-        local sell = select(11, (C_Item and C_Item.GetItemInfo or GetItemInfo)(f.link))
-        total = total + (tonumber(sell) or 0) * f.n
+        local sell = tonumber(select(11, (C_Item and C_Item.GetItemInfo or GetItemInfo)(f.link))) or 0
+        total = total + sell * f.n
         vendor = vendor + 1
+        each[name] = { each = sell, from = "vendor" }
       end
     end
-    valueKey, valueAt, valueTotal, valueVendor, valueClosed = key, GetTime(), total, vendor, closed
-    return total, vendor, closed
+    valueKey, valueAt, valueWas = key, unsure and (GetTime() - VALUE_EVERY + 1) or GetTime(), { total, vendor, closed, locked }
+    return total, vendor, closed, locked
   end
 
   -- the lure on the pole and how long it has left
+  -- Each button says whether the key puts it on (on: green or, under a minute left, red; off: grey) and how long
+  -- what is on has left.
+  local function stepText(label, used, sec, none)
+    local t = sec and ("%d:%02d"):format(math.floor(sec / 60), sec % 60) or none
+    if not used then return "|cff808080" .. label .. " off" .. (sec and (" (" .. t .. ")") or "") .. "|r" end
+    local colour = not sec and "|cffb0b0b0" or (sec < 60 and "|cffff5a4d" or "|cff80e680")
+    return colour .. label .. " " .. t .. "|r"
+  end
   local function lureClock()
     if not P.lure then return end
     local on, ms = GetWeaponEnchantInfo()
-    if on == true and hasPole() and type(ms) == "number" then
-      local sec = math.floor(ms / 1000)
-      P.lure:SetText(("Lure %d:%02d"):format(math.floor(sec / 60), sec % 60))
-      if sec < 60 then P.lure:SetTextColor(1, 0.35, 0.3) else P.lure:SetTextColor(0.5, 0.9, 0.5) end
-    else
-      P.lure:SetText(hasPole() and "No lure" or "")
-      P.lure:SetTextColor(0.6, 0.6, 0.6)
-    end
+    local sec = (on == true and hasPole() and type(ms) == "number") and math.floor(ms / 1000) or nil
+    P.lure:SetText(stepText("Lure", DB.lure ~= "off", sec, "none on"))
     -- and the food buff
     local left = buffLeft(WELL_FED)
-    if left then
-      local sec = math.floor(left)
-      P.food:SetText(("Food %d:%02d"):format(math.floor(sec / 60), sec % 60))
-      if sec < 60 then P.food:SetTextColor(1, 0.35, 0.3) else P.food:SetTextColor(0.5, 0.9, 0.5) end
-    else
-      P.food:SetText(eatPressedAt and "Eating" or "No food")
-      P.food:SetTextColor(0.6, 0.6, 0.6)
-    end
+    P.food:SetText(stepText("Food", DB.food ~= "off", left and math.floor(left) or nil, eatPressedAt and "eating" or "none on"))
   end
 
   -- Many events ask for a redraw, several a second when busy, and a redraw reads tooltips and prices:
@@ -649,7 +682,33 @@ local function boot()
   local redrawWanted = false
   refresh = function() redrawWanted = true end
 
+  -- The mini view: one icon, what the next press of the key does, with the key on it.
+  local FISHING_ICON = "Interface\\Icons\\Trade_Fishing"
+  local MINI_LABEL = { bobber = "Bobber", lure = "Lure", food = "Food", wait = "Eating", cast = "Cast" }
+  local function itemIcon(id)
+    local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    return id and get and get(id) or nil
+  end
+  drawMini = function()
+    local icon, label, dim, ready = FISHING_ICON, MINI_LABEL[mode], false, false
+    if mode == "lure" or mode == "food" then icon = itemIcon(modeItem) or icon
+    elseif mode == "wait" then icon, dim = itemIcon(lastFood) or icon, true
+    elseif mode == "bobber" then ready = true
+    elseif not mode then
+      dim = true
+      label = not hasPole() and "No pole" or (DB.key == "" and "No key" or "Off")
+    end
+    mini.icon:SetTexture(icon)
+    if mini.icon.SetDesaturated then mini.icon:SetDesaturated(dim) end
+    mini.label:SetText(label or "")
+    mini.key:SetText(DB.key ~= "" and DB.key:gsub("ALT%-", "A-"):gsub("CTRL%-", "C-"):gsub("SHIFT%-", "S-") or "")
+    if mini.SetBackdropBorderColor then
+      if ready then mini:SetBackdropBorderColor(0.3, 1, 0.3, 1) else mini:SetBackdropBorderColor(0.4, 0.6, 0.8, 1) end
+    end
+  end
+
   local function redraw()
+    if mini and mini:IsShown() then drawMini() end
     if not win or not win:IsShown() then return end
     local s = S()
     P.time:SetText(clock(s.elapsed))
@@ -664,10 +723,9 @@ local function boot()
     for name, f in pairs(s.fish) do list[#list + 1] = { name = name, n = f.n, icon = f.icon } end
     table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
     local caught = s.catches or 0
-    P.col[1]:SetText(s.casts)
-    P.col[2]:SetText(caught)
-    P.col[3]:SetText(s.away)
-    P.col[4]:SetText(s.elapsed > 60 and math.floor(caught / s.elapsed * 3600 + 0.5) or "-")
+    P.col[1]:SetText(caught)
+    P.col[2]:SetText(s.away)
+    P.col[3]:SetText(s.elapsed > 60 and math.floor(caught / s.elapsed * 3600 + 0.5) or "-")
     local rank = fishingSkill()
     if rank then
       local b = fishingBonuses()
@@ -677,29 +735,41 @@ local function boot()
     else
       P.skill:SetText("Fishing not learned"); P.skillFrom:SetText("")
     end
+    local value, vendor, closed, locked = sessionValue()      -- before the lines: it looks up each kind's price
+    if not value then each = {} end
     local used = 0
     for i = 1, LINES do
       local row, line = list[i], P.lines[i]
+      local price = P.prices[i]
       if row and (i < LINES or #list == LINES) then
         line:SetText(("|T%s:14|t %s  |cffffffffx%d|r"):format(tostring(row.icon or 134400), row.name, row.n))
         line:Show(); used = i
+        local e = each[row.name]
+        if not e then price:SetText("")
+        elseif e.from == "open" then price:SetText("|cff999999to open|r")
+        elseif e.from == "locked" then price:SetText("|cff999999locked|r")
+        elseif e.from == "vendor" then price:SetText("|cff999999" .. (e.each > 0 and money(e.each * row.n) or "-") .. "|r")
+        else price:SetText(money(e.each * row.n)) end      -- what all of that kind caught fetches
+        price:Show()
       elseif row then
         line:SetText(("and %d more kinds"):format(#list - LINES + 1))
         line:Show(); used = i
+        price:Hide()
       else
-        line:Hide()
+        line:Hide(); price:Hide()
       end
     end
-    P.total:SetText(("Total caught |cffffffff%d|r"):format(s.total or 0))
-    local value, vendor, closed = sessionValue()
+    local note = ""
     if not value then
-      P.value:SetText("Value: needs the Auctionator addon")
+      P.value:SetText("needs Auctionator"); P.hourly:SetText("-")
     else
-      local hourly = s.elapsed > 60 and ("   " .. money(value / s.elapsed * 3600) .. " an hour") or ""
-      local note = vendor > 0 and ("  |cff999999(" .. vendor .. " at vendor)|r") or ""
+      P.value:SetText(money(value))
+      P.hourly:SetText(s.elapsed > 60 and money(value / s.elapsed * 3600) or "-")
+      if vendor > 0 then note = note .. "  |cff999999(" .. vendor .. " at vendor)|r" end
       if closed > 0 then note = note .. "  |cff999999(" .. closed .. " to open)|r" end
-      P.value:SetText("Value " .. money(value) .. hourly .. note)
+      if locked > 0 then note = note .. "  |cff999999(" .. locked .. " locked)|r" end
     end
+    P.total:SetText(("Total caught |cffffffff%d|r"):format(s.total or 0) .. note)
     if not s.recent then      -- a session from before the row was kept by kind: the most caught first
       s.recent = {}
       for i = 1, math.min(RECENT, #list) do
@@ -720,7 +790,7 @@ local function boot()
         b:Hide()
       end
     end
-    win:SetHeight(220 + used * 16)
+    win:SetHeight(TOP_LINES + 6 + used * 16)
   end
 
   local function build()
@@ -746,11 +816,52 @@ local function boot()
     local pos = DB.pos
     if pos then win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else win:SetPoint("RIGHT", UIParent, "RIGHT", -120, 0) end
 
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 10, -8); title:SetText("Forever Armoury Fishing")
+    -- Every line of text has a width and doesn't wrap, so nothing reaches past the edge: what doesn't fit ends in "...".
+    local function text(font, x, y, width, justify)
+      local t = win:CreateFontString(nil, "OVERLAY", font)
+      t:SetPoint(justify == "RIGHT" and "TOPRIGHT" or "TOPLEFT", x, y)
+      t:SetWidth(width); t:SetJustifyH(justify or "LEFT"); t:SetWordWrap(false)
+      return t
+    end
+    text("GameFontNormal", 10, -8, W - 196, "LEFT"):SetText("Fishing")
+    -- the speaker: the splash on (waves) or off (grey); click to switch
+    speaker = CreateFrame("Button", nil, win)
+    speaker:SetSize(18, 18); speaker:SetPoint("TOPRIGHT", -166, -5)
+    speaker.icon = speaker:CreateTexture(nil, "ARTWORK"); speaker.icon:SetAllPoints()
+    speaker.icon:SetTexture("Interface\\Common\\VoiceChat-Speaker")
+    speaker.waves = speaker:CreateTexture(nil, "OVERLAY"); speaker.waves:SetAllPoints()
+    speaker.waves:SetTexture("Interface\\Common\\VoiceChat-On")
+    speaker:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    speaker.draw = function()
+      if DB.splash then
+        speaker.waves:Show(); speaker.icon:SetVertexColor(1, 1, 1)
+        if speaker.icon.SetDesaturated then speaker.icon:SetDesaturated(false) end
+      else
+        speaker.waves:Hide(); speaker.icon:SetVertexColor(0.5, 0.5, 0.5)
+        if speaker.icon.SetDesaturated then speaker.icon:SetDesaturated(true) end
+      end
+    end
+    speaker:SetScript("OnClick", function(self) setSplash(not DB.splash); self:GetScript("OnEnter")(self) end)
+    speaker:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Splash: " .. (DB.splash and "on" or "off") .. "\nWith a pole on, the bobber is heard while the game\nis in the background, and other sounds go quiet.\nClick to switch.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    speaker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    speaker.draw()
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() DB.shown = false; win:Hide() end)
+    -- Mini: the window becomes one icon showing what the key does next (right-click the icon for the window)
+    local miniBtn = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    miniBtn:SetSize(40, 18); miniBtn:SetPoint("TOPRIGHT", -120, -5); miniBtn:SetText("Mini")
+    miniBtn:SetScript("OnClick", function() setMini(true) end)
+    miniBtn:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Mini: just one icon, what the fishing key does next:\nthe lure, the food, cast or the bobber.\nRight-click the icon for this window again.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    miniBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Key: click it, then press the key (with Shift, Ctrl or Alt if you like) that does everything
     P.key = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
@@ -813,52 +924,72 @@ local function boot()
     end)
     P.gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    P.next = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    P.next:SetPoint("TOPLEFT", 10, -52); P.next:SetJustifyH("LEFT")
-    P.lure = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    P.lure:SetPoint("TOPRIGHT", -10, -52); P.lure:SetJustifyH("RIGHT")
-    P.food = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    P.food:SetPoint("TOPRIGHT", -10, -69); P.food:SetJustifyH("RIGHT")
-    -- skill: your own, what gear and consumables add, and the two together
-    P.skill = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    P.skill:SetPoint("TOPLEFT", 10, -68); P.skill:SetJustifyH("LEFT")
-    P.skillFrom = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    P.skillFrom:SetPoint("TOPLEFT", 10, -84); P.skillFrom:SetJustifyH("LEFT")
+    P.next = text("GameFontDisableSmall", 10, -54, W - 20)
 
-    -- casts, caught, got away, an hour
+    -- Lure and Food: whether the key puts them on (click to switch), and how long what is on has left
+    -- sized for their words ("Lure off (3:54)" the longest), the pair centred
+    local STEP_W, STEP_GAP = 100, 8
+    local stepX = (W - 2 * STEP_W - STEP_GAP) / 2
+    local function stepButton(field, x, tip)
+      local b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+      b:SetSize(STEP_W, 20); b:SetPoint("TOPLEFT", x, -70)
+      b:SetScript("OnClick", function()
+        if DB[field] == "off" then DB[field] = DB[field .. "Last"] or "auto" else DB[field .. "Last"] = DB[field]; DB[field] = "off" end
+        if field == "lure" then skipLure = false; lureTries = 0 else skipFood = false; foodTries = 0 end
+        say(field .. (DB[field] == "off" and " off: the key leaves it out." or " on: the key puts it on when it runs out."))
+        if not InCombatLockdown() then update() end
+        lureClock(); refresh()
+      end)
+      b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(tip .. "\nNow: " .. (DB[field] == "off" and "off" or "on") .. ". Click to switch.", 1, 1, 1)
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      return b
+    end
+    P.lureBtn = stepButton("lure", stepX, "Lure: whether the fishing key puts a lure on\nthe pole when there is none.")
+    P.foodBtn = stepButton("food", stepX + STEP_W + STEP_GAP, "Food: whether the fishing key eats fishing food\nwhen you aren't Well Fed.")
+    P.lure, P.food = P.lureBtn, P.foodBtn       -- the buttons carry the timers
+
+    -- skill: your own, what gear and consumables add, and the two together
+    P.skill = text("GameFontNormal", 10, -98, W - 20)
+    P.skillFrom = text("GameFontDisableSmall", 10, -114, W - 20)
+
+    -- caught, got away, an hour: three columns centred at a quarter, a half and three quarters of the width,
+    -- each number centred over its label
     P.col = {}
-    -- the labels differ in length, so equal columns leave unequal gaps between them: instead the row
-    -- runs from the left text edge to the right one with the same gap between every two labels,
-    -- and each number sits centred over its label
-    local labels, sum = {}, 0
-    for i, label in ipairs({ "Casts", "Caught", "Got away", "Per hour" }) do
+    for i, label in ipairs({ "Caught", "Got away", "Per hour" }) do
       local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
       t:SetText(label)
-      labels[i] = t
-      sum = sum + t:GetStringWidth()
-    end
-    local gap, x = ((W - 20) - sum) / (#labels - 1), 10
-    for i, t in ipairs(labels) do
-      t:SetPoint("TOPLEFT", x, -118)
-      x = x + t:GetStringWidth() + gap
+      t:SetPoint("TOP", win, "TOPLEFT", W * i / 4, -150)
       local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
       n:SetPoint("BOTTOM", t, "TOP", 0, 3)
       P.col[i] = n
     end
 
     -- what the catch is worth at the auction house
-    P.value = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    P.value:SetPoint("TOPLEFT", 10, -136); P.value:SetJustifyH("LEFT")
-    -- how many fish and other things were caught in all
-    P.total = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    P.total:SetPoint("TOPLEFT", 10, -152); P.total:SetJustifyH("LEFT")
+    -- (two columns like the row above: the amount over its label, centred at a third and two thirds of the width)
+    local function money2(i, label)
+      local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      n:SetPoint("TOP", win, "TOPLEFT", W * i / 3, -164)
+      n:SetWidth(W / 2 - 16); n:SetJustifyH("CENTER"); n:SetWordWrap(false)
+      local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      t:SetPoint("TOP", n, "BOTTOM", 0, -2); t:SetText(label)
+      return n
+    end
+    P.value = money2(1, "Value")
+    P.hourly = money2(2, "Gold per hour")
+    win.value, win.hourly = P.value, P.hourly
+    -- how many fish and other things were caught in all, and what has no auction price
+    P.total = text("GameFontHighlightSmall", 10, -198, W - 20)
 
     -- one icon a kind of fish with the session's count on it, the kind caught last on the left:
     -- hover one for the item's tooltip
     P.recent = {}
     for i = 1, RECENT do
       local b = CreateFrame("Frame", nil, win)
-      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -170)
+      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -216)
       b:EnableMouse(true)
       b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
       b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -875,11 +1006,49 @@ local function boot()
     end
 
     P.lines = {}
+    -- one line a kind: its name and count, and on the right what all of them fetch (grey: at the vendor's price)
+    P.prices = {}
+    local PRICE_W = 96
     for i = 1, LINES do
-      local l = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-      l:SetPoint("TOPLEFT", 10, -192 - i * 16); l:SetJustifyH("LEFT"); l:SetWidth(W - 20); l:SetWordWrap(false)
-      P.lines[i] = l
+      local y = -TOP_LINES + 16 - i * 16
+      P.lines[i] = text("GameFontNormalSmall", 10, y, W - 24 - PRICE_W)
+      P.prices[i] = text("GameFontHighlightSmall", -10, y, PRICE_W, "RIGHT")
     end
+
+    -- the mini icon: drag to move, right-click for the full window
+    mini = CreateFrame("Frame", "ForeverArmouryFishingMini", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    mini:SetSize(48, 48); mini:Hide()
+    mini:SetFrameStrata("MEDIUM"); mini:SetClampedToScreen(true)
+    mini:SetMovable(true); mini:EnableMouse(true); mini:RegisterForDrag("LeftButton")
+    mini:SetScript("OnDragStart", mini.StartMoving)
+    mini:SetScript("OnDragStop", function(self)
+      self:StopMovingOrSizing()
+      local point, _, rel, x, y = self:GetPoint(1)
+      DB.miniPos = { point, rel, x, y }
+    end)
+    if mini.SetBackdrop then
+      mini:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+                         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+      mini:SetBackdropColor(0, 0, 0, 0.85)
+    end
+    local mp = DB.miniPos
+    if mp then mini:SetPoint(mp[1], UIParent, mp[2], mp[3], mp[4]) else mini:SetPoint("CENTER", UIParent, "CENTER", 0, -160) end
+    mini.icon = mini:CreateTexture(nil, "ARTWORK")
+    mini.icon:SetPoint("TOPLEFT", 4, -4); mini.icon:SetPoint("BOTTOMRIGHT", -4, 4)
+    mini.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- under the icon: what the press does, then the key (a long key like A-C-S-F12 is wider than the icon)
+    mini.label = mini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    mini.label:SetPoint("TOP", mini, "BOTTOM", 0, -1)
+    mini.key = mini:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    mini.key:SetPoint("TOP", mini.label, "BOTTOM", 0, -1)
+    mini:SetScript("OnMouseUp", function(_, button) if button == "RightButton" then setMini(false) end end)
+    mini:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText((mode and ("Next press: " .. MODE_TEXT[mode]) or "The fishing key does nothing now")
+        .. "\nDrag to move. Right-click for the full window.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    mini:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- the clock, the waiting redraw, and once a second a look at the lure and the food buff
     local tick, sinceDraw, lureWas, fedWas = 0, 0, nil, nil
@@ -914,8 +1083,16 @@ local function boot()
     end)
   end
 
+  -- The window or the mini icon, as DB.mini says; or neither.
   local function show(v)
-    if v then win:Show(); redraw() else win:Hide() end
+    if v and DB.mini then win:Hide(); mini:Show(); drawMini()
+    elseif v then mini:Hide(); win:Show(); redraw()
+    else win:Hide(); mini:Hide() end
+  end
+  setMini = function(v)
+    DB.mini = v and true or false
+    DB.shown = true
+    show(hasPole() or not DB.mini)
   end
 
   ------------------------------------------------------------------------
@@ -1303,7 +1480,7 @@ local function boot()
     end
     splash(false)
     if S().state == "running" then S().state = "paused" end
-    win:Hide()
+    win:Hide(); mini:Hide()
   end
 
   ------------------------------------------------------------------------
@@ -1378,15 +1555,16 @@ local function boot()
       if arg ~= "" and DB.gear and hasPole() then gearOn(false) end
     elseif cmd == "loot" and (arg == "on" or arg == "off") then
       DB.autoLoot = (arg == "on"); say("looting the catch by itself: " .. arg .. ".")
+    elseif cmd == "mini" and (arg == "on" or arg == "off" or arg == "") then
+      setMini(arg == "" and not DB.mini or arg == "on")
+      say(DB.mini and "mini: one icon shows what the key does next. Right-click it for the window." or "the full window.")
     elseif cmd == "show" then DB.shown = true; show(true)
     elseif cmd == "hide" then DB.shown = false; show(false)
     elseif cmd == "start" then S().state = "running"; refresh()
     elseif cmd == "stop" then S().state = "stopped"; refresh()
     elseif cmd == "reset" then sessionReset(); refresh(); say("session cleared.")
     elseif cmd == "splash" and (arg == "on" or arg == "off") then
-      DB.splash = (arg == "on")
-      if DB.splash then splash(hasPole()) else splash(false) end
-      say("splash " .. arg .. (DB.splash and ": with a pole on, the bobber is heard with the game in the background and other sounds go quiet." or ": your sound settings are as you had them."))
+      setSplash(arg == "on")
     elseif cmd == "splash" and arg:match("^volume") then
       local v = arg:match("^volume%s+(%S+)$")
       local n = tonumber(v)
@@ -1470,6 +1648,7 @@ local function boot()
       out("  /fa fishing splash on | off - with a pole on, hear the bobber with the game in the background, other sounds quiet")
       out("  /fa fishing splash volume <0-100> | off - the master volume while a pole is on")
       out("  /fa fishing show | hide - the window")
+      out("  /fa fishing mini [on | off] - just one icon, what the key does next (right-click it for the window)")
       out("  /fa fishing start | stop | reset - the session")
       out("  /fa fishing add <how many> <item> - add to the session's catch (under 0 takes away)")
     end

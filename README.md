@@ -111,12 +111,15 @@ Every action takes a key press of your own; the part only decides what the next 
 **The window** shows with a fishing pole on (`/fa fishing` brings it up without one):
 
 - The session's timer with Stop and Reset. The first cast starts it.
-- Lure and food buff countdowns, and a sound when a lure or a meal starts and another when it is done.
+- **Lure** and **Food** buttons with the lure's and the food buff's countdowns: click one to take that step out of the key (grey, "off") or back in. A lure or food you chose is kept through off and on. A sound plays when a lure or a meal starts and another when it is done.
 - Your Fishing skill with what gear, the lure, and food and buffs add.
-- Casts, Caught, Got away and Per hour.
+- Caught, Got away and Per hour.
 - The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
 - Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
-- One icon per kind of catch with the session's count, and a list of totals.
+- One icon per kind of catch with the session's count, and a list of totals with what all of each kind fetch on the right (Auctionator's price; grey: the vendor's; "to open" for a clam or crate). A locked chest is worth its auction price if it has one; otherwise it says "locked", adds nothing and is noted on the Total caught line, since it has to be unlocked, often on another character.
+- Every line has its width: text that doesn't fit ends in "..." instead of running past the edge.
+
+**Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.
 
 **Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.
 
@@ -134,8 +137,9 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing loot on` / `off` | loot the catch by itself |
 | `/fa fishing sound on` / `off` / `test` | sounds for lures and meals |
 | `/fa fishing sound start <name>` / `done <name>` | pick them: bag, click, ping, coin, quest, auction, ready |
-| `/fa fishing splash on` / `off` | with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
+| `/fa fishing splash on` / `off` | (or the speaker button by the window's title) with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
 | `/fa fishing splash volume <0-100>` / `off` | the master volume while a pole is on (off: left as you set it) |
+| `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
 | `/fa fishing start` / `stop` / `reset` | the session |
 | `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |

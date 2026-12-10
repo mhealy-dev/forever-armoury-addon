@@ -191,15 +191,15 @@ inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }; items[7971] = { "Black Pearl", "", 0, 0, {} }
 prices[7973], prices[7971] = 300, 2000
-items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
-bags[0][1], bags[0][2] = 7973, 5523
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
+bags[0][1], bags[0][2] = 7973, 6291
 ''' + START + r'''
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
 loot = { { 7973, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 6358, 3 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 advance(1)
 check(shown("Total caught |cffffffff4|r"), "total: 3 fish and a clam: " .. tostring(shown("Total caught")))
-check(shown("Value 1500c"), "an unopened clam is worth nothing: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "1500c", "an unopened clam is worth nothing: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(shown("(1 to open)"), "the unopened clam is noted")
 fishingLoot = false
 C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -207,7 +207,7 @@ check(DB.session.fish["Black Pearl"] and DB.session.fish["Black Pearl"].n == 1, 
 check(DB.session.fish["Big-mouth Clam"] == nil, "the opened clam is off the count")
 check(DB.session.catches == 2, "opening is not a catch")
 advance(1)
-check(shown("Value 3500c"), "the pearl counts once the clam is opened: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "3500c", "the pearl counts once the clam is opened: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(not shown("to open"), "nothing left to open")
 check(shown("Total caught |cffffffff4|r"), "the opened clam still counts as caught, the pearl doesn't: " .. tostring(shown("Total caught")))
 function GetLootSourceInfo() return "Item-0-1" end
@@ -327,6 +327,12 @@ slash("splash on")
 check(cvars.Sound_EnableMusic == "0" and cvars.Sound_MasterVolume == "0.45", "on again with the pole on")
 fire("PLAYER_LOGOUT")
 check(cvars.Sound_EnableMusic == "1" and cvars.Sound_MasterVolume == "0.1", "logout: the game saves yours")
+local speaker = speakerButton()
+check(speaker and speaker.waves.shown, "the speaker shows waves with the splash on")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == false and not speaker.waves.shown and cvars.Sound_EnableMusic == "1", "click: splash off, yours back")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == true and speaker.waves.shown and cvars.Sound_EnableMusic == "0", "click again: splash on with the pole on")
 """,
 
 "splash: settings a crash left changed are put back even with the part off": r"""
@@ -335,6 +341,79 @@ ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedSo
 """ + START + r"""
 check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1", "put back")
 check(DB.savedSound == nil, "and forgotten")
+""",
+
+"window: Lure and Food buttons take a step in or out of the key": r"""
+inv[16] = 900
+bags[0][1], bags[0][2] = 6532, 13930
+""" + START + r"""
+advance(1)
+check(binding == "ForeverArmouryFishingLure", "the lure first: " .. tostring(binding))
+local lure = button("Lure")
+check(lure and plain(lure.text) == "Lure none on", "the Lure button says none is on: " .. tostring(lure and lure.text))
+lure.scripts.OnClick(lure); advance(1)
+check(DB.lure == "off" and plain(lure.text) == "Lure off", "Lure off: " .. tostring(lure.text))
+check(binding == "ForeverArmouryFishingFood", "the key goes on to the food: " .. tostring(binding))
+local food = button("Food")
+food.scripts.OnClick(food); advance(1)
+check(DB.food == "off" and binding == "ForeverArmouryFishingCast", "food off too: the key casts: " .. tostring(binding))
+lure.scripts.OnClick(lure); advance(1)
+check(DB.lure == "auto" and binding == "ForeverArmouryFishingLure", "lure back on as it was: " .. tostring(binding))
+slash("lure 6532"); lure.scripts.OnClick(lure); lure.scripts.OnClick(lure)
+check(DB.lure == 6532, "a chosen lure is kept through off and on: " .. tostring(DB.lure))
+""",
+
+"window: each kind of catch shows its price": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
+items[13918] = { "Reinforced Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+items[13875] = { "Ironbound Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+prices[13875] = 900
+items[13874] = { "Heavy Crate", "", 0, 0, {} }      -- its tooltip not loaded yet: known by its id
+""" + START + r"""
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
+loot = { { 13918, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13875, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13874, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6358, 3 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 7973, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6291, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+advance(1)
+check(shown("Oily Blackmouth  |cffffffffx3|r"), "the line")
+local line = 0
+for i, t in ipairs(strings) do if rawget(t, "text") == "|T134400:14|t Oily Blackmouth  |cffffffffx3|r" then line = i end end
+check(line > 0 and rawget(strings[line + 1], "text") == "1500c", "the line's price is all three: " .. tostring(line > 0 and rawget(strings[line + 1], "text")))
+check(shown("|cff999999to open|r"), "a clam is to open")
+check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
+check(shown("|cff999999locked|r"), "a locked chest with no auction price is locked")
+check(shown("(1 locked)"), "and noted")
+check(shown("(2 to open)"), "a crate whose tooltip isn't there yet is to open too: " .. tostring(shown("to open)")))
+check(shown("900c"), "a locked chest with an auction price is worth it")
+check(ForeverArmouryFishingWindow.value.text == "2425c", "the value: " .. tostring(ForeverArmouryFishingWindow.value.text))
+""",
+
+"mini: one icon shows what the key does next": r"""
+inv[16] = 900
+bags[0][1], bags[0][2] = 6532, 13930
+""" + START + r"""
+local mini = ForeverArmouryFishingMini
+check(mini and not mini.shown, "no mini until asked")
+slash("mini"); advance(1)
+check(DB.mini == true and mini.shown and not ForeverArmouryFishingWindow.shown, "mini instead of the window")
+check(mini.icon.texture == "icon6532" or mini.label.text == "Lure", "the lure is next: " .. tostring(mini.label.text))
+check(mini.label.text == "Lure" and mini.key.text == "F", "labelled Lure, key F")
+DB.lure = "off"; slash("lure off"); advance(1)
+check(mini.label.text == "Food", "then the food: " .. tostring(mini.label.text))
+slash("food off"); advance(1)
+check(mini.label.text == "Cast", "then cast: " .. tostring(mini.label.text))
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(1)
+check(mini.label.text == "Bobber", "line out: the bobber: " .. tostring(mini.label.text))
+mini.scripts.OnMouseUp(mini, "RightButton"); advance(1)
+check(DB.mini == false and ForeverArmouryFishingWindow.shown and not mini.shown, "right-click: the window again")
+slash("mini on"); slash("hide")
+check(not mini.shown and not ForeverArmouryFishingWindow.shown, "hide hides the mini too")
 """,
 
 "settings a session left changed are put back even with the part off": r"""
