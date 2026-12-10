@@ -191,8 +191,8 @@ inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }; items[7971] = { "Black Pearl", "", 0, 0, {} }
 prices[7973], prices[7971] = 300, 2000
-items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
-bags[0][1], bags[0][2] = 7973, 5523
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
+bags[0][1], bags[0][2] = 7973, 6291
 ''' + START + r'''
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
 loot = { { 7973, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -367,17 +367,19 @@ check(DB.lure == 6532, "a chosen lure is kept through off and on: " .. tostring(
 inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
-items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
 items[13918] = { "Reinforced Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
 items[13875] = { "Ironbound Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
 prices[13875] = 900
+items[13874] = { "Heavy Crate", "", 0, 0, {} }      -- its tooltip not loaded yet: known by its id
 """ + START + r"""
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
 loot = { { 13918, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 13875, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13874, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 6358, 3 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 7973, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
-loot = { { 5523, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6291, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 advance(1)
 check(shown("Oily Blackmouth  |cffffffffx3|r"), "the line")
 local line = 0
@@ -387,6 +389,7 @@ check(shown("|cff999999to open|r"), "a clam is to open")
 check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
 check(shown("|cff999999locked|r"), "a locked chest with no auction price is locked")
 check(shown("(1 locked)"), "and noted")
+check(shown("(2 to open)"), "a crate whose tooltip isn't there yet is to open too: " .. tostring(shown("to open)")))
 check(shown("900c"), "a locked chest with an auction price is worth it")
 check(ForeverArmouryFishingWindow.value.text == "2425c", "the value: " .. tostring(ForeverArmouryFishingWindow.value.text))
 """,

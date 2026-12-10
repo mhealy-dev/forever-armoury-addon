@@ -587,22 +587,30 @@ local function boot()
   -- on another character: it is worth its auction price if it has one, otherwise nothing, and said to be locked.
   local OPEN_LINE = ITEM_OPENABLE or "<Right Click to Open>"
   local LOCKED_LINE = LOCKED or "Locked"
+  -- The containers the line brings in, by item id, for when the tooltip isn't there yet or words it otherwise.
+  local CONTAINERS = {
+    [7973] = "open", [5523] = "open", [5524] = "open", [15874] = "open",          -- clams
+    [6351] = "open", [6352] = "open", [6353] = "open", [6357] = "open",           -- crates and a small chest
+    [13874] = "open", [21113] = "open", [21150] = "open", [21228] = "open",       -- crates and trunks
+    [6354] = "locked", [6355] = "locked", [13875] = "locked", [13918] = "locked", -- locked chests
+  }
   local openable = {}
-  -- "open", "locked" or false
+  -- "open", "locked" or false, and whether that is known yet (false while the tooltip hasn't loaded)
   local function opening(link)
-    if openable[link] ~= nil then return openable[link] end
-    local found = false
+    if openable[link] ~= nil then return openable[link], true end
+    local found = CONTAINERS[tonumber(tostring(link):match("item:(%d+)")) or 0] or false
     local ok, lines = pcall(tooltipLines, "link", link)
-    if ok and type(lines) == "table" then
+    local ready = ok and type(lines) == "table" and #lines > 1
+    if ready then
       for _, t in ipairs(lines) do
         if type(t) == "string" then
-          if t == LOCKED_LINE then found = "locked"
-          elseif not found and (t == OPEN_LINE or t:find("Right Click to Open", 1, true)) then found = "open" end
+          if t:find(LOCKED_LINE, 1, true) == 1 or t:find("Lockpicking", 1, true) then found = "locked"
+          elseif not found and (t == OPEN_LINE or t:find("Click to Open", 1, true)) then found = "open" end
         end
       end
-      if #lines > 1 then openable[link] = found end      -- kept once the tooltip was really there
+      openable[link] = found      -- kept once the tooltip was really there
     end
-    return found
+    return found, ready or found ~= false
   end
   -- The prices are looked up again only when the catch changes, or every 30 seconds for new scans.
   local VALUE_EVERY = 30
@@ -620,9 +628,12 @@ local function boot()
     local key = tostring(S()) .. ":" .. table.concat(parts, ",")
     if key == valueKey and GetTime() - valueAt < VALUE_EVERY then return unpack(valueWas) end
     local total, vendor, closed, locked = 0, 0, 0, 0
+    local unsure = false      -- a tooltip not loaded yet: looked at again in a second, not in 30
     each = {}
     for name, f in pairs(S().fish) do
-      local kind = f.link and opening(f.link)
+      local kind, known = false, true
+      if f.link then kind, known = opening(f.link) end
+      if not known then unsure = true end
       local ok, price
       if f.link and kind ~= "open" then ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link) end
       local priced = ok and type(price) == "number" and price > 0
@@ -642,7 +653,7 @@ local function boot()
         each[name] = { each = sell, from = "vendor" }
       end
     end
-    valueKey, valueAt, valueWas = key, GetTime(), { total, vendor, closed, locked }
+    valueKey, valueAt, valueWas = key, unsure and (GetTime() - VALUE_EVERY + 1) or GetTime(), { total, vendor, closed, locked }
     return total, vendor, closed, locked
   end
 
