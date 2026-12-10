@@ -60,7 +60,7 @@ local function signed(amt) return (amt < 0 and "-" or "+") .. Ledger.Money(amt) 
      dragging it onto another, and resizes one by dragging its corner. A saved report can be a module ("rep:measure:grouping").
      ForeverArmouryDB.ledger.win.home is the list of modules, .size the sizes that were changed. ]]
 local CELL_H, CELL_GAP, GUTTER = 70, 10, 24
-local HOME_START = { "net", "hand", "cin", "cout", "from", "went", "chars" }
+local HOME_START = { "hand", "net", "cin", "cout", "from", "went", "chars" }
 local MOD_ORDER = { "net", "hand", "cin", "cout", "from", "went", "chars", "look", "trades", "agold", "sold", "adep", "under", "up", "cal" }
 
 local function listRows(title, list, total, right, color)
@@ -108,7 +108,7 @@ local MODS = {
     local total, chars = Ledger.OnHand()
     return stat("Gold on hand", Ledger.Money(total), #chars == 1 and "1 character" or (#chars .. " characters"))
   end },
-  cin = { "Gold in", 1, 1, function(ch, d, span) return stat("Gold in", Ledger.Money(Ledger.Totals(d, ch).earned), span) end },
+  cin = { "Gross gold", 1, 1, function(ch, d, span) return stat("Gross gold", Ledger.Money(Ledger.Totals(d, ch).earned), span) end },
   cout = { "Gold out", 1, 1, function(ch, d, span) return stat("Gold out", Ledger.Money(Ledger.Totals(d, ch).spent), span) end },
   from = { "Where gold came from", 2, 3, function(ch, d)
     local sum = Ledger.Totals(d, ch)
@@ -178,6 +178,13 @@ local function homeList()
   local w = win()
   if type(w.home) ~= "table" then w.home = {}; for i, key in ipairs(HOME_START) do w.home[i] = key end end
   if type(w.size) ~= "table" then w.size = {} end
+  -- gold on hand stands first now: an Overview kept from before, with net gold ahead of it, has the two swapped once
+  if not w.handFirst then
+    w.handFirst = true
+    local n, h
+    for i, key in ipairs(w.home) do if key == "net" then n = i elseif key == "hand" then h = i end end
+    if n and h and n < h then w.home[n], w.home[h] = "hand", "net" end
+  end
   return w.home, w.size
 end
 local function indexOf(key) for i, k in ipairs((homeList())) do if k == key then return i end end end

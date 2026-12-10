@@ -814,7 +814,7 @@ end
      measures read the lines of gold; the auction measures read the auctions. ]]
 Ledger.MEASURES = {
   { key = "gnet", name = "Net gold", of = "gold", unit = "signed" },
-  { key = "gin", name = "Gold in", of = "gold", unit = "money" },
+  { key = "gin", name = "Gross gold", of = "gold", unit = "money" },
   { key = "gout", name = "Gold out", of = "gold", unit = "money" },
   { key = "earned", name = "Gold from auctions", of = "auctions", unit = "money" },
   { key = "sold", name = "Auctions sold", of = "auctions", unit = "count" },
