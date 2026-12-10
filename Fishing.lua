@@ -718,8 +718,8 @@ local function boot()
         local e = each[row.name]
         if not e then price:SetText("")
         elseif e.from == "open" then price:SetText("|cff999999to open|r")
-        elseif e.from == "vendor" then price:SetText("|cff999999" .. (e.each > 0 and money(e.each) or "-") .. "|r")
-        else price:SetText(money(e.each)) end
+        elseif e.from == "vendor" then price:SetText("|cff999999" .. (e.each > 0 and money(e.each * row.n) or "-") .. "|r")
+        else price:SetText(money(e.each * row.n)) end      -- what all of that kind caught fetches
         price:Show()
       elseif row then
         line:SetText(("and %d more kinds"):format(#list - LINES + 1))
@@ -947,7 +947,7 @@ local function boot()
     end
 
     P.lines = {}
-    -- one line a kind: its name and count, and on the right what one fetches (grey: the vendor's price)
+    -- one line a kind: its name and count, and on the right what all of them fetch (grey: at the vendor's price)
     P.prices = {}
     local PRICE_W = 96
     for i = 1, LINES do

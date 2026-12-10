@@ -369,7 +369,9 @@ loot = { { 7973, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 5523, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 advance(1)
 check(shown("Oily Blackmouth  |cffffffffx3|r"), "the line")
-check(shown("500c") and not shown("1500c |"), "the auction price of one on its line")
+local line = 0
+for i, t in ipairs(strings) do if rawget(t, "text") == "|T134400:14|t Oily Blackmouth  |cffffffffx3|r" then line = i end end
+check(line > 0 and rawget(strings[line + 1], "text") == "1500c", "the line's price is all three: " .. tostring(line > 0 and rawget(strings[line + 1], "text")))
 check(shown("|cff999999to open|r"), "a clam is to open")
 check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
 check(shown("Value 1525c"), "the value")
