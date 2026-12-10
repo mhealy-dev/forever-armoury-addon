@@ -119,7 +119,7 @@ Every action takes a key press of your own; the part only decides what the next 
 - One icon per kind of catch with the session's count, and a list of totals with what one of each fetches on the right (Auctionator's price; grey: the vendor's; "to open" for a clam or crate).
 - Every line has its width: text that doesn't fit ends in "..." instead of running past the edge.
 
-**Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is on its corner. Drag it to move it; right-click it for the full window. The choice is kept.
+**Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.
 
 **Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.
 
