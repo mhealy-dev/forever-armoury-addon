@@ -542,9 +542,9 @@ local function boot()
       s.catches = (s.catches or 0) + 1
       if lureOn() then          -- Luremaster, as it turns out: catches with a lure on, and those that brought two or more
         s.lureCatches = (s.lureCatches or 0) + 1
-        local extra = false
-        for i = 1, GetNumLootItems() do if (tonumber(select(3, GetLootSlotInfo(i))) or 1) >= 2 then extra = true end end
-        if extra then s.lureExtra = (s.lureExtra or 0) + 1 end
+        local got = 0          -- the extra fish may come in the same slot or a slot of its own
+        for i = 1, GetNumLootItems() do got = got + (tonumber(select(3, GetLootSlotInfo(i))) or 1) end
+        if got >= 2 then s.lureExtra = (s.lureExtra or 0) + 1 end
       end
     end
     if not opened and logCaught then logCaught() end
@@ -908,14 +908,31 @@ local function boot()
     if not win then return end
     if not DB.cookShown then if cookFrame then cookFrame:Hide() end return end
     if not cookFrame then
-      cookFrame = CreateFrame("Frame", "ForeverArmouryFishingCooking", win, BackdropTemplateMixin and "BackdropTemplate" or nil)
-      cookFrame:SetPoint("TOPRIGHT", win, "TOPLEFT", -4, 0)
-      if cookFrame.SetClampedToScreen then cookFrame:SetClampedToScreen(true) end
+      -- a window of its own: drag it anywhere (the place is kept), close it with its X; it goes with the Fishing window
+      cookFrame = CreateFrame("Frame", "ForeverArmouryFishingCooking", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+      cookFrame:SetFrameStrata("MEDIUM")
+      cookFrame:SetClampedToScreen(true)
+      cookFrame:SetMovable(true); cookFrame:EnableMouse(true); cookFrame:RegisterForDrag("LeftButton")
+      cookFrame:SetScript("OnDragStart", cookFrame.StartMoving)
+      cookFrame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, rel, x, y = self:GetPoint(1)
+        DB.cookPos = { point, rel, x, y }
+      end)
+      local pos = DB.cookPos
+      if pos then cookFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+      else cookFrame:SetPoint("TOPRIGHT", win, "TOPLEFT", -4, 0) end   -- first time: beside the window, until moved
       if cookFrame.SetBackdrop then
-        cookFrame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                                tile = true, tileSize = 16, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+        cookFrame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+                                insets = { left = 3, right = 3, top = 3, bottom = 3 } })
         cookFrame:SetBackdropColor(0, 0, 0, 0.85)
+        cookFrame:SetBackdropBorderColor(0.4, 0.6, 0.8, 1)
       end
+      local close = CreateFrame("Button", nil, cookFrame, "UIPanelCloseButton")
+      close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -2, -2)
+      close:SetScript("OnClick", function() DB.cookShown = false; cookFrame:Hide() end)
+      if win.HookScript then win:HookScript("OnHide", function() cookFrame:Hide() end) end
       local title = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
       title:SetPoint("TOPLEFT", 10, -8); title:SetText("Cooking")
       cookFrame.chef = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1140,10 +1157,10 @@ local function boot()
       P.skill:SetText(("Fishing %d |cff40ff40+ %d|r = |cffffffff%d|r"):format(rank, bonus, rank + bonus))
       P.skillFrom:SetText(("gear +%d, lure +%d, food and buffs +%d"):format(b.gear, b.lure, b.buffs))
       local lm, s = luremaster(), S()
-      local seen = (s.lureCatches or 0) > 0 and (" |cff999999seen|r |cffffffff%d%%|r |cff999999of %d|r"):format(
+      local seen = (s.lureCatches or 0) > 0 and (", seen |cffffffff%d%%|r |cff999999of %d|r"):format(
         math.floor((s.lureExtra or 0) / s.lureCatches * 100 + 0.5), s.lureCatches) or ""
       if not lm.known then P.luremaster:SetText("Luremaster: not read yet" .. seen)
-      elseif lm.chance then P.luremaster:SetText(("Luremaster %d/%d: |cffffffff%g%%|r extra fish with a lure%s"):format(lm.rank, lm.max, lm.chance * 100, seen))
+      elseif lm.chance then P.luremaster:SetText(("Luremaster %d/%d: |cffffffff%g%%|r extra fish%s"):format(lm.rank, lm.max, lm.chance * 100, seen))
       else P.luremaster:SetText(("Luremaster %d/%d%s"):format(lm.rank, lm.max, seen)) end
     else
       P.skill:SetText("Fishing not learned"); P.skillFrom:SetText("")
@@ -2128,7 +2145,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown" }
+local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

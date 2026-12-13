@@ -39,6 +39,7 @@ local function obj(name)
   local methods = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
+    HookScript = function(self, n, f) local old = self.scripts[n]; self.scripts[n] = function(...) if old then old(...) end; f(...) end end,
     Show = function(self) self.shown = true end,
     Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
     IsShown = function(self) return self.shown end,

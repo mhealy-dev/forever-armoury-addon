@@ -559,8 +559,8 @@ check(shown("|cffff6060760c|r"), "cooking the yellowtail doesn't, in red")
 check(shown("Sold raw |cffffffff5800c|r   Cooked |cffffffff11960c|r"), "the two totals: " .. tostring(shown("Sold raw")))
 check(shown("not cooked"), "the eel has no recipe of yours")
 -- Luremaster: 2/2 at 25% a rank, and as seen
-check(shown("Luremaster 2/2: |cffffffff50%|r extra fish with a lure"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
-check(shown("seen|r |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))
+check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
+check(shown("seen |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))
 lureOnPole = false
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
 loot = { { 13888, 2 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -571,7 +571,11 @@ channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); 
 loot = { { 13888, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
 check(DB.session.lureCatches == 2 and DB.session.lureExtra == 1, "one fish with a lure: no extra")
-check(shown("seen|r |cffffffff50%|r |cff999999of 2|r"), "seen 50% of 2: " .. tostring(shown("Luremaster")))
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 1 }, { 13888, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 3 and DB.session.lureExtra == 2, "the extra fish in a slot of its own counts too")
+check(shown("seen |cffffffff67%|r |cff999999of 3|r"), "seen 67% of 3: " .. tostring(shown("Luremaster")))
 -- a perk not bought, and a game that won't say
 perkRank[110289] = 0; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
 check(shown("Master Chef |cffffffff0/5|r: |cffffffff0%|r"), "no Master Chef: no extra dish: " .. tostring(shown("Master Chef")))
@@ -579,6 +583,16 @@ C_Traits.GetConfigIDByTreeID = function() return nil end; advance(31); fire("SKI
 check(shown("Master Chef: the game hasn't said yet"), "the tree not given yet")
 button("Cook").scripts.OnClick(button("Cook")); advance(1)
 check(not ForeverArmouryFishingCooking:IsShown(), "the Cook button hides it again")
+-- its own window: moved, the place is kept; its X closes it; it goes when the Fishing window does
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+local cf = ForeverArmouryFishingCooking
+cf.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 50, -60 end
+cf.scripts.OnDragStart(cf); cf.scripts.OnDragStop(cf)
+check(DB.cookPos and DB.cookPos[1] == "TOPLEFT" and DB.cookPos[3] == 50 and DB.cookPos[4] == -60, "the place it is dragged to is kept")
+ForeverArmouryFishingWindow:Hide()
+check(not cf:IsShown(), "it goes with the Fishing window")
+ForeverArmouryFishingWindow:Show(); fire("SKILL_LINES_CHANGED"); advance(1)
+check(cf:IsShown(), "and comes back with it")
 """,
 })
 
