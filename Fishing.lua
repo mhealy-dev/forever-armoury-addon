@@ -948,10 +948,22 @@ local function boot()
     return rows, rawTotal, cookedTotal
   end
 
-  -- the Cooking panel, to the window's left
-  local COOK_ROWS, COOK_W = 12, 430
-  local COOK_COLS = { { "Catch", 10, 140, "LEFT" }, { "Cooks into", 154, 110, "LEFT" }, { "Raw", 268, 70, "RIGHT" }, { "Cooked", 342, 78, "RIGHT" } }
+  -- the Cooking window: slim, one line a kind of fish you can cook (its icon, the dishes to expect, what they fetch);
+  -- hover a line or the total for the details
+  local COOK_ROWS, COOK_W = 12, 200
+  -- short gold for the estimates: 56.5g, or silver (45s) or copper (8c) below a gold
+  local function gold(copper)
+    copper = math.floor((copper or 0) + 0.5)
+    if copper >= 10000 then return (("%.1f"):format(copper / 10000):gsub("%.0$", "")) .. "g" end
+    if copper >= 100 then return math.floor(copper / 100) .. "s" end
+    return copper .. "c"
+  end
   local cookFrame
+  local function cookTip(owner, add)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    add()
+    GameTooltip:Show()
+  end
   drawCook = function()
     if not win then return end
     if not DB.cookShown then if cookFrame then cookFrame:Hide() end return end
@@ -983,87 +995,120 @@ local function boot()
       if win.HookScript then win:HookScript("OnHide", function() cookFrame:Hide() end) end
       local title = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
       title:SetPoint("TOPLEFT", 10, -8); title:SetText("Cooking")
-      cookFrame.chef = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      cookFrame.chef:SetPoint("TOPLEFT", 10, -28); cookFrame.chef:SetWidth(COOK_W - 20); cookFrame.chef:SetJustifyH("LEFT")
+      cookFrame.chef = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      cookFrame.chef:SetPoint("TOPLEFT", 10, -26); cookFrame.chef:SetWidth(COOK_W - 20); cookFrame.chef:SetJustifyH("LEFT")
+      if cookFrame.chef.SetWordWrap then cookFrame.chef:SetWordWrap(false) end
       cookFrame.rows = {}
-      for r = 0, COOK_ROWS do
-        local row = {}
-        for c, col in ipairs(COOK_COLS) do
-          local fs = cookFrame:CreateFontString(nil, "OVERLAY", r == 0 and "GameFontNormalSmall" or "GameFontHighlightSmall")
-          fs:SetPoint("TOPLEFT", col[2], -50 - r * 16); fs:SetWidth(col[3]); fs:SetJustifyH(col[4])
-          if fs.SetWordWrap then fs:SetWordWrap(false) end
-          if r == 0 then fs:SetText(col[1]) end
-          row[c] = fs
-        end
+      for r = 1, COOK_ROWS do
+        local row = CreateFrame("Frame", nil, cookFrame)
+        row:SetSize(COOK_W - 20, 18); row:SetPoint("TOPLEFT", 10, -44 - (r - 1) * 20)
+        row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(18, 18); row.icon:SetPoint("LEFT", 0, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.made = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.made:SetPoint("LEFT", 24, 0); row.made:SetWidth(60); row.made:SetJustifyH("LEFT")
+        row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.value:SetPoint("RIGHT", 0, 0); row.value:SetWidth(COOK_W - 20 - 88); row.value:SetJustifyH("RIGHT")
+        if row.value.SetWordWrap then row.value:SetWordWrap(false) end
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self)
+          local d = self.data
+          if not d then return end
+          cookTip(self, function()
+            GameTooltip:AddLine(("%s x%d into %s"):format(d.name, d.n, d.into), 1, 1, 1)
+            GameTooltip:AddDoubleLine("Cooked", gold(d.cooked), 0.8, 0.8, 0.8, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Sold raw", gold(d.raw), 0.8, 0.8, 0.8, 1, 1, 1)
+            if not d.pays then GameTooltip:AddLine("Sells for more raw", 1, 0.4, 0.4) end
+            if d.unpriced then GameTooltip:AddLine("The dish has no auction price yet", 0.6, 0.6, 0.6) end
+          end)
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         cookFrame.rows[r] = row
       end
-      cookFrame.foot = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      cookFrame.foot:SetWidth(COOK_W - 20); cookFrame.foot:SetJustifyH("LEFT")
-      cookFrame.note = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-      cookFrame.note:SetWidth(COOK_W - 20); cookFrame.note:SetJustifyH("LEFT")
+      local foot = CreateFrame("Frame", nil, cookFrame)
+      foot:SetSize(COOK_W - 20, 30)
+      foot.total = foot:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      foot.total:SetPoint("TOPLEFT", 0, 0); foot.total:SetWidth(COOK_W - 20); foot.total:SetJustifyH("LEFT")
+      foot.hour = foot:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      foot.hour:SetPoint("TOPLEFT", 0, -16); foot.hour:SetWidth(COOK_W - 20); foot.hour:SetJustifyH("LEFT")
+      foot:EnableMouse(true)
+      foot:SetScript("OnEnter", function(self)
+        local d = self.data
+        if not d then return end
+        cookTip(self, function()
+          GameTooltip:AddLine("Cooking what pays, selling the rest raw", 1, 1, 1)
+          GameTooltip:AddDoubleLine("All sold raw", gold(d.raw), 0.8, 0.8, 0.8, 1, 1, 1)
+          if d.cooks > 0 then
+            GameTooltip:AddDoubleLine(("%d cooks"):format(d.cooks), clock(d.sec), 0.8, 0.8, 0.8, 1, 1, 1)
+            if d.unknown > 0 then GameTooltip:AddLine(("%d not timed yet: cook one of each"):format(d.unknown), 0.6, 0.6, 0.6) end
+          end
+          if d.gear then
+            GameTooltip:AddLine(("%s: %g%% faster%s"):format(d.gear.name, d.gear.speed * 100, d.gear.worn and "" or " (equip it to cook)"), 0.8, 0.8, 0.8)
+          end
+          if d.hourRaw then GameTooltip:AddDoubleLine("An hour sold raw", gold(d.hourRaw), 0.8, 0.8, 0.8, 1, 1, 1) end
+        end)
+      end)
+      foot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      cookFrame.foot = foot
+      cookFrame.empty = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      cookFrame.empty:SetWidth(COOK_W - 20); cookFrame.empty:SetJustifyH("LEFT")
+      if cookFrame.empty.SetWordWrap then cookFrame.empty:SetWordWrap(true) end
     end
+
     local chef = masterChef()
-    if not chef.known then
-      cookFrame.chef:SetText("Master Chef: the game hasn't said yet (open the Legacy window once)")
-    elseif chef.chance then
-      cookFrame.chef:SetText(("Master Chef |cffffffff%d/%d|r: |cffffffff%g%%|r chance of an extra dish each cook"):format(chef.rank, chef.max, chef.chance * 100))
-    else
-      cookFrame.chef:SetText(("Master Chef |cffffffff%d/%d|r: its chance couldn't be read"):format(chef.rank, chef.max))
-    end
-    local rows, rawTotal, cookedTotal = cookedValue(chef.chance)
+    if not chef.known then cookFrame.chef:SetText("Master Chef: not read yet")
+    elseif chef.chance then cookFrame.chef:SetText(("Master Chef %d/%d: %g%% extra"):format(chef.rank, chef.max, chef.chance * 100))
+    else cookFrame.chef:SetText(("Master Chef %d/%d"):format(chef.rank, chef.max)) end
+
+    local all, rawTotal, cookedTotal = cookedValue(chef.chance)
+    local rows = {}
+    for _, r in ipairs(all) do if r.into then rows[#rows + 1] = r end end
     local shown = 0
-    for r = 1, COOK_ROWS do
-      local c, row = cookFrame.rows[r], rows[r]
-      if row then
-        c[1]:SetText(("%s |cff999999x%d|r"):format(row.name, row.n))
-        c[2]:SetText(row.into or "|cff999999not cooked|r")
-        c[3]:SetText(money(row.raw))
-        if row.cooked then
-          local colour = row.unpriced and "|cff999999" or (row.cooked > row.raw and "|cff40ff40" or "|cffff6060")
-          c[4]:SetText(colour .. money(row.cooked) .. "|r")
-        else
-          c[4]:SetText("|cff999999-|r")
-        end
-        for _, fs in ipairs(c) do fs:Show() end
-        shown = r
+    for i = 1, COOK_ROWS do
+      local row, d = cookFrame.rows[i], rows[i]
+      row.data = d
+      if d then
+        local f = S().fish[d.name]
+        row.icon:SetTexture(f and f.icon or "Interface\\Icons\\Trade_Fishing")
+        row.made:SetText(("x%d"):format(math.floor(d.made + 0.5)))
+        local colour = d.unpriced and "|cff999999" or (d.pays and "|cff40ff40" or "|cffff6060")
+        row.value:SetText(colour .. gold(d.cooked) .. "|r")
+        row:Show(); shown = i
       else
-        for _, fs in ipairs(c) do fs:Hide() end
+        row:Hide()
       end
     end
-    local y = -50 - (shown + 1) * 16 - 6
-    cookFrame.foot:ClearAllPoints(); cookFrame.foot:SetPoint("TOPLEFT", 10, y)
+
+    local y = -44 - shown * 20 - 4
     local s = S()
-    -- the time to cook what pays, with the fastest cooking gear you have
     local gear = cookingGear()
     local cooks, sec, unknown = 0, 0, 0
-    for _, row in ipairs(rows) do
-      if row.pays and row.cooks and row.cooks > 0 then
-        cooks = cooks + row.cooks
-        local t = DB.cookTimes and DB.cookTimes[row.recipe]
-        if t then sec = sec + row.cooks * t.base / (1 + (gear and gear.speed or 0)) else unknown = unknown + row.cooks end
+    for _, d in ipairs(rows) do
+      if d.pays and d.cooks and d.cooks > 0 then
+        cooks = cooks + d.cooks
+        local t = DB.cookTimes and DB.cookTimes[d.recipe]
+        if t then sec = sec + d.cooks * t.base / (1 + (gear and gear.speed or 0)) else unknown = unknown + d.cooks end
       end
     end
-    local lines = { ("Sold raw |cffffffff%s|r   Cooking what pays |cffffffff%s|r"):format(money(rawTotal), money(cookedTotal)) }
-    if cooks > 0 then
-      local with = gear and (" with %s (%g%% faster)%s"):format(gear.name, gear.speed * 100, gear.worn and "" or ", equip it to cook") or ""
-      lines[#lines + 1] = ("Cooking it: |cffffffff%d|r cooks, |cffffffff%s|r%s%s"):format(cooks, clock(sec), with,
-        unknown > 0 and (" |cff999999(%d not timed yet)|r"):format(unknown) or "")
-    end
-    if s.elapsed and s.elapsed > 60 then
-      lines[#lines + 1] = ("Per hour: raw |cffffffff%s|r, cooked |cffffffff%s|r |cff999999(fishing and cooking time)|r"):format(
-        money(rawTotal / s.elapsed * 3600), money(cookedTotal / (s.elapsed + sec) * 3600))
-    end
-    cookFrame.foot:SetText(table.concat(lines, "\n"))
-    if cookFrame.foot.SetWordWrap then cookFrame.foot:SetWordWrap(true) end
-    y = y - (#lines - 1) * 14
-    cookFrame.note:ClearAllPoints(); cookFrame.note:SetPoint("TOPLEFT", 10, y - 18)
+    local foot = cookFrame.foot
+    foot.data = { raw = rawTotal, cooks = cooks, sec = sec, unknown = unknown, gear = gear,
+                  hourRaw = s.elapsed and s.elapsed > 60 and rawTotal / s.elapsed * 3600 or nil }
+    foot.total:SetText(gold(cookedTotal) .. " estimated" .. (cooks > 0 and ("  |cff999999" .. clock(sec) .. " to cook|r") or ""))
+    foot.hour:SetText(s.elapsed and s.elapsed > 60 and (gold(cookedTotal / (s.elapsed + sec) * 3600) .. " an hour, cooking included") or "")
+    cookFrame.empty:ClearAllPoints()
     if not DB.cookbook then
-      cookFrame.note:SetText("Open your Cooking window once so your recipes can be read.")
+      cookFrame.empty:SetPoint("TOPLEFT", 10, y); cookFrame.empty:SetText("Open your Cooking window once to read your recipes.")
+      cookFrame.empty:Show(); foot:Hide()
+      y = y - 30
+    elseif shown == 0 then
+      cookFrame.empty:SetPoint("TOPLEFT", 10, y); cookFrame.empty:SetText("Nothing caught yet that you can cook.")
+      cookFrame.empty:Show(); foot:Hide()
+      y = y - 30
     else
-      cookFrame.note:SetText("Green: cooking pays, red: sell it raw, grey: the dish has no auction price. Each kind by your recipe that pays most.")
+      cookFrame.empty:Hide()
+      foot:ClearAllPoints(); foot:SetPoint("TOPLEFT", 10, y); foot:Show()
+      y = y - 34
     end
-    if cookFrame.note.SetWordWrap then cookFrame.note:SetWordWrap(true) end
-    cookFrame:SetSize(COOK_W, -y + 18 + 30)
+    cookFrame:SetSize(COOK_W, -y + 6)
     cookFrame:Show()
   end
 

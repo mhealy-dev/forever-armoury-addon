@@ -531,13 +531,13 @@ buffList = { { name = "Well Fed", expires = 1e9 } }
 items[13888] = { "Darkclaw Lobster", "", 0, 0, {} }; items[13933] = { "Lobster Stew", "", 0, 0, {} }
 items[13422] = { "Stonescale Eel", "", 0, 0, {} }; items[4603] = { "Raw Spotted Yellowtail", "", 0, 0, {} }
 items[6887] = { "Spotted Yellowtail", "", 0, 0, {} }; items[2678] = { "Mild Spices", "", 0, 0, {} }
-prices[13888], prices[13933], prices[4603], prices[6887], prices[2678], prices[13422] = 1000, 2000, 500, 300, 10, 800
+prices[13888], prices[13933], prices[4603], prices[6887], prices[2678], prices[13422] = 100000, 200000, 50000, 30000, 1000, 80000
 """ + START + r"""
 check(not ForeverArmouryFishingCooking, "no Cooking panel until asked")
 button("Cook").scripts.OnClick(button("Cook")); advance(1)
 check(ForeverArmouryFishingCooking and ForeverArmouryFishingCooking:IsShown(), "the Cook button shows the panel")
-check(shown("Master Chef |cffffffff5/5|r: |cffffffff30%|r chance"), "Master Chef's rank and chance: " .. tostring(shown("Master Chef")))
-check(shown("Open your Cooking window once"), "asks for the Cooking window before it knows the recipes")
+check(shown("Master Chef 5/5: 30% extra"), "Master Chef's rank and chance: " .. tostring(shown("Master Chef")))
+check(shown("Open your Cooking window once to read your recipes."), "asks for the Cooking window before it knows the recipes")
 -- the Cooking window: lobster stew (1 lobster), yellowtail (1 + a spice), a recipe not learned, the eel has none
 cookbook = {
   { recipe = 1, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 } } },
@@ -553,16 +553,19 @@ check(#DB.cookbook == 2, "another profession's window leaves them be")
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
 loot = { { 13888, 4 }, { 4603, 2 }, { 13422, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(31)
-check(shown("Lobster Stew"), "the lobster cooks into stew")
+check(shown("x5") and shown("x3"), "the dishes to expect: 4 x 1.3 and 2 x 1.3")
 -- lobster: 4 x 1.3 x 2000 = 10400 (raw 4000); yellowtail: 2 x 1.3 x 300 - 2 x 10 = 760 (raw 1000); eel raw 800
-check(shown("|cff40ff4010400c|r"), "cooking the lobster pays, in green")
-check(shown("|cffff6060760c|r"), "cooking the yellowtail doesn't, in red")
-check(shown("Sold raw |cffffffff5800c|r   Cooking what pays |cffffffff12200c|r"), "the two totals, the yellowtail sold raw: " .. tostring(shown("Sold raw")))
+check(shown("|cff40ff40104g|r"), "cooking the lobster pays, in green, short gold: " .. tostring(shown("|cff40ff40")))
+check(shown("|cffff60607.6g|r"), "cooking the yellowtail doesn't, in red")
+check(not ForeverArmouryFishingCooking.rows[3]:IsShown(), "the eel has no recipe of yours: no line")
+check(shown("122g estimated"), "cooking what pays, the yellowtail sold raw: " .. tostring(shown("estimated")))
+check(ForeverArmouryFishingCooking.foot.data.raw == 580000, "all raw in the total's tooltip")
 -- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
-check(shown("Cooking it: |cffffffff4|r cooks, |cffffffff0:00:12|r"), "4 cooks of 3 seconds without gear: " .. tostring(shown("Cooking it")))
+check(shown("0:00:12 to cook"), "4 cooks of 3 seconds without gear: " .. tostring(shown("to cook")))
 items[11111] = { "Test Stirring Rod", "", 2, 0, { "Equip: Increases cooking speed by 25%." } }; bags[0][3] = 11111
 advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
-check(shown("Cooking it: |cffffffff4|r cooks, |cffffffff0:00:09|r with Test Stirring Rod (25% faster), equip it to cook"), "with the rod: " .. tostring(shown("Cooking it")))
+local g = ForeverArmouryFishingCooking.foot.data.gear
+check(shown("0:00:09 to cook") and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(shown("to cook")))
 -- a real cook times it: 2.4 s with the rod not worn
 casting = { 1000, 3400 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
 check(DB.cookTimes[1].measured and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the real cook's time kept: " .. tostring(DB.cookTimes[1].base))
@@ -571,9 +574,8 @@ tradeSkill = 185; cookbook = { { recipe = 1, name = "Lobster Stew", learned = tr
 fire("TRADE_SKILL_SHOW"); advance(1)
 check(#DB.cookbook == 2 and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the game's cast time doesn't replace a timed one")
 fire("SKILL_LINES_CHANGED"); advance(1)
-check(shown("|cffffffff0:00:07|r with Test Stirring Rod"), "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(shown("Cooking it")))
-check(shown("Per hour: raw"), "per hour, raw and with the cooking time: " .. tostring(shown("Per hour")))
-check(shown("not cooked"), "the eel has no recipe of yours")
+check(shown("0:00:07 to cook"), "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(shown("to cook")))
+check(shown("an hour, cooking included"), "per hour with the cooking time: " .. tostring(shown("an hour")))
 -- Luremaster: 2/2 at 25% a rank, and as seen
 check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
 check(shown("seen |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))
@@ -594,9 +596,9 @@ check(DB.session.lureCatches == 3 and DB.session.lureExtra == 2, "the extra fish
 check(shown("seen |cffffffff67%|r |cff999999of 3|r"), "seen 67% of 3: " .. tostring(shown("Luremaster")))
 -- a perk not bought, and a game that won't say
 perkRank[110289] = 0; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
-check(shown("Master Chef |cffffffff0/5|r: |cffffffff0%|r"), "no Master Chef: no extra dish: " .. tostring(shown("Master Chef")))
+check(shown("Master Chef 0/5: 0% extra"), "no Master Chef: no extra dish: " .. tostring(shown("Master Chef")))
 C_Traits.GetConfigIDByTreeID = function() return nil end; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
-check(shown("Master Chef: the game hasn't said yet"), "the tree not given yet")
+check(shown("Master Chef: not read yet"), "the tree not given yet")
 button("Cook").scripts.OnClick(button("Cook")); advance(1)
 check(not ForeverArmouryFishingCooking:IsShown(), "the Cook button hides it again")
 -- its own window: moved, the place is kept; its X closes it; it goes when the Fishing window does
