@@ -1,7 +1,7 @@
 --[[ Sell: what is in the bags priced against the cheapest auction and posted a click at a time (FA.Sell). A part of
      its own (FA.PartOn("sell")), off until it is turned on: /fa sell on, or the options page.
 
-     With the auction house open, the Sell tab lists what the bags hold that can be sold, less what the filters leave
+     With the auction house open, the Post tab lists what the bags hold that can be sold, less what the filters leave
      out. Check prices asks the house for each item's auctions, one search a second (the game allows 100 a minute).
      Each item then gets a price from its rule: under the lowest of somebody else's, never under its floor. Post puts
      up the next one. The game takes a post, and a cancel, only from a click or a key press of the player's own, so
@@ -952,7 +952,7 @@ function Sell.Command(rest)
     elseif Sell.Never(id) then Sell.SetNever(id, nil); FA.Print("It is offered for sale again."); redraw()
     else Sell.SetNever(id, "account"); FA.Print("It is never offered for sale. The same command again takes that back."); redraw() end
   else
-    FA.Print("The Sell tab is in the auction house window, after its own tabs.")
+    FA.Print("The Post tab is in the auction house window, after its own tabs.")
     FA.Print("/fa sell check  ask the price of everything in the list")
     FA.Print("/fa sell never [item]  never offer an item, or offer it again")
     FA.Print("/click ForeverArmourySellPost  in a macro, the Post button on a key")

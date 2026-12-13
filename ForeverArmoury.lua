@@ -17,7 +17,7 @@
        Ledger.lua      the account's gold and trades, written down as they happen and read back (FA.Ledger)
        LedgerUI.lua    the Ledger window: Overview, Gold and Trades
        Sell.lua        the bags priced against the cheapest auction and posted a click at a time, a part that starts only when it is on (FA.Sell)
-       SellUI.lua      the Sell tab in the auction house
+       SellUI.lua      the Post tab in the auction house
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
 
      Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
@@ -70,7 +70,7 @@ FA.PARTS = {
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
-  { key = "sell", name = "Sell", panel = "the Sell tab", text = "A Sell tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
+  { key = "sell", name = "Sell", panel = "the Post tab", text = "A Post tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
 
@@ -372,7 +372,7 @@ local HELP = {
   "/fa ledger  the Ledger: your account's gold and trades",
   "/fa ledger on|off  the Ledger part",
   "/fa ledger checks on|off  the Ledger's own price checks of your auctions",
-  "/fa sell on|off  the Sell part: a Sell tab in the auction house",
+  "/fa sell on|off  the Sell part: a Post tab in the auction house",
   "/fa sell help  the Sell part's commands",
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
@@ -429,7 +429,7 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif FA.ToggleLedger then FA.ToggleLedger() end
   elseif cmd == "sell" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("sell", true); FA.Print("Sell on. Its tab is in the auction house window.")
+    if on == "on" then FA.SetPart("sell", true); FA.Print("Sell on. Its tab in the auction house window is Post.")
     elseif on == "off" then FA.SetPart("sell", false); FA.Print("Sell off. Its tab does nothing while it is off.")
     elseif not FA.PartOn("sell") then FA.Print("The Sell part is off. /fa sell on turns it on.")
     elseif FA.Sell then FA.Sell.Command(rest) end

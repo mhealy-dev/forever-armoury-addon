@@ -204,7 +204,7 @@ owned = {
 ''' + START + r'''
 Sell.AddList("Herbs"); Sell.SetList(765, 1)
 Sell.SetOnly("Herbs")
-FA.Ledger.SetChecks(false)   -- the Ledger's own searches aside: these are the Sell tab's
+FA.Ledger.SetChecks(false)   -- the Ledger's own searches aside: these are the Post tab's
 openHouse(); fire("OWNED_AUCTIONS_UPDATED"); FA.ShowSellTab(true); advance(3)
 eq(#ah.sent, 1, "opening the tab asks only the list's prices"); eq(ah.sent[1].id, 765, "the herb's")
 local plan, out, other = Sell.Plan()
@@ -440,6 +440,7 @@ market[2770] = { { price = 140, qty = 200 } }
 ''' + START + r'''
 openHouse()
 check(ForeverArmourySellTab ~= nil and ForeverArmourySellTabPage ~= nil, "the tab and its page are made")
+eq(ForeverArmourySellTab:GetText(), "Post", "the tab is Post: Sell is the game's own")
 eq(ForeverArmourySellTabPage:IsShown(), false, "the page is away till its tab is clicked")
 ForeverArmourySellTab.scripts.OnClick(ForeverArmourySellTab); advance(3)
 eq(ForeverArmourySellTabPage:IsShown(), true, "up")

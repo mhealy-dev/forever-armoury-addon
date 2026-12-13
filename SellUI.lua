@@ -1,4 +1,4 @@
---[[ The Sell tab in the auction house (FA.HookSellTab): a tab after the game's own, and after the Ledger's, that lays
+--[[ The Post tab in the auction house (FA.HookSellTab): a tab after the game's own, and after the Ledger's, that lays
      one page over the window, drawn as the Ledger tab is (FA.TabKit). Words along its top turn its pages:
        Sell        what the bags hold, each item's price and why, and the Post button
        Undercut    the character's auctions somebody has undercut, and the Cancel button
@@ -598,7 +598,7 @@ function FA.HookSellTab()
       local did, button = pcall(CreateFrame, "Button", "ForeverArmourySellTab", root, template)
       if did and button then made = button; break end
     end
-    made:SetText("Sell")
+    made:SetText("Post")   -- not "Sell": the game has a Sell tab of its own, and Auctionator a Selling
     if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, made, 20, nil, 70) end
     deselect(made)
 
@@ -754,6 +754,6 @@ function FA.HookSellTab()
     placeTab()
     if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end
   end)
-  if not ok then FA.Print("The Sell tab couldn't be made: " .. tostring(err)) end
+  if not ok then FA.Print("The Post tab couldn't be made: " .. tostring(err)) end
   return ok and tab ~= nil
 end

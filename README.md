@@ -97,7 +97,7 @@ On the auction house tab, a click on one of your auctions opens a few lines abou
 
 ## Sell
 
-Sell is a part that is off until you turn it on: `/fa sell on`, or its switch in the settings. On, the auction house window has a **Sell** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
+Sell is a part that is off until you turn it on: `/fa sell on`, or its switch in the settings. On, the auction house window has a **Post** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
 
 The words along the tab's top turn its pages.
 
