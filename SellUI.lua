@@ -5,6 +5,7 @@
        Price rule  the rule prices come from, the main one or a list's own
        Lists       the lists of items that have a rule of their own
        Filters     what is left out: the quick filters, the player's own rules, and Never sell
+       Share       the rules and lists as a code to send, and somebody's code taken in
      The game's frames under the page are left as they are, as with the Ledger tab. A page is a list of rows
      (FA.SellRows builds it, so the tests can read it), except the price rule, which is controls laid out in lines
      (FA.SellRuleLines). The bar along the bottom holds what the page acts with: Post, Cancel, a new list's name, a
@@ -15,7 +16,7 @@ local Sell = FA.Sell
 local K = FA.TabKit
 local C, PAD = K.C, K.PAD
 
-local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" } }
+local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" }, { "share", "Share" } }
 local IS_VIEW = {}
 for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
 local BAR_H, LABEL_W, LINE_H = 40, 180, 30
@@ -62,6 +63,22 @@ local function itemMenu(e)
   end
 end
 
+--[[ The words that narrow a page to one list: All, each list, No list. None while there are no lists. ]]
+local function listWords(rows)
+  local lists = Sell.Lists()
+  if #lists == 0 then return end
+  local only = Sell.Only()
+  local function pick(name) return function() Sell.SetOnly(name); scroll = 0; Sell.Check(false); FA.RefreshSell() end end
+  local all = { { "All", only == nil, pick(nil) } }
+  for _, l in ipairs(lists) do all[#all + 1] = { FA.Esc(l.name), only == l.name, pick(l.name) } end
+  all[#all + 1] = { "No list", only == "", pick("") }
+  for from = 1, #all, 7 do
+    local words = {}
+    for i = from, math.min(#all, from + 6) do words[#words + 1] = all[i] end
+    rows[#rows + 1] = { kind = "words", words = words, lists = true }
+  end
+end
+
 function PAGE.sell(rows)
   local plan, out = Sell.Plan()
   local left, of, running = Sell.Checking()
@@ -70,6 +87,7 @@ function PAGE.sell(rows)
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true }
   rows[#rows + 1] = { kind = "words", words = words }
+  listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
     cells = { { "Item" }, { "Posting" }, { "Lowest" }, { "Your price" }, { "Deposit" }, { "Why" } } }
   for _, row in ipairs(plan) do
@@ -94,7 +112,9 @@ function PAGE.sell(rows)
         if FA.SellMenu then FA.SellMenu(f, entries, pick) end
       end }
   end
-  if #plan == 0 then
+  if #plan == 0 and Sell.Only() ~= nil then
+    rows[#rows + 1] = { kind = "note", left = Sell.Only() == "" and "Nothing to sell that is in no list." or "Nothing of this list to sell." }
+  elseif #plan == 0 then
     rows[#rows + 1] = { kind = "note", left = #Sell.Have() == 0 and "Nothing in your bags can be sold here." or "Everything in your bags is left out by your filters." }
   end
   if out > 0 then rows[#rows + 1] = { kind = "note", left = count(out, "item is", "items are") .. " left out: see Filters. Click an item for its list or Never sell." }
@@ -107,6 +127,7 @@ function PAGE.undercut(rows)
     return
   end
   local list = Sell.Undercut()
+  listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
     local rec = row.rec
@@ -132,6 +153,7 @@ function PAGE.lists(rows)
     rows[#rows + 1] = { kind = "head", left = FA.Esc(l.name), right = count(#ids, "item", "items") }
     rows[#rows + 1] = { kind = "words", words = {
       { next(l.rule) ~= nil and "Its own price rule" or "Give it a price rule", next(l.rule) ~= nil, function() state.ruleList = i; setView("rule"); FA.RefreshSell() end },
+      { "Sell only this list", Sell.Only() == l.name, function() Sell.SetOnly(l.name); setView("sell"); Sell.Check(false); FA.RefreshSell() end },
       { "Remove the list", false, function() Sell.RemoveList(i); state.ruleList = nil; FA.RefreshSell() end, right = true },
     } }
     for _, id in ipairs(ids) do
@@ -175,6 +197,67 @@ function PAGE.filters(rows)
       click = function() Sell.SetNever(n.id, nil); FA.RefreshSell() end }
   end
   if #never == 0 then rows[#rows + 1] = { kind = "note", left = "Right-click an item on the Sell page, or alt-click it in your bags while this tab is open." } end
+end
+
+--[[ Share: a Sell code written for everything or for one list, and a code pasted into the box in the bar read and
+     taken in. state.share is the box's text, state.shareMine whether it is a code just written here. ]]
+local function importSaid(did)
+  local said = {}
+  if did.added > 0 then said[#said + 1] = "added " .. count(did.added, "list", "lists") end
+  if did.merged > 0 then said[#said + 1] = "put " .. count(did.merged, "list", "lists") .. " into yours of the same name" end
+  if did.items > 0 then said[#said + 1] = count(did.items, "item", "items") .. " in them" end
+  if did.skips > 0 then said[#said + 1] = "added " .. count(did.skips, "rule", "rules") .. " of its own to Filters" end
+  if did.main then said[#said + 1] = "took its main price rule" end
+  local text = #said > 0 and ("Done: " .. table.concat(said, ", ") .. ".") or "Nothing in it was new."
+  if did.full > 0 then text = text .. " No room for " .. count(did.full, "list", "lists") .. ": " .. Sell.MAX_LISTS .. " is the most." end
+  return text
+end
+function PAGE.share(rows)
+  rows[#rows + 1] = { kind = "head", left = "Send yours" }
+  local function write(i)
+    return function()
+      state.shareOf, state.share, state.shareMine, state.shareSaid = i or 0, Sell.Export(i) or "", true, nil
+      if FA.SellShareBox then FA.SellShareBox(state.share) end
+      FA.RefreshSell()
+    end
+  end
+  local all = { { "Everything", state.shareOf == 0, write(nil) } }
+  for i, l in ipairs(Sell.Lists()) do all[#all + 1] = { FA.Esc(l.name), state.shareOf == i, write(i) } end
+  for from = 1, #all, 7 do
+    local words = {}
+    for i = from, math.min(#all, from + 6) do words[#words + 1] = all[i] end
+    rows[#rows + 1] = { kind = "words", words = words }
+  end
+  rows[#rows + 1] = { kind = "note", left = state.shareMine and "Its code is in the box below, picked out. Copy it with Ctrl+C and send it to anyone with the addon."
+    or "Click what to send: everything (your main price rule, your lists and your own rules), or one list with its rule. Never sell stays yours." }
+  rows[#rows + 1] = { kind = "head", left = "Take somebody's" }
+  local typed = (not state.shareMine) and type(state.share) == "string" and state.share:gsub("%s+", "") or ""
+  local got = typed ~= "" and Sell.Read(typed) or nil
+  if state.shareSaid then
+    rows[#rows + 1] = { kind = "note", left = state.shareSaid }
+  elseif got then
+    if got.rule then rows[#rows + 1] = { kind = "line", left = "A main price rule", right = "" } end
+    for _, l in ipairs(got.lists) do
+      rows[#rows + 1] = { kind = "line", left = "List: " .. FA.Esc(l.name), right = count(#l.items, "item", "items") .. (next(l.rule) ~= nil and ", its own price rule" or "") }
+    end
+    if #got.skips > 0 then rows[#rows + 1] = { kind = "line", left = "Rules of its own for Filters", right = tostring(#got.skips) } end
+    local function take(main)
+      return function()
+        state.shareSaid, state.share = importSaid(Sell.Import(got, main)), ""
+        if FA.SellShareBox then FA.SellShareBox("") end
+        FA.RefreshSell()
+      end
+    end
+    local words = {}
+    if #got.lists > 0 or #got.skips > 0 then words[#words + 1] = { got.rule and "Take its lists and rules, keep your main price rule" or "Take it", true, take(false) } end
+    if got.rule then words[#words + 1] = { "Take all of it: its main price rule in place of yours", #words == 0, take(true) } end
+    rows[#rows + 1] = { kind = "words", words = words }
+    rows[#rows + 1] = { kind = "note", left = "A list of a name you have already goes into yours: its items join it, and its rule takes the place of yours." }
+  elseif typed ~= "" then
+    rows[#rows + 1] = { kind = "note", left = "That isn't a Sell code. One starts with " .. Sell.CODE .. "." }
+  else
+    rows[#rows + 1] = { kind = "note", left = "Paste a code into the box below (Ctrl+V)." }
+  end
 end
 
 function PAGE.rule() end
@@ -355,6 +438,9 @@ local function drawBar(v)
   local listing, ruling = v == "lists", v == "filters"
   bar.name:SetShown(listing); bar.addList:SetShown(listing); bar.nameHint:SetShown(listing and bar.name:GetText() == "")
   for _, x in ipairs({ bar.skipSay, bar.skipK, bar.skipOp, bar.skipVal, bar.skipAdd }) do x:SetShown(ruling) end
+  local sharing = v == "share"
+  bar.code:SetShown(sharing); bar.codeHint:SetShown(sharing and bar.code:GetText() == "")
+  if sharing then bar.code:SetWidth(math.max(120, (viewSize()))) end
   if ruling then
     local key = Sell.SKIP[state.skipK] and state.skipK or "worth"
     setWord(bar.skipK, Sell.SkipName(key), true)
@@ -425,6 +511,18 @@ function FA.SellMenu(anchor, entries, pick)
   menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
   menu.anchor = anchor
   menu:Show()
+end
+
+--[[ Share's box given a code just written (picked out, ready to copy), or emptied. ]]
+function FA.SellShareBox(text)
+  if not page then return end
+  local box = page.bar.code
+  box:SetText(text or "")
+  if text and text ~= "" then
+    box:SetFocus()
+    box:HighlightText()
+    if box.SetCursorPosition then box:SetCursorPosition(0) end
+  else box:ClearFocus() end
 end
 
 local function deselect(t) if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, t) end end
@@ -602,6 +700,19 @@ function FA.HookSellTab()
     bar.skipVal:SetScript("OnEnterPressed", addSkip)
     bar.skipAdd = K.word(bar, "Add rule", addSkip)
     bar.skipAdd:Light(true)
+    -- Share's box: a code written here to copy, or somebody's pasted in
+    bar.code = makeEdit(bar, 600)
+    bar.code:SetMaxLetters(0)
+    bar.code:SetPoint("LEFT", 0, 0)
+    bar.codeHint = K.text(bar, "GameFontHighlightSmall", C.mut)
+    bar.codeHint:SetPoint("LEFT", 0, 0)
+    bar.codeHint:SetText("A Sell code")
+    bar.code:SetScript("OnEditFocusGained", function() bar.codeHint:Hide() end)
+    bar.code:SetScript("OnTextChanged", function(self, user)
+      if not user then return end
+      state.share, state.shareMine, state.shareSaid, state.shareOf = self:GetText(), nil, nil, nil
+      refresh()
+    end)
     p.bar = bar
 
     local menu = CreateFrame("Frame", nil, p)

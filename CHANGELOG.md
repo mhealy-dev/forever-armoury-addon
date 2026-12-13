@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- New: Sell, off until you turn it on with /fa sell on. A Sell tab in the auction house prices what is in your bags under the cheapest auction, never under your floor, and Post puts up one auction a click. Undercut lists your auctions that have been beaten, with Cancel. Lists give groups of items a price rule of their own; Filters and Never sell leave items out.
+- New: Sell, off until you turn it on with /fa sell on. A Sell tab in the auction house prices what is in your bags under the cheapest auction, never under your floor, and Post puts up one auction a click. Undercut lists your auctions that have been beaten, with Cancel. Lists give groups of items a price rule of their own; Filters and Never sell leave items out. The Sell and Undercut pages can be narrowed to one list, so Post and Cancel act only on it. Share writes your rules and lists as a code to send to another player, and takes theirs in.
 - Gold mailed between your characters is no longer counted as spent and earned when the game asks you to confirm the letter first (the Accept with a countdown). Mail already recorded is corrected.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.

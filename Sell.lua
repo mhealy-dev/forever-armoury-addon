@@ -22,6 +22,7 @@
        quick   { grey = true, sets = true, kinds = { [item class] = true } } what the quick filters leave out
        skips   { { k = a figure, op = "over" or "under", val = number }, ... } the player's own rules
        view    the tab's page last open
+       only    the list the Sell and Undercut pages are narrowed to: a list's name, "" for what is in no list, nil for everything
      The usual price of an item is the middle one of the lowest prices seen a day over the last 14 days, from the
      Ledger's prices (ForeverArmouryDB.ledger.prices), which this part adds to when the Ledger is off. ]]
 
@@ -168,6 +169,25 @@ function Sell.SetList(id, i)
   if l then l.items[id] = true end
 end
 
+--[[ The list the Sell and Undercut pages are narrowed to: nil for everything, "" for what is in no list, or a list's
+     name. Narrowed, only that list's items are shown, have their prices checked, and are posted or cancelled. A list
+     that has gone narrows nothing. ]]
+function Sell.Only()
+  local s = data()
+  if s.only == "" then return "" end
+  if type(s.only) == "string" then
+    for _, l in ipairs(s.lists) do if l.name == s.only then return s.only end end
+  end
+  s.only = nil
+end
+function Sell.SetOnly(name) data().only = type(name) == "string" and name or nil end
+local function shownIn(id, only)
+  if only == nil then return true end
+  local _, l = Sell.ListOf(id)
+  if only == "" then return l == nil end
+  return l ~= nil and l.name == only
+end
+
 --[[ Whether an item is never offered: "account", "char" or nil. And set: scope "account", "char" or nil for offered again. ]]
 function Sell.Never(id)
   local s = data()
@@ -239,6 +259,135 @@ local function skipped(row)
       if r.op == "over" then if v > r.val then return r end elseif v < r.val then return r end
     end
   end
+end
+
+--[[ ---- sharing ----
+     A Sell code is the price rules and lists as text, to send to somebody else with the addon: "FAS1" and then, each
+     after a semicolon, R: the main rule's fields, A: the share a price is asked about under, L: a list (its name, the
+     fields its own rule sets, its items' numbers, a | between them), K: one of the player's own rules. A name's
+     letters that aren't letters or digits are written %XX. Never sell is not in it: that is the player's own.
+     Sell.Export(i) writes one list, Sell.Export() everything. Sell.Read gives what a code holds, every value checked
+     as a saved one is, or nil when it isn't a Sell code. ]]
+Sell.CODE = "FAS1"
+Sell.MAX_ITEMS = 2000   -- items read into a list from a code
+local FIELDS = {}
+for field in pairs(Sell.DEFAULT) do FIELDS[#FIELDS + 1] = field end
+table.sort(FIELDS)
+local function enc(name) return (name:gsub("[^%w]", function(c) return string.format("%%%02X", c:byte()) end)) end
+local function dec(text) return (text:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+local function writeRule(rule)
+  local parts = {}
+  for _, field in ipairs(FIELDS) do
+    local v = rule[field]
+    if type(v) == "boolean" then parts[#parts + 1] = field .. "=" .. (v and "1" or "0")
+    elseif v ~= nil then parts[#parts + 1] = field .. "=" .. tostring(v) end
+  end
+  return table.concat(parts, ",")
+end
+local function readRule(text)
+  local rule = {}
+  for field, v in text:gmatch("(%a+)=([^,]*)") do
+    if Sell.DEFAULT[field] ~= nil then
+      local value
+      if field == "own" then if v == "1" then value = true elseif v == "0" then value = false end
+      elseif CHOICE[field] then value = v
+      else value = tonumber(v) end
+      if value ~= nil then value = fit(field, value) end
+      if value ~= nil then rule[field] = value end
+    end
+  end
+  return rule
+end
+local function writeList(l)
+  local ids = {}
+  for id in pairs(l.items) do if type(id) == "number" then ids[#ids + 1] = id end end
+  table.sort(ids)
+  return "L:" .. enc(l.name) .. "|" .. writeRule(l.rule) .. "|" .. table.concat(ids, ",")
+end
+function Sell.Export(i)
+  local s, parts = data(), { Sell.CODE }
+  if i then
+    if not s.lists[i] then return nil end
+    parts[2] = writeList(s.lists[i])
+  else
+    parts[#parts + 1] = "R:" .. writeRule(s.rule)
+    parts[#parts + 1] = "A:" .. s.ask
+    for _, l in ipairs(s.lists) do parts[#parts + 1] = writeList(l) end
+    for _, r in ipairs(s.skips) do parts[#parts + 1] = "K:" .. r.k .. "," .. r.op .. "," .. tostring(r.val) end
+  end
+  return table.concat(parts, ";")
+end
+--[[ What a code holds: { rule = the main rule's fields or nil, ask, lists = { { name, rule, items = { ids } }, ... },
+     skips = { { k, op, val }, ... } }, or nil. ]]
+function Sell.Read(text)
+  if type(text) ~= "string" then return nil end
+  text = text:gsub("%s+", "")
+  if text:sub(1, #Sell.CODE + 1) ~= Sell.CODE .. ";" then return nil end
+  local got, any = { lists = {}, skips = {} }, false
+  for part in text:sub(#Sell.CODE + 2):gmatch("[^;]+") do
+    local tag, body = part:sub(1, 2), part:sub(3)
+    if tag == "R:" then
+      local rule = readRule(body)
+      if next(rule) ~= nil then got.rule, any = rule, true end
+    elseif tag == "A:" then
+      local n = tonumber(body)
+      if n and n == n then got.ask = math.max(0, math.min(100, math.floor(n + 0.5))) end
+    elseif tag == "L:" then
+      local name, rule, ids = body:match("^([^|]*)|([^|]*)|([^|]*)$")
+      name = name and cleanName(dec(name))
+      if name and #got.lists < Sell.MAX_LISTS then
+        local items, had = {}, {}
+        for id in ids:gmatch("%d+") do
+          id = tonumber(id)
+          if id and id > 0 and id < 1e7 and not had[id] and #items < Sell.MAX_ITEMS then had[id] = true; items[#items + 1] = id end
+        end
+        got.lists[#got.lists + 1] = { name = name, rule = readRule(rule), items = items }
+        any = true
+      end
+    elseif tag == "K:" then
+      local k, op, val = body:match("^(%a+),(%a+),(.+)$")
+      val = tonumber(val)
+      if k and Sell.SKIP[k] and (op == "over" or op == "under") and val and val == val and math.abs(val) <= 1e10 and #got.skips < Sell.MAX_SKIPS then
+        got.skips[#got.skips + 1] = { k = k, op = op, val = val }
+        any = true
+      end
+    end
+  end
+  return any and got or nil
+end
+--[[ What a code holds, taken in. Its lists are added; one whose name there is a list of already goes into that list:
+     its items join it and its rule takes the place of that list's. Its own rules are added where there is room and
+     no such rule yet. With main true its main rule takes the place of the player's. Answers { added, merged, items,
+     full = lists there was no room for, skips, main }. ]]
+function Sell.Import(got, main)
+  local s = data()
+  local did = { added = 0, merged = 0, items = 0, full = 0, skips = 0, main = false }
+  if type(got) ~= "table" then return did end
+  for _, l in ipairs(got.lists or {}) do
+    local at
+    for i, mine in ipairs(s.lists) do if mine.name:lower() == l.name:lower() then at = i end end
+    if at then did.merged = did.merged + 1
+    else
+      at = Sell.AddList(l.name)
+      if at then did.added = did.added + 1 else did.full = did.full + 1 end
+    end
+    if at then
+      s.lists[at].rule = {}
+      for field, value in pairs(l.rule) do s.lists[at].rule[field] = value end
+      for _, id in ipairs(l.items) do Sell.SetList(id, at); did.items = did.items + 1 end
+    end
+  end
+  for _, r in ipairs(got.skips or {}) do
+    local same = false
+    for _, mine in ipairs(s.skips) do if mine.k == r.k and mine.op == r.op and mine.val == r.val then same = true end end
+    if not same and #s.skips < Sell.MAX_SKIPS then s.skips[#s.skips + 1] = { k = r.k, op = r.op, val = r.val }; did.skips = did.skips + 1 end
+  end
+  if main and got.rule then
+    for field, value in pairs(got.rule) do s.rule[field] = value end
+    if got.ask then s.ask = got.ask end
+    did.main = true
+  end
+  return did
 end
 
 --[[ ---- the price rule ---- ]]
@@ -450,11 +599,14 @@ local function deposit(e, hours, qty)
 end
 
 --[[ The list: a row for each entry the filters keep, { e, qty = how many go up, list = its list's name, rule, checked,
-     price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not checked yet) or "sent" }; and how many
-     entries were left out. ]]
+     price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not checked yet) or "sent" }; how many
+     entries the filters left out; and how many are in other lists than the one the page is narrowed to. ]]
 function Sell.Plan()
-  local rows, out = {}, 0
+  local rows, out, only, shown, other = {}, 0, Sell.Only(), {}, 0
   for _, e in ipairs(have) do
+    if shownIn(e.id, only) then shown[#shown + 1] = e else other = other + 1 end
+  end
+  for _, e in ipairs(shown) do
     local rule = Sell.Rule(e.id)
     local qty = e.count - rule.keep
     if rule.most > 0 then qty = math.min(qty, rule.most) end
@@ -477,7 +629,7 @@ function Sell.Plan()
       rows[#rows + 1] = row
     end
   end
-  return rows, out
+  return rows, out, other
 end
 
 --[[ The list summed: { post = auctions a click each will put up, held, wait = not checked yet, dep = their deposits,
@@ -528,9 +680,10 @@ function Sell.Check(all)
   if not (isOpen and C_Timer and C_Timer.After and C_AuctionHouse and C_AuctionHouse.SendSearchQuery) then return 0 end
   local waiting = {}
   for _, key in ipairs(queue) do waiting[key] = true end
+  local only = Sell.Only()
   for _, e in ipairs(have) do
     local scan = scans[e.key]
-    if not waiting[e.key] and not Sell.Out(e) and (all or not scan or time() - scan.t >= Sell.FRESH) then
+    if not waiting[e.key] and shownIn(e.id, only) and not Sell.Out(e) and (all or not scan or time() - scan.t >= Sell.FRESH) then
       queue[#queue + 1] = e.key
       waiting[e.key] = true
     end
@@ -653,9 +806,10 @@ end
 function Sell.Undercut()
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
+  local only = Sell.Only()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing, by = Ledger.Standing(rec)
-    if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] then
+    if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
       if standing == "matched" then row.why = "Matched: another seller asks the same"
       elseif Sell.Never(rec.id) then row.why = "Left up: on your Never sell list"

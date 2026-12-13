@@ -119,9 +119,11 @@ An item's usual price is the middle one of the lowest prices seen each day over 
 
 Things that stack are sold by the piece at one price each, as this auction house sells them, so there are no stack sizes to set.
 
-**Lists** are groups of items with a price rule of their own: name one at the bottom of the page, put items in it from the Sell page, and open its rule. What a list's rule doesn't set comes from the main rule.
+**Lists** are groups of items with a price rule of their own: name one at the bottom of the page, put items in it from the Sell page, and open its rule. What a list's rule doesn't set comes from the main rule. Once you have a list, the Sell and Undercut pages have a row of words under their top line: **All**, each list, and **No list**. Click one and the page shows only that list: only its prices are checked, and Post and Cancel act only on it. **Sell only this list** on the Lists page does the same.
 
 **Filters** is what is left out of the Sell page: poor quality items, gear in an equipment set, whole kinds of item, your own rules ("Worth each under 50s", "How many you have under 5"), and **Never sell**, for every character or this one. Alt-click an item in your bags while the tab is open to never sell it, or to offer it again.
+
+**Share** turns your rules and lists into a Sell code, a line of text starting `FAS1`, to send to anyone with the addon. Click **Everything** (your main price rule, your lists and your own Filters rules) or one list; its code appears in the box at the bottom, picked out to copy with Ctrl+C. To take somebody's, paste their code into the same box: the page lists what it holds, and you choose to take its lists and rules and keep your main price rule, or to take all of it. A list of a name you already have goes into yours: its items join it and its rule takes the place of yours. Never sell is never in a code.
 
 | Command | |
 |---|---|

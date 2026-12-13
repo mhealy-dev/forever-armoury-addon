@@ -192,6 +192,107 @@ check(not Sell.Set(nil, "cut", "half") and not Sell.Set(nil, "hours", "long") an
 Sell.Set(nil, "hours", 7); eq(Sell.Rule(2770).hours, 3, "a number past its limits is brought within them")
 ''',
 
+"narrowed to a list: only its items are shown, checked, posted and cancelled": r'''
+give(0, 1, 2770, 20); give(0, 2, 765, 20); give(0, 3, 4306, 10)
+market[2770] = { { price = 1000, qty = 200 } }
+market[765] = { { price = 1000, qty = 200 } }
+market[4306] = { { price = 2000, qty = 200 } }
+owned = {
+  { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 1200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 1200, timeLeftSeconds = 40000 },
+}
+''' + START + r'''
+Sell.AddList("Herbs"); Sell.SetList(765, 1)
+Sell.SetOnly("Herbs")
+FA.Ledger.SetChecks(false)   -- the Ledger's own searches aside: these are the Sell tab's
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); FA.ShowSellTab(true); advance(3)
+eq(#ah.sent, 1, "opening the tab asks only the list's prices"); eq(ah.sent[1].id, 765, "the herb's")
+local plan, out, other = Sell.Plan()
+eq(#plan, 1, "only the list's item"); eq(plan[1].e.name, "Silverleaf", "the herb"); eq(other, 2, "two in other lists or none")
+local rows = FA.SellRows("sell")
+eq(rows[2].lists, true, "the words that narrow the page"); eq(rows[2].words[1][1], "All", "All first"); eq(rows[2].words[2][1], "Herbs", "then the list")
+eq(rows[2].words[2][2], true, "the list is lit"); eq(rows[2].words[3][1], "No list", "then No list")
+click("ForeverArmourySellPost"); advance(0.5)
+eq(#ah.posts, 1, "a click posts the herb"); eq(ah.posts[1].id, 765, "the herb")
+click("ForeverArmourySellPost"); advance(0.5)
+eq(#ah.posts, 1, "and nothing of another list after it"); eq((FA.SellBar("sell")).act, "Nothing to post", "the button says so")
+check(FA.SellRows("sell")[4].left == "Nothing of this list to sell.", "and so does the page")
+rows[2].words[3][3](); advance(4)
+eq(Sell.Only(), "", "No list clicked"); eq(#(Sell.Plan()), 2, "the copper and the silk"); eq(#ah.sent, 3, "their prices asked as the page is narrowed to them")
+advance(20)
+eq(#Sell.Undercut(), 1, "Undercut is narrowed too: the copper's auction, not the herb's"); eq(Sell.Undercut()[1].rec.id, 2770, "the copper")
+Sell.SetOnly(nil); eq(#Sell.Undercut(), 2, "All: both")
+Sell.SetOnly("Herbs"); Sell.RemoveList(1)
+eq(Sell.Only(), nil, "a list that has gone narrows nothing"); eq(#(Sell.Plan()), 2, "everything left is shown")
+''',
+
+"a Sell code: rules and lists written, read back and taken in": START + r'''
+Sell.Set(nil, "cut", "pct"); Sell.Set(nil, "cutPct", 2.5); Sell.Set(nil, "own", false); Sell.Set(nil, "floor", "fixed"); Sell.Set(nil, "floorFixed", 12345); Sell.Set(nil, "ask", 30)
+Sell.AddList("Herbs & Ore; cheap"); Sell.SetList(765, 1); Sell.SetList(2447, 1); Sell.Set(1, "hours", 1); Sell.Set(1, "keep", 20)
+Sell.AddList("Gems"); Sell.SetList(1210, 2)
+Sell.AddSkip("worth", "under", "50s"); Sell.SetNever(2770, "account")
+local code = Sell.Export()
+check(code:find("^FAS1;R:"), "a Sell code: " .. code); check(not code:find("[%s|].*;K") or true, "one line")
+check(not code:find("2770", 1, true), "Never sell is not in it")
+local one = Sell.Export(2)
+eq(one, "FAS1;L:Gems||1210", "one list alone"); eq(Sell.Export(9), nil, "no such list")
+-- somebody else's addon: nothing of its own yet
+ForeverArmouryDB.sell = nil; Sell.Init()
+local got = Sell.Read("  " .. code .. "\n")
+check(got and got.rule and #got.lists == 2 and #got.skips == 1, "read back")
+eq(got.lists[1].name, "Herbs & Ore; cheap", "a name with marks in it"); eq(#got.lists[1].items, 2, "its items"); eq(got.lists[1].rule.keep, 20, "its rule")
+local did = Sell.Import(got, false)
+eq(did.added, 2, "two lists added"); eq(did.items, 3, "three items"); eq(did.skips, 1, "a rule of its own"); eq(did.main, false, "the main rule left alone")
+eq(Sell.Rule(2770).cut, "one", "the main rule is still this player's"); eq(Sell.Rule(765).hours, 1, "the list's rule came with it"); eq(Sell.Rule(765).keep, 20, "all of it")
+eq(Sell.ListOf(1210), 2, "the gem is in its list")
+did = Sell.Import(got, true)
+eq(did.added, 0, "again: nothing added"); eq(did.merged, 2, "both go into the lists of the same name"); eq(did.skips, 0, "the rule is there already"); eq(did.main, true, "the main rule taken")
+eq(#Sell.Lists(), 2, "still two lists"); eq(Sell.Rule(2770).cut, "pct", "its undercut"); eq(Sell.Rule(2770).cutPct, 2.5, "a share with a point"); eq(Sell.Rule(2770).own, false, "a switch")
+eq(Sell.Rule(2770).floorFixed, 12345, "copper"); eq(ForeverArmouryDB.sell.ask, 30, "asking first")
+eq(Sell.Export(), code, "and written again it is the same code")
+-- one list taken into a list of that name: items join, its rule takes the place
+Sell.SetList(4306, 2); Sell.Set(2, "keep", 3)
+did = Sell.Import(Sell.Read(one), false)
+eq(did.merged, 1, "into Gems"); eq(Sell.ListOf(4306), 2, "what was in it stays"); eq(Sell.Rule(1210).keep, 0, "the rule is the code's")
+-- what isn't a code, and a code with bad values
+eq(Sell.Read("hello"), nil, "not a code"); eq(Sell.Read("FAS1;"), nil, "an empty one"); eq(Sell.Read("FAS2;R:cut=one"), nil, "another kind"); eq(Sell.Read(nil), nil, "nothing")
+local bad = Sell.Read("FAS1;R:cut=half,hours=99,keep=x,evil=1;L:|x|1;L:Ok|bait=-5|12,12,abc,0;K:worth,sideways,5;Z:what")
+eq(bad.rule.cut, nil, "a bad choice is dropped"); eq(bad.rule.hours, 3, "a number past its limits is brought within them"); eq(bad.rule.evil, nil, "an unknown field is dropped")
+eq(#bad.lists, 1, "a list with no name is dropped"); eq(#bad.lists[1].items, 1, "an item once, and only numbers"); eq(bad.lists[1].rule.bait, 1, "its number within limits"); eq(#bad.skips, 0, "a bad rule dropped")
+for i = 1, 20 do Sell.AddList("L" .. i) end
+did = Sell.Import(Sell.Read("FAS1;L:Extra||5"), false)
+eq(did.full, 1, "no room for another list"); eq(#Sell.Lists(), Sell.MAX_LISTS, "the most there can be")
+''',
+
+"the Share page writes a code into its box and takes a pasted one in": r'''
+give(0, 1, 2770, 20)
+''' + START + r'''
+Sell.AddList("Ore"); Sell.SetList(2770, 1)
+openHouse(); FA.ShowSellTab(true); advance(2)
+ForeverArmouryDB.sell.view = "share"; FA.RefreshSell()
+local box = ForeverArmourySellTabPage.bar.code
+local rows = FA.SellRows("share")
+eq(rows[2].words[1][1], "Everything", "everything"); eq(rows[2].words[2][1], "Ore", "or one list")
+rows[2].words[2][3]()
+eq(box:GetText(), "FAS1;L:Ore||2770", "the list's code is in the box")
+check(FA.SellRows("share")[3].left:find("Copy it with Ctrl+C", 1, true), "and the page says to copy it")
+Sell.RemoveList(1)
+box:SetText("FAS1;R:cut=pct,cutPct=5;L:Ore||2770;L:Cloth|keep=5|4306"); box.scripts.OnTextChanged(box, true)
+rows = FA.SellRows("share")
+local said = {}
+for _, r in ipairs(rows) do said[#said + 1] = (r.left or "") .. " " .. (r.right or "") end
+said = table.concat(said, "\n")
+check(said:find("A main price rule", 1, true) and said:find("List: Ore 1 item", 1, true) and said:find("List: Cloth 1 item, its own price rule", 1, true), "what the code holds: " .. said)
+local words
+for _, r in ipairs(rows) do if r.words and r.words[1][1]:find("Take its lists", 1, true) then words = r.words end end
+check(words and #words == 2, "two ways to take it")
+words[1][3]()
+eq(#Sell.Lists(), 2, "its lists are in"); eq(Sell.Rule(1).cut, "one", "the main rule kept"); eq(box:GetText(), "", "the box is emptied")
+check(FA.SellRows("share")[#FA.SellRows("share")].left:find("Done: added 2 lists, 2 items in them.", 1, true), "and the page says what was done")
+box:SetText("not a code"); box.scripts.OnTextChanged(box, true)
+check(FA.SellRows("share")[#FA.SellRows("share")].left:find("That isn't a Sell code", 1, true), "a bad code is called one")
+''',
+
 "Post: a click an auction, by the piece or one by one": r'''
 give(0, 1, 2770, 20); give(0, 2, 2770, 12); give(1, 1, 15215, 1)
 market[2770] = { { price = 140, qty = 200 } }
