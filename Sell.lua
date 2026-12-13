@@ -487,6 +487,14 @@ local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
 local waitTill, gameAsks = 0, nil
 local isOpen, frame, hooked = false, nil, false
+--[[ Whether the auction house is open: the game said so, or its window is up. The window is asked too because the
+     first opening of a session is not heard: the game loads its auction house, and with it this part's ear, while it
+     is already telling of that opening. ]]
+local function houseOpen()
+  if isOpen then return true end
+  local f = AuctionHouseFrame
+  return type(f) == "table" and f.IsShown ~= nil and f:IsShown() == true
+end
 
 local function now() return GetTime and GetTime() or 0 end
 local function redraw() if FA.RefreshSell then FA.RefreshSell() end end
@@ -495,7 +503,7 @@ function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
-function Sell.Open() return isOpen end
+function Sell.Open() return houseOpen() end
 
 --[[ What an item's rule makes of its auctions: the lowest of somebody else's once the first rule.bait items are passed
      over (where less than that is for sale, the dearest of them), the lowest of the player's own, and up: how many of
@@ -676,7 +684,7 @@ end
 local function step(mine)
   if mine ~= chain then return end
   local AH = C_AuctionHouse
-  if not (isOpen and FA.PartOn("sell") and AH and AH.SendSearchQuery) or #queue == 0 then running = false; redraw(); return end
+  if not (houseOpen() and FA.PartOn("sell") and AH and AH.SendSearchQuery) or #queue == 0 then running = false; redraw(); return end
   if not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
     local key = table.remove(queue, 1)
     for _, e in ipairs(have) do if e.key == key then send(e); break end end
@@ -687,7 +695,7 @@ end
 --[[ Ask the price of everything in the list; with all false, only of what hasn't been asked in the last Sell.FRESH
      seconds. Answers how many searches wait. ]]
 function Sell.Check(all)
-  if not (isOpen and C_Timer and C_Timer.After and C_AuctionHouse and C_AuctionHouse.SendSearchQuery) then return 0 end
+  if not (houseOpen() and C_Timer and C_Timer.After and C_AuctionHouse and C_AuctionHouse.SendSearchQuery) then return 0 end
   local waiting = {}
   for _, key in ipairs(queue) do waiting[key] = true end
   local only = Sell.Only()
@@ -788,7 +796,7 @@ end
 --[[ A click of Post. True when something was asked of the game or settled. ]]
 function Sell.Post()
   local AH = C_AuctionHouse
-  if not (isOpen and FA.PartOn("sell") and AH) then return false end
+  if not (houseOpen() and FA.PartOn("sell") and AH) then return false end
   local n = Sell.Next()
   if not n then return false end
   local row, e = n.row, n.row.e
@@ -858,7 +866,7 @@ end
 --[[ A click of Cancel: the next undercut auction is taken down. ]]
 function Sell.Cancel()
   local AH = C_AuctionHouse
-  if not (isOpen and FA.PartOn("sell") and AH and AH.CancelAuction) or waiting() then return false end
+  if not (houseOpen() and FA.PartOn("sell") and AH and AH.CancelAuction) or waiting() then return false end
   local row = Sell.NextCancel()
   if not row then return false end
   local id = row.rec.a
@@ -894,7 +902,7 @@ function Sell.OnEvent(event, a)
     isOpen = false
     queue, total, running, chain, gameAsks = {}, 0, false, chain + 1, nil
   elseif event == "BAG_UPDATE_DELAYED" then
-    if not isOpen then return end
+    if not houseOpen() then return end
     local before, after = {}, {}
     for _, e in ipairs(have) do before[e.key] = e.count end
     Sell.ReadBags()
@@ -945,7 +953,7 @@ function Sell.Command(rest)
   local cmd, arg = (rest or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
   if cmd == "check" then
-    if not isOpen then FA.Print("Open the auction house first.") else FA.Print("Checking " .. Sell.Check(true) .. " prices.") end
+    if not houseOpen() then FA.Print("Open the auction house first.") else FA.Print("Checking " .. Sell.Check(true) .. " prices.") end
   elseif cmd == "never" then
     local id = tonumber(arg) or tonumber((arg:match("item:(%d+)")))
     if not id then FA.Print("/fa sell never, then an item's link (shift-click it) or its number.")

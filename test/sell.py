@@ -474,6 +474,28 @@ closeHouse()
 eq(ForeverArmourySellTabPage:IsShown(), false, "the page goes with the auction house")
 ''',
 
+"the first opening of a session, which the part does not hear: prices are checked all the same": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+local theFrame = AuctionHouseFrame
+AuctionHouseFrame = nil   -- the game's auction house is not loaded till it is first opened
+''' + START + r'''
+-- the game tells of the opening, loads its auction house while telling it, and then shows the window
+AuctionHouseFrame = theFrame
+fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+check(ForeverArmourySellTab ~= nil, "the tab is made as the auction house loads")
+AuctionHouseFrame.shown = true
+if AuctionHouseFrame.scripts.OnShow then AuctionHouseFrame.scripts.OnShow(AuctionHouseFrame) end
+eq(Sell.Open(), true, "open, by its window, though no opening was heard")
+ForeverArmourySellTab.scripts.OnClick(ForeverArmourySellTab); advance(2)
+eq(#Sell.Have(), 1, "the bags are read"); eq(#ah.sent, 1, "and the price asked")
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "and answered")
+local rows = FA.SellRows("sell")
+rows[1].words[2][3](); advance(2)
+eq(#ah.sent, 2, "Check prices asks again")
+click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }
