@@ -524,6 +524,65 @@ check(not ForeverArmouryFishingLog:IsShown(), "the Log button hides it again")
 })
 
 
+SCENARIOS.update({
+"cooking: Master Chef from the Legacy tree, recipes from the Cooking window, the catch's worth cooked": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[13888] = { "Darkclaw Lobster", "", 0, 0, {} }; items[13933] = { "Lobster Stew", "", 0, 0, {} }
+items[13422] = { "Stonescale Eel", "", 0, 0, {} }; items[4603] = { "Raw Spotted Yellowtail", "", 0, 0, {} }
+items[6887] = { "Spotted Yellowtail", "", 0, 0, {} }; items[2678] = { "Mild Spices", "", 0, 0, {} }
+prices[13888], prices[13933], prices[4603], prices[6887], prices[2678], prices[13422] = 1000, 2000, 500, 300, 10, 800
+""" + START + r"""
+check(not ForeverArmouryFishingCooking, "no Cooking panel until asked")
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+check(ForeverArmouryFishingCooking and ForeverArmouryFishingCooking:IsShown(), "the Cook button shows the panel")
+check(shown("Master Chef |cffffffff5/5|r: |cffffffff30%|r chance"), "Master Chef's rank and chance: " .. tostring(shown("Master Chef")))
+check(shown("Open your Cooking window once"), "asks for the Cooking window before it knows the recipes")
+-- the Cooking window: lobster stew (1 lobster), yellowtail (1 + a spice), a recipe not learned, the eel has none
+cookbook = {
+  { recipe = 1, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 } } },
+  { recipe = 2, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 }, { 2678, 1 } } },
+  { recipe = 3, name = "Unlearned", learned = false, out = 99, reagents = { { 13422, 1 } } },
+}
+tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(1)
+check(DB.cookbook and #DB.cookbook == 2, "the learned recipes are read: " .. tostring(DB.cookbook and #DB.cookbook))
+tradeSkill = 164; cookbook = {}; fire("TRADE_SKILL_SHOW"); advance(1)
+check(#DB.cookbook == 2, "another profession's window leaves them be")
+-- a catch: 4 lobster, 2 yellowtail, 1 eel
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 4 }, { 4603, 2 }, { 13422, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(31)
+check(shown("Lobster Stew"), "the lobster cooks into stew")
+-- lobster: 4 x 1.3 x 2000 = 10400 (raw 4000); yellowtail: 2 x 1.3 x 300 - 2 x 10 = 760 (raw 1000); eel raw 800
+check(shown("|cff40ff4010400c|r"), "cooking the lobster pays, in green")
+check(shown("|cffff6060760c|r"), "cooking the yellowtail doesn't, in red")
+check(shown("Sold raw |cffffffff5800c|r   Cooked |cffffffff11960c|r"), "the two totals: " .. tostring(shown("Sold raw")))
+check(shown("not cooked"), "the eel has no recipe of yours")
+-- Luremaster: 2/2 at 25% a rank, and as seen
+check(shown("Luremaster 2/2: |cffffffff50%|r extra fish with a lure"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
+check(shown("seen|r |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))
+lureOnPole = false
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 2 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 1, "a catch without a lure isn't Luremaster's")
+lureOnPole = true
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 2 and DB.session.lureExtra == 1, "one fish with a lure: no extra")
+check(shown("seen|r |cffffffff50%|r |cff999999of 2|r"), "seen 50% of 2: " .. tostring(shown("Luremaster")))
+-- a perk not bought, and a game that won't say
+perkRank[110289] = 0; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("Master Chef |cffffffff0/5|r: |cffffffff0%|r"), "no Master Chef: no extra dish: " .. tostring(shown("Master Chef")))
+C_Traits.GetConfigIDByTreeID = function() return nil end; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("Master Chef: the game hasn't said yet"), "the tree not given yet")
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+check(not ForeverArmouryFishingCooking:IsShown(), "the Cook button hides it again")
+""",
+})
+
+
 def run(body):
     lua = runtime()
     lua.execute(read("test", "fishing_harness.lua"))

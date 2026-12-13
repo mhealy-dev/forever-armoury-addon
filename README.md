@@ -123,6 +123,10 @@ Every action takes a key press of your own; the part only decides what the next 
 
 **Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
 
+**Cooking.** The window's **Cook** button opens a panel to its left: your Master Chef rank (from the Legacy tree) and its chance of an extra dish, read from the perk's own tooltip, then each kind of the session's catch sold raw and cooked. Cooked is by the recipe of yours that makes the most of it: Master Chef's extra dishes counted at its chance, the recipe's other reagents (spices) taken off at their price, and any fish left over from a cook sold raw. Green: cooking pays; red: sell it raw; grey: the dish has no auction price yet. Totals for raw and cooked, and cooked per hour, are at the bottom. Your recipes are read when you open your Cooking window, so open it once.
+
+**Luremaster.** Under the skill, the window shows your Luremaster rank and its chance of an extra fish with a lure on, and how often this session's catches with a lure on actually brought in two or more.
+
 **Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.
 
 **Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.

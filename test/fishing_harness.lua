@@ -196,3 +196,26 @@ ZONE, SUBZONE = "Azshara", "Bay of Storms"
 function GetRealZoneText() return ZONE end
 function GetZoneText() return ZONE end
 function GetSubZoneText() return SUBZONE end
+
+-- the Legacy trees: perkRank[node] the account's rank; each perk's tooltip says its chance at a rank (perkPer[node] a rank)
+perkRank, perkPer = { [110289] = 5, [110293] = 2 }, { [110289] = 6, [110293] = 25 }
+C_Traits = {
+  GetConfigIDByTreeID = function(tree) if tree == 1187 then return 77 end end,
+  GetNodeInfo = function(config, node) if config ~= 77 or not perkRank[node] then return nil end
+    return { ranksPurchased = perkRank[node], maxRanks = node == 110289 and 5 or 2, entryIDs = { node * 10 } } end,
+}
+C_TooltipInfo.GetTraitEntry = function(entry, rank)
+  local node = math.floor(entry / 10)
+  return { lines = { { leftText = "Perk" }, { leftText = ("A %d%% chance to do it."):format(perkPer[node] * rank) } } }
+end
+-- the Cooking window: cookbook = { { recipe, name, learned, out, outN, reagents = { { id, n }, ... } }, ... }
+cookbook, tradeSkill = {}, nil
+C_TradeSkillUI = {
+  GetBaseProfessionInfo = function() return tradeSkill and { professionID = tradeSkill } end,
+  GetAllRecipeIDs = function() local t = {}; for i, r in ipairs(cookbook) do t[i] = r.recipe end; return t end,
+  GetRecipeInfo = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then return { name = r.name, learned = r.learned } end end end,
+  GetRecipeSchematic = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then
+    local slots = {}
+    for i, g in ipairs(r.reagents) do slots[i] = { reagents = { { itemID = g[1] } }, quantityRequired = g[2], required = true, reagentType = 1 } end
+    return { outputItemID = r.out, quantityMin = r.outN or 1, reagentSlotSchematics = slots } end end end,
+}

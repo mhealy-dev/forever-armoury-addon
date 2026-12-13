@@ -538,7 +538,15 @@ local function boot()
     if lootSeen then return end
     lootSeen = true
     local s = S()
-    if s.state == "running" and not opened then s.catches = (s.catches or 0) + 1 end
+    if s.state == "running" and not opened then
+      s.catches = (s.catches or 0) + 1
+      if lureOn() then          -- Luremaster, as it turns out: catches with a lure on, and those that brought two or more
+        s.lureCatches = (s.lureCatches or 0) + 1
+        local extra = false
+        for i = 1, GetNumLootItems() do if (tonumber(select(3, GetLootSlotInfo(i))) or 1) >= 2 then extra = true end end
+        if extra then s.lureExtra = (s.lureExtra or 0) + 1 end
+      end
+    end
     if not opened and logCaught then logCaught() end
     -- the clam or crate opened is used up: its contents take its place in the count
     local box = opened and from and s.fish[from]
@@ -581,9 +589,9 @@ local function boot()
   local LOG_COLS = { { "Date", 10, 70, "LEFT" }, { "Place", 82, 150, "LEFT" }, { "Skill", 234, 40, "RIGHT" },
                      { "Casts", 278, 44, "RIGHT" }, { "Got away", 326, 84, "RIGHT" }, { "Value", 414, 96, "RIGHT" } }
   local logFrame
-  local drawLog       -- set further down
+  local drawLog, drawCook       -- set further down
   local LINES, W = 12, 300
-  local TOP_LINES = 256     -- where the lines of the catch start, from the top of the window
+  local TOP_LINES = 272     -- where the lines of the catch start, from the top of the window
   local win, mini, P = nil, nil, {}
   local drawMini, setMini      -- set further down
 
@@ -754,6 +762,223 @@ local function boot()
     if from == "vendor" then l.noPrice[name] = true end
   end
 
+  ------------------------------------------------------------------------
+  -- Cooking: Master Chef, and what the catch would fetch cooked
+  ------------------------------------------------------------------------
+  -- Master Chef is a perk of the Professions Legacy tree (Legacy.lua's table: tree 1187, node 110289). Its rank is the
+  -- account's, from the tree; its chance of an extra result is read from the perk's own tooltip at that rank.
+  -- Luremaster is in the same tree (node 110293): with a lure on, a chance of an extra fish.
+  local CHEF_TREE, CHEF_NODE, LURE_NODE = 1187, 110289, 110293
+  local COOKING = 185          -- the Cooking skill line
+  local function percentIn(lines)
+    local first
+    for _, t in ipairs(lines or {}) do
+      if type(t) == "string" then
+        local v = tonumber(t:match("(%d+%.?%d*)%%"))
+        if v and t:lower():find("chance", 1, true) then return v / 100 end
+        first = first or v
+      end
+    end
+    return first and first / 100 or nil
+  end
+  local function chanceOf(config, entry, rank)
+    if C_TooltipInfo and C_TooltipInfo.GetTraitEntry then
+      local ok, data = pcall(C_TooltipInfo.GetTraitEntry, entry, rank)
+      if ok and type(data) == "table" and data.lines then
+        local lines = {}
+        for _, l in ipairs(data.lines) do lines[#lines + 1] = l.leftText end
+        local v = percentIn(lines)
+        if v then return v end
+      end
+    end
+    -- the perk's spell, as the game words it
+    local T = C_Traits
+    local ok, e = pcall(T.GetEntryInfo, config, entry)
+    local def = ok and type(e) == "table" and e.definitionID
+    local ok2, d = pcall(T.GetDefinitionInfo, def)
+    local spell = ok2 and type(d) == "table" and d.spellID
+    if spell and C_Spell and C_Spell.GetSpellDescription then
+      local ok3, text = pcall(C_Spell.GetSpellDescription, spell)
+      if ok3 then return percentIn({ text }) end
+    end
+    return nil
+  end
+  local perkAt, perkWas = {}, {}
+  -- A perk of the Professions tree: { rank, max, chance (0 to 1, nil when the game won't say), known (the tree was read) }
+  local function perk(node)
+    if perkWas[node] and GetTime() - perkAt[node] < 30 then return perkWas[node] end
+    local out = { rank = 0, max = 5 }
+    local T = C_Traits
+    if T and T.GetConfigIDByTreeID and T.GetNodeInfo then
+      local ok, config = pcall(T.GetConfigIDByTreeID, CHEF_TREE)
+      local ok2, info
+      if ok and config then ok2, info = pcall(T.GetNodeInfo, config, node) end
+      if ok2 and type(info) == "table" and tonumber(info.ranksPurchased) then
+        out.known = true
+        out.rank = tonumber(info.ranksPurchased)
+        out.max = tonumber(info.maxRanks) or out.max
+        local entry = (type(info.activeEntry) == "table" and info.activeEntry.entryID) or (info.entryIDs and info.entryIDs[1])
+        if out.rank == 0 then out.chance = 0
+        elseif entry then out.chance = chanceOf(config, entry, out.rank) end
+      end
+    end
+    perkAt[node], perkWas[node] = GetTime(), out
+    return out
+  end
+  local function masterChef() return perk(CHEF_NODE) end
+  local function luremaster() return perk(LURE_NODE) end
+
+  -- The recipes you know, read when the Cooking window is open: DB.cookbook = { { recipe, name, out = item id, outN = how
+  -- many one cook makes, reagents = { { id, n }, ... } }, ... }, kept until the window is opened again.
+  local function readCookbook()
+    local T = C_TradeSkillUI
+    if not (T and T.GetAllRecipeIDs and T.GetRecipeSchematic and T.GetRecipeInfo) then return end
+    local okB, base = pcall(T.GetBaseProfessionInfo or function() end)
+    if not (okB and type(base) == "table" and (base.professionID == COOKING or base.parentProfessionID == COOKING)) then return end
+    local okI, ids = pcall(T.GetAllRecipeIDs)
+    if not okI or type(ids) ~= "table" then return end
+    local book = {}
+    for _, rid in ipairs(ids) do
+      local okR, info = pcall(T.GetRecipeInfo, rid)
+      if okR and type(info) == "table" and info.learned then
+        local okS, sch = pcall(T.GetRecipeSchematic, rid, false)
+        if okS and type(sch) == "table" and sch.outputItemID then
+          local reagents = {}
+          for _, slot in ipairs(sch.reagentSlotSchematics or {}) do
+            local r = slot.reagents and slot.reagents[1]
+            if r and r.itemID and slot.required ~= false and (slot.reagentType == nil or slot.reagentType == 1) then
+              reagents[#reagents + 1] = { id = r.itemID, n = tonumber(slot.quantityRequired) or 1 }
+            end
+          end
+          if #reagents > 0 then
+            book[#book + 1] = { recipe = rid, name = info.name, out = sch.outputItemID, outN = tonumber(sch.quantityMin) or 1, reagents = reagents }
+          end
+        end
+      end
+    end
+    if #book > 0 then DB.cookbook = book; DB.cookbookAt = time(); if refresh then refresh() end end
+  end
+
+  -- What the session's catch fetches raw, and cooked: each kind cooked by the recipe of yours that makes the most of it
+  -- (Master Chef's extra results counted at its chance, the recipe's other reagents taken off at their price, what is
+  -- left over from a cook sold raw). Rows { name, n, raw, cooked = nil without a recipe, into, unpriced = the dish has
+  -- no auction price }, the raw total and the cooked total (raw for what has no recipe).
+  local function itemLink(id) return select(2, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item:" .. id) end
+  local function itemNameOf(id) return ((C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item " .. id) end
+  local function cookedValue(chance)
+    local rows, rawTotal, cookedTotal = {}, 0, 0
+    for name, f in pairs(S().fish) do
+      local id = f.link and tonumber(tostring(f.link):match("item:(%d+)"))
+      if id and f.n > 0 and opening(f.link) ~= "open" then
+        local each = priceOf(f.link)
+        local raw = (each or 0) * f.n
+        local best
+        for _, r in ipairs(DB.cookbook or {}) do
+          local need
+          for _, g in ipairs(r.reagents) do if g.id == id then need = g.n end end
+          if need then
+            local cooks = math.floor(f.n / need)
+            local dish, from = priceOf(itemLink(r.out))
+            local others = 0
+            for _, g in ipairs(r.reagents) do if g.id ~= id then others = others + (priceOf(itemLink(g.id)) or 0) * g.n end end
+            local made = cooks * r.outN * (1 + (chance or 0))
+            local value = made * (dish or 0) - cooks * others + (f.n - cooks * need) * (each or 0)
+            if not best or value > best.cooked then
+              best = { cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor" }
+            end
+          end
+        end
+        local row = { name = name, n = f.n, raw = raw }
+        if best then for k, v in pairs(best) do row[k] = v end end
+        rows[#rows + 1] = row
+        rawTotal = rawTotal + raw
+        cookedTotal = cookedTotal + (best and best.cooked or raw)
+      end
+    end
+    table.sort(rows, function(a, b) return (a.cooked or a.raw) > (b.cooked or b.raw) end)
+    return rows, rawTotal, cookedTotal
+  end
+
+  -- the Cooking panel, to the window's left
+  local COOK_ROWS, COOK_W = 12, 430
+  local COOK_COLS = { { "Catch", 10, 140, "LEFT" }, { "Cooks into", 154, 110, "LEFT" }, { "Raw", 268, 70, "RIGHT" }, { "Cooked", 342, 78, "RIGHT" } }
+  local cookFrame
+  drawCook = function()
+    if not win then return end
+    if not DB.cookShown then if cookFrame then cookFrame:Hide() end return end
+    if not cookFrame then
+      cookFrame = CreateFrame("Frame", "ForeverArmouryFishingCooking", win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+      cookFrame:SetPoint("TOPRIGHT", win, "TOPLEFT", -4, 0)
+      if cookFrame.SetBackdrop then
+        cookFrame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                                tile = true, tileSize = 16, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+        cookFrame:SetBackdropColor(0, 0, 0, 0.85)
+      end
+      local title = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+      title:SetPoint("TOPLEFT", 10, -8); title:SetText("Cooking")
+      cookFrame.chef = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      cookFrame.chef:SetPoint("TOPLEFT", 10, -28); cookFrame.chef:SetWidth(COOK_W - 20); cookFrame.chef:SetJustifyH("LEFT")
+      cookFrame.rows = {}
+      for r = 0, COOK_ROWS do
+        local row = {}
+        for c, col in ipairs(COOK_COLS) do
+          local fs = cookFrame:CreateFontString(nil, "OVERLAY", r == 0 and "GameFontNormalSmall" or "GameFontHighlightSmall")
+          fs:SetPoint("TOPLEFT", col[2], -50 - r * 16); fs:SetWidth(col[3]); fs:SetJustifyH(col[4])
+          if fs.SetWordWrap then fs:SetWordWrap(false) end
+          if r == 0 then fs:SetText(col[1]) end
+          row[c] = fs
+        end
+        cookFrame.rows[r] = row
+      end
+      cookFrame.foot = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      cookFrame.foot:SetWidth(COOK_W - 20); cookFrame.foot:SetJustifyH("LEFT")
+      cookFrame.note = cookFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      cookFrame.note:SetWidth(COOK_W - 20); cookFrame.note:SetJustifyH("LEFT")
+    end
+    local chef = masterChef()
+    if not chef.known then
+      cookFrame.chef:SetText("Master Chef: the game hasn't said yet (open the Legacy window once)")
+    elseif chef.chance then
+      cookFrame.chef:SetText(("Master Chef |cffffffff%d/%d|r: |cffffffff%g%%|r chance of an extra dish each cook"):format(chef.rank, chef.max, chef.chance * 100))
+    else
+      cookFrame.chef:SetText(("Master Chef |cffffffff%d/%d|r: its chance couldn't be read"):format(chef.rank, chef.max))
+    end
+    local rows, rawTotal, cookedTotal = cookedValue(chef.chance)
+    local shown = 0
+    for r = 1, COOK_ROWS do
+      local c, row = cookFrame.rows[r], rows[r]
+      if row then
+        c[1]:SetText(("%s |cff999999x%d|r"):format(row.name, row.n))
+        c[2]:SetText(row.into or "|cff999999not cooked|r")
+        c[3]:SetText(money(row.raw))
+        if row.cooked then
+          local colour = row.unpriced and "|cff999999" or (row.cooked > row.raw and "|cff40ff40" or "|cffff6060")
+          c[4]:SetText(colour .. money(row.cooked) .. "|r")
+        else
+          c[4]:SetText("|cff999999-|r")
+        end
+        for _, fs in ipairs(c) do fs:Show() end
+        shown = r
+      else
+        for _, fs in ipairs(c) do fs:Hide() end
+      end
+    end
+    local y = -50 - (shown + 1) * 16 - 6
+    cookFrame.foot:ClearAllPoints(); cookFrame.foot:SetPoint("TOPLEFT", 10, y)
+    local s = S()
+    local hour = s.elapsed and s.elapsed > 60 and ("   per hour |cffffffff" .. money(cookedTotal / s.elapsed * 3600) .. "|r") or ""
+    cookFrame.foot:SetText(("Sold raw |cffffffff%s|r   Cooked |cffffffff%s|r%s"):format(money(rawTotal), money(cookedTotal), hour))
+    cookFrame.note:ClearAllPoints(); cookFrame.note:SetPoint("TOPLEFT", 10, y - 18)
+    if not DB.cookbook then
+      cookFrame.note:SetText("Open your Cooking window once so your recipes can be read.")
+    else
+      cookFrame.note:SetText("Green: cooking pays, red: sell it raw, grey: the dish has no auction price. Each kind by your recipe that pays most.")
+    end
+    if cookFrame.note.SetWordWrap then cookFrame.note:SetWordWrap(true) end
+    cookFrame:SetSize(COOK_W, -y + 18 + 30)
+    cookFrame:Show()
+  end
+
   -- A log line in words: its place, the got-away share, and the items priced at the vendor's (no auction price).
   local function logPlace(l) return l.sub ~= "" and l.sub ~= l.zone and (l.zone .. ": " .. l.sub) or l.zone end
   local function logAwayText(l)
@@ -912,6 +1137,12 @@ local function boot()
       local bonus = b.gear + b.lure + b.buffs
       P.skill:SetText(("Fishing %d |cff40ff40+ %d|r = |cffffffff%d|r"):format(rank, bonus, rank + bonus))
       P.skillFrom:SetText(("gear +%d, lure +%d, food and buffs +%d"):format(b.gear, b.lure, b.buffs))
+      local lm, s = luremaster(), S()
+      local seen = (s.lureCatches or 0) > 0 and (" |cff999999seen|r |cffffffff%d%%|r |cff999999of %d|r"):format(
+        math.floor((s.lureExtra or 0) / s.lureCatches * 100 + 0.5), s.lureCatches) or ""
+      if not lm.known then P.luremaster:SetText("Luremaster: not read yet" .. seen)
+      elseif lm.chance then P.luremaster:SetText(("Luremaster %d/%d: |cffffffff%g%%|r extra fish with a lure%s"):format(lm.rank, lm.max, lm.chance * 100, seen))
+      else P.luremaster:SetText(("Luremaster %d/%d%s"):format(lm.rank, lm.max, seen)) end
     else
       P.skill:SetText("Fishing not learned"); P.skillFrom:SetText("")
     end
@@ -972,6 +1203,7 @@ local function boot()
     end
     win:SetHeight(TOP_LINES + 6 + used * 16)
     drawLog()
+    drawCook()
   end
 
   local function build()
@@ -1004,7 +1236,17 @@ local function boot()
       t:SetWidth(width); t:SetJustifyH(justify or "LEFT"); t:SetWordWrap(false)
       return t
     end
-    text("GameFontNormal", 10, -8, W - 196, "LEFT"):SetText("Fishing")
+    text("GameFontNormal", 10, -8, 58, "LEFT"):SetText("Fishing")
+    -- Cook: the Cooking panel to the window's left
+    P.cook = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    P.cook:SetSize(42, 18); P.cook:SetPoint("TOPRIGHT", -188, -5); P.cook:SetText("Cook")
+    P.cook:SetScript("OnClick", function() DB.cookShown = not DB.cookShown; refresh() end)
+    P.cook:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Cooking: your Master Chef rank and its chance,\nand what this catch would fetch cooked.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    P.cook:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- the speaker: the splash on (waves) or off (grey); click to switch
     speaker = CreateFrame("Button", nil, win)
     speaker:SetSize(18, 18); speaker:SetPoint("TOPRIGHT", -166, -5)
@@ -1147,6 +1389,9 @@ local function boot()
     -- skill: your own, what gear and consumables add, and the two together
     P.skill = text("GameFontNormal", 10, -98, W - 20)
     P.skillFrom = text("GameFontDisableSmall", 10, -114, W - 20)
+    -- Luremaster: its rank and chance of an extra fish with a lure on, and how often this session's catches with a
+    -- lure on brought in two or more
+    P.luremaster = text("GameFontNormalSmall", 10, -130, W - 20)
 
     -- caught, got away, an hour: three columns centred at a quarter, a half and three quarters of the width,
     -- each number centred over its label
@@ -1154,7 +1399,7 @@ local function boot()
     for i, label in ipairs({ "Caught", "Got away", "Per hour" }) do
       local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
       t:SetText(label)
-      t:SetPoint("TOP", win, "TOPLEFT", W * i / 4, -150)
+      t:SetPoint("TOP", win, "TOPLEFT", W * i / 4, -166)
       local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
       n:SetPoint("BOTTOM", t, "TOP", 0, 3)
       P.col[i] = n
@@ -1164,7 +1409,7 @@ local function boot()
     -- (two columns like the row above: the amount over its label, centred at a third and two thirds of the width)
     local function money2(i, label)
       local n = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      n:SetPoint("TOP", win, "TOPLEFT", W * i / 3, -164)
+      n:SetPoint("TOP", win, "TOPLEFT", W * i / 3, -180)
       n:SetWidth(W / 2 - 16); n:SetJustifyH("CENTER"); n:SetWordWrap(false)
       local t = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
       t:SetPoint("TOP", n, "BOTTOM", 0, -2); t:SetText(label)
@@ -1174,14 +1419,14 @@ local function boot()
     P.hourly = money2(2, "Gold per hour")
     win.value, win.hourly = P.value, P.hourly
     -- how many fish and other things were caught in all, and what has no auction price
-    P.total = text("GameFontHighlightSmall", 10, -198, W - 20)
+    P.total = text("GameFontHighlightSmall", 10, -214, W - 20)
 
     -- one icon a kind of fish with the session's count on it, the kind caught last on the left:
     -- hover one for the item's tooltip
     P.recent = {}
     for i = 1, RECENT do
       local b = CreateFrame("Frame", nil, win)
-      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -216)
+      b:SetSize(30, 30); b:SetPoint("TOPLEFT", 10 + (i - 1) * 36, -232)
       b:EnableMouse(true)
       b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
       b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -1632,6 +1877,8 @@ local function boot()
         if applying then applying = false; cue("done") end
       end
       if not channeling then update() end      -- update() looks at the meal
+    elseif e == "TRADE_SKILL_SHOW" or e == "TRADE_SKILL_LIST_UPDATE" then
+      C_Timer.After(0.5, readCookbook)
     elseif e == "SKILL_LINES_CHANGED" then
       refresh()
     elseif e == "LOOT_READY" then
@@ -1657,7 +1904,7 @@ local function boot()
     if on then return end
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "LOOT_READY", "LOOT_CLOSED",
+                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
                             "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
     for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_INVENTORY_CHANGED",
                             "UNIT_AURA" }) do pcall(ev.RegisterUnitEvent, ev, name, "player") end
@@ -1874,7 +2121,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast" }
+local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end
