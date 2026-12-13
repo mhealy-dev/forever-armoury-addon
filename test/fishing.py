@@ -299,6 +299,22 @@ check(#DB.log == 1 and DB.log[1].casts == 9, "the fishing log kept")
 check(DB.lureLast == 6533 and DB.foodLast == 13933, "the lure and food last chosen kept")
 """,
 
+"splash: a setting put back while the pole is on is made the splash's again at the next cast": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+""" + START + r"""
+check(cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableSoundWhenGameIsInBG == "1", "the splash is on with the pole")
+local kept = DB.savedSound.Sound_EnableAmbience
+cvars.Sound_EnableAmbience = "1"; cvars.Sound_EnableSoundWhenGameIsInBG = "0"     -- put back behind the part's back
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableSoundWhenGameIsInBG == "1", "the cast puts the splash back")
+check(DB.savedSound.Sound_EnableAmbience == kept, "yours as kept at the start, not the put-back value")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+setSplashOff = true; slash("splash off"); cvars.Sound_EnableAmbience = "1"
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "1", "with the splash off a cast changes nothing")
+""",
+
 "splash: with a pole on the bobber is heard in the background and other sounds go quiet; yours come back": r"""
 inv[16] = 100
 bags[0][1] = 900

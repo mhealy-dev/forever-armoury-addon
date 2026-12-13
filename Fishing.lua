@@ -356,6 +356,18 @@ local function boot()
     end
   end
 
+  -- At each cast, with the splash on and a pole on: any of its settings put back since (by the game at a login, the
+  -- options, another addon) are made the splash's again. Yours, kept when it started, stay as they were kept.
+  local function splashKeep()
+    if not (DB and DB.splash and hasPole()) then return end
+    local want = DB.splashVolume and { Sound_MasterVolume = DB.splashVolume } or {}
+    for n, v in pairs(SPLASH) do want[n] = v end
+    for n, v in pairs(want) do
+      local now = cvarGet(n)
+      if now ~= nil and not cvarSame(now, tostring(v)) then splash(true); return end
+    end
+  end
+
   -- The splash switched on or off (the window's speaker button and /fa fishing splash on | off).
   local speaker               -- the window's speaker button, set further down
   local function setSplash(v)
@@ -1595,6 +1607,7 @@ local function boot()
         if s.state == "idle" or s.state == "paused" then s.state = "running" end   -- a cast starts the clock, unless you pressed Stop
         if s.state == "running" then s.casts = s.casts + 1 end
         logCast()
+        splashKeep()
       else
         softTarget(false)
       end
