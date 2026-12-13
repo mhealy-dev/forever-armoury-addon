@@ -1092,7 +1092,7 @@ local function boot()
     local foot = cookFrame.foot
     foot.data = { raw = rawTotal, cooks = cooks, sec = sec, unknown = unknown, gear = gear,
                   hourRaw = s.elapsed and s.elapsed > 60 and rawTotal / s.elapsed * 3600 or nil }
-    foot.total:SetText(gold(cookedTotal) .. " estimated" .. (cooks > 0 and ("  |cff999999" .. clock(sec) .. " to cook|r") or ""))
+    foot.total:SetText("~" .. gold(cookedTotal) .. (cooks > 0 and ("  |cff999999" .. clock(sec) .. " to cook|r") or ""))
     foot.hour:SetText(s.elapsed and s.elapsed > 60 and (gold(cookedTotal / (s.elapsed + sec) * 3600) .. " an hour, cooking included") or "")
     cookFrame.empty:ClearAllPoints()
     if not DB.cookbook then

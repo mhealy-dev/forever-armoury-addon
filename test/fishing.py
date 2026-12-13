@@ -558,7 +558,7 @@ check(shown("x5") and shown("x3"), "the dishes to expect: 4 x 1.3 and 2 x 1.3")
 check(shown("|cff40ff40104g|r"), "cooking the lobster pays, in green, short gold: " .. tostring(shown("|cff40ff40")))
 check(shown("|cffff60607.6g|r"), "cooking the yellowtail doesn't, in red")
 check(not ForeverArmouryFishingCooking.rows[3]:IsShown(), "the eel has no recipe of yours: no line")
-check(shown("122g estimated"), "cooking what pays, the yellowtail sold raw: " .. tostring(shown("estimated")))
+check(shown("~122g"), "cooking what pays, the yellowtail sold raw: " .. tostring(shown("~")))
 check(ForeverArmouryFishingCooking.foot.data.raw == 580000, "all raw in the total's tooltip")
 -- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
 check(shown("0:00:12 to cook"), "4 cooks of 3 seconds without gear: " .. tostring(shown("to cook")))
