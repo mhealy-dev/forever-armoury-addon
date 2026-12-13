@@ -44,7 +44,7 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      "usual". alone, when nobody else sells it: "usual" (aloneUsual hundredths of the usual price) or "fixed"
      (aloneFixed copper). own: the account's other characters' auctions are matched, not undercut. bait: the first
      this many items for sale are passed over. hours: 1, 2 or 3 of Sell.HOURS. keep: this many stay in the bags.
-     most: no more than this many are posted at once (0: all). ]]
+     most: no more than this many are up at once, counting the character's auctions of it that are up already (0: no limit). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
   under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, own = true, bait = 1, hours = 3, keep = 0, most = 0 }
 local CHOICE = {
@@ -480,7 +480,8 @@ end
 
 --[[ ---- what the game says ----
      scans[key] = { t = when, rows = { { price = copper each, qty, own = "me" (this character's), "acct" (another of the
-     account's) or nil }, ... } cheapest first }: an item's auctions as the last search gave them. ]]
+     account's) or nil, n = how many of them are this character's }, ... } cheapest first }: an item's auctions as the
+     last search gave them. ]]
 local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
@@ -497,13 +498,15 @@ end
 function Sell.Open() return isOpen end
 
 --[[ What an item's rule makes of its auctions: the lowest of somebody else's once the first rule.bait items are passed
-     over (where less than that is for sale, the dearest of them), and the lowest of the player's own. ]]
+     over (where less than that is for sale, the dearest of them), the lowest of the player's own, and up: how many of
+     the item this character has up. ]]
 function Sell.Facts(e, rule)
   local scan = scans[e.key]
-  local low, mine, last, got = nil, nil, nil, 0
+  local low, mine, last, got, up = nil, nil, nil, 0, 0
   if scan then
     local need = math.max(1, rule.bait or 1)
     for _, r in ipairs(scan.rows) do
+      if r.own == "me" then up = up + (r.n or r.qty or 1) end
       if r.own == "me" or (r.own == "acct" and rule.own) then
         if not mine or r.price < mine then mine = r.price end
       elseif not low then
@@ -513,7 +516,7 @@ function Sell.Facts(e, rule)
     end
     low = low or last
   end
-  return { low = low, mine = mine, vendor = e.vendor, usual = e.usual }
+  return { low = low, mine = mine, vendor = e.vendor, usual = e.usual, up = up }
 end
 
 local function location(bag, slot)
@@ -598,8 +601,9 @@ local function deposit(e, hours, qty)
   return ok and tonumber(dep) or nil
 end
 
---[[ The list: a row for each entry the filters keep, { e, qty = how many go up, list = its list's name, rule, checked,
-     price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not checked yet) or "sent" }; how many
+--[[ The list: a row for each entry the filters keep, { e, qty = how many go up, up = how many are up already, list =
+     its list's name, rule, checked, price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not
+     checked yet), "sent" or "full" (as many up already as its rule allows) }; how many
      entries the filters left out; and how many are in other lists than the one the page is narrowed to. ]]
 function Sell.Plan()
   local rows, out, only, shown, other = {}, 0, Sell.Only(), {}, 0
@@ -608,24 +612,30 @@ function Sell.Plan()
   end
   for _, e in ipairs(shown) do
     local rule = Sell.Rule(e.id)
-    local qty = e.count - rule.keep
-    if rule.most > 0 then qty = math.min(qty, rule.most) end
-    local row = { e = e, qty = qty, rule = rule, checked = scans[e.key] ~= nil }
+    local facts = Sell.Facts(e, rule)
+    local spare = e.count - rule.keep
+    local qty, full = spare, false
+    if rule.most > 0 then   -- what is up already counts: with the most up, none of it is posted
+      qty = math.min(spare, rule.most - facts.up)
+      full = spare > 0 and qty <= 0
+    end
+    local row = { e = e, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scans[e.key] ~= nil }
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
     if row.checked then
-      local p = Sell.Price(rule, Sell.Facts(e, rule))
+      local p = Sell.Price(rule, facts)
       row.price, row.why, row.hold, row.ask, row.floor = p.price, p.why, p.hold, p.ask, p.floor
-      row.low = Sell.Facts(e, rule).low
+      row.low = facts.low
     end
-    if Sell.Out(e) or qty <= 0 or skipped(row) then out = out + 1
+    if Sell.Out(e) or spare <= 0 or skipped(row) then out = out + 1
     else
-      if posted[e.key] then row.state = "sent"
+      if full then row.state = "full"
+      elseif posted[e.key] then row.state = "sent"
       elseif not row.checked then row.state = "wait"
       elseif row.hold then row.state = "hold"
       elseif row.ask and confirmed[e.key] ~= row.price then row.state = "ask"
       else row.state = "post" end
-      if row.price then row.dep = deposit(e, rule.hours, qty) end
+      if row.price and row.qty > 0 then row.dep = deposit(e, rule.hours, row.qty) end
       rows[#rows + 1] = row
     end
   end
@@ -711,7 +721,11 @@ function Sell.CommodityResults(id)
   for i = 1, AH.GetNumCommoditySearchResults(id) or 0 do
     local r = AH.GetCommoditySearchResultInfo(id, i)
     local price = r and tonumber(r.unitPrice)
-    if price and price > 0 then rows[#rows + 1] = { price = price, qty = r.quantity or 1, own = ownOf(r) } end
+    if price and price > 0 then
+      local own = ownOf(r)
+      -- a price's row can be several sellers': numOwnerItems is how many of it are this character's
+      rows[#rows + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (tonumber(r.numOwnerItems) or r.quantity or 1) or nil }
+    end
   end
   sortRows(rows)
   for _, e in ipairs(have) do
@@ -729,7 +743,8 @@ function Sell.ItemResults(key)
     if price and price > 0 then
       local suffix = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or key.itemSuffix or 0
       by[suffix] = by[suffix] or {}
-      by[suffix][#by[suffix] + 1] = { price = price, qty = r.quantity or 1, own = ownOf(r) }
+      local own = ownOf(r)
+      by[suffix][#by[suffix] + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (r.quantity or 1) or nil }
     end
   end
   for _, e in ipairs(have) do
@@ -794,7 +809,7 @@ function Sell.Post()
   waitTill = now() + Sell.WAIT
   -- the auction just put up is the player's own lowest: what is left of the item matches it
   local scan = scans[e.key]
-  if scan then scan.rows[#scan.rows + 1] = { price = row.price, qty = row.qty, own = "me" }; sortRows(scan.rows) end
+  if scan then scan.rows[#scan.rows + 1] = { price = row.price, qty = row.qty, own = "me", n = row.qty }; sortRows(scan.rows) end
   redraw()
   return true
 end

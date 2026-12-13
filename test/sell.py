@@ -336,6 +336,37 @@ check((FA.SellBar("sell")).act:find("The game asks again. Confirm", 1, true), "t
 advance(0.3); click("ForeverArmourySellPost"); eq(#ah.posts, 1, "the next click confirms"); eq(ah.posts[1].price, 99, "at the price")
 ''',
 
+"have up at most: what is up already counts, and with the most up none of it is posted": r'''
+give(0, 1, 15215, 1); give(0, 2, 15215, 1); give(0, 3, 15215, 1); give(0, 4, 2770, 20)
+market[15215] = { { price = 50000, qty = 1 } }
+market[2770] = { { price = 140, qty = 200 }, { price = 150, qty = 3, own = "me" } }
+''' + START + r'''
+Sell.AddList("Swords"); Sell.SetList(15215, 1); Sell.Set(1, "most", 1)
+openHouse(); FA.ShowSellTab(true); advance(4)
+local sword = rowOf((Sell.Plan()), "Furious Falchion")
+eq(sword.e.count, 3, "three in the bags"); eq(sword.qty, 1, "one goes up"); eq(sword.state, "post", "to post")
+Sell.SetOnly("Swords")
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 1, "one posted"); eq(ah.posts[1].qty, 1, "one sword")
+sword = rowOf((Sell.Plan()), "Furious Falchion")
+eq(sword.state, "full", "the two left are not offered: one is up"); eq(sword.up, 1, "one up")
+eq((FA.SellBar("sell")).act, "Nothing to post", "the button has nothing"); eq((FA.SellBar("sell")).on, false, "and is dead")
+for _ = 1, 5 do click("ForeverArmourySellPost"); advance(1) end
+eq(#ah.posts, 1, "however many clicks, no more go up")
+local said
+for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Furious Falchion" then said = r.cells end end
+eq(said[6][1], "1 up already: the most your rule allows", "the row says why"); eq(said[2][1], "-", "and posts none")
+-- a fresh look at the house says the same: the auction is this character's
+Sell.Check(true); advance(3)
+eq(rowOf((Sell.Plan()), "Furious Falchion").state, "full", "after a check too")
+-- by the piece: 3 of the ore up already, at most 10 up
+Sell.SetOnly(nil); Sell.Set(nil, "most", 10)
+local ore = rowOf((Sell.Plan()), "Copper Ore")
+eq(ore.up, 3, "three up"); eq(ore.qty, 7, "seven more make ten")
+Sell.Set(nil, "most", 3); eq(rowOf((Sell.Plan()), "Copper Ore").state, "full", "three is the most: none")
+Sell.Set(nil, "most", 0); eq(rowOf((Sell.Plan()), "Copper Ore").qty, 20, "no limit: all of it")
+''',
+
 "Post: a post the game turns down is offered again; what is kept back matches the auction just made": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }
@@ -345,9 +376,10 @@ ah.refuse = true
 click("ForeverArmourySellPost"); advance(0.5)
 eq(#ah.posts, 0, "turned down"); eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "offered again")
 ah.refuse = false
-Sell.Set(nil, "most", 5)
+Sell.Set(nil, "keep", 15)
 click("ForeverArmourySellPost"); advance(0.5)
-eq(ah.posts[1].qty, 5, "five up")
+eq(ah.posts[1].qty, 5, "five up, fifteen kept")
+Sell.Set(nil, "keep", 10)
 local row = rowOf((Sell.Plan()), "Copper Ore")
 eq(row.qty, 5, "five more next"); eq(row.price, 139, "at the same price as its own auction"); eq(row.why, "Matches your own auction", "why")
 ''',

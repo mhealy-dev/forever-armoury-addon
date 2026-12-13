@@ -94,13 +94,14 @@ function PAGE.sell(rows)
     local e = row.e
     local why, tone = row.why, C.mut
     if row.state == "wait" then why = "Not checked yet"
+    elseif row.state == "full" then why = row.up .. " up already: the most your rule allows"
     elseif row.state == "sent" then why, tone = "Posted", C.good
     elseif row.state == "hold" then why = row.hold
     elseif row.state == "ask" then why, tone = "Asks first: far under its usual price", C.bad end
     rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = e.icon or false, item = e, state = row.state,
       cells = {
         { FA.Esc(e.name) .. (row.list and ("  (" .. FA.Esc(row.list) .. ")") or ""), qualityTone(e.quality) },
-        { tostring(row.qty) },
+        { row.state == "full" and "-" or tostring(row.qty) },
         { row.checked and (row.low and Sell.Money(row.low) or "Nobody") or "-" },
         { row.price and Sell.Money(row.price) or "-", row.price and C.gold or C.mut },
         { row.dep and Sell.Money(row.dep) or "-" },
@@ -302,7 +303,7 @@ function FA.SellRuleLines()
     { label = "Pass over the first", parts = { E("bait"), T("for sale: a small auction can be bait (1: none)") } },
     { label = "Duration", parts = { W("2 hours", "hours", 1), W("8 hours", "hours", 2), W("24 hours", "hours", 3) } },
     { label = "Keep in your bags", parts = { E("keep"), T("of each item") } },
-    { label = "Post at most", parts = { E("most"), T("of each item at a time (0: all of it)") } },
+    { label = "Have up at most", parts = { E("most"), T("of each item at once, counting your auctions of it already up (0: no limit)") } },
   }
   if not L then
     lines[#lines + 1] = { label = "Ask first", parts = { T("when a price is under"), E("ask"), T("% of the item's usual price (0: never)") } }
@@ -382,7 +383,7 @@ local function drawRule()
     if not label then label = K.text(f, "GameFontHighlightSmall", C.mut); f.texts[nt] = label end
     label:SetTextColor(C.mut[1], C.mut[2], C.mut[3])
     label:ClearAllPoints(); label:SetPoint("TOPLEFT", 0, -y - 4); label:SetText(line.label:upper()); label:Show()
-    local x = LABEL_W
+    local x, made = LABEL_W, {}
     for _, part in ipairs(line.parts) do
       local w, item
       if part.t == "word" then
@@ -414,11 +415,19 @@ local function drawRule()
         item:SetText(part.label)
         w = K.textW(item, part.label, 6.2)
       end
-      if x + w > width and x > LABEL_W then x, y = LABEL_W, y + 24 end   -- a line too long for the window goes on under itself
-      item:ClearAllPoints()
-      item:SetPoint("TOPLEFT", x, -y - (part.t == "text" and 4 or 0))
-      item:Show()
-      x = x + w + (part.t == "edit" and 8 or 14)
+      made[#made + 1] = { item = item, w = w, t = part.t }
+    end
+    -- a line too long for the window goes on under itself: a choice together with the box and the words that are its own
+    for i, m in ipairs(made) do
+      if m.t == "word" or i == 1 then
+        local need, j = m.w, i + 1
+        while made[j] and made[j].t ~= "word" do need = need + (made[j - 1].t == "edit" and 8 or 14) + made[j].w; j = j + 1 end
+        if x + need > width and x > LABEL_W then x, y = LABEL_W, y + 24 end
+      end
+      m.item:ClearAllPoints()
+      m.item:SetPoint("TOPLEFT", x, -y - (m.t == "text" and 4 or 0))
+      m.item:Show()
+      x = x + m.w + (m.t == "edit" and 8 or 14)
     end
     y = y + LINE_H
   end

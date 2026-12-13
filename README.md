@@ -112,7 +112,7 @@ The words along the tab's top turn its pages.
 - **Nobody else is selling**: a share of its usual price, or a set price.
 - **Your other characters** are matched, or undercut like anyone else. This character's own auctions are always matched.
 - **Pass over the first** few for sale, so a single cheap auction put up as bait doesn't set your price.
-- **Duration**, how many to **keep in your bags**, and how many to **post at most** at a time.
+- **Duration**, how many to **keep in your bags**, and the most of an item to **have up** at once. Your auctions of it that are already up count: with the most set to 1 and one up, the rest in your bags are not posted, and their row says so.
 - **Ask first** when a price is under a share of the item's usual price (half, unless you change it): the first click on Post only says yes.
 
 An item's usual price is the middle one of the lowest prices seen each day over the last 14 days, from the Ledger's price history. Nothing is ever posted at or under what a vendor pays. Money is typed as `1g 20s 5c`; a bare number is gold.
