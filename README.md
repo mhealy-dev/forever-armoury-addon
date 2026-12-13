@@ -2,7 +2,7 @@
 
 Your [Forever Armoury](https://foreverarmoury.app) talent builds, leveling gear route and Legacy plans in the game. Copy a build on the site (**Copy for addon**, in the calculator's build menu or the character's Talent builds picker), paste it into the addon, and the next talent of the build you follow lights up in the talent window. The leveling gear route for your class is built in, and the pieces to get at your level sit beside the character window (Copy for addon on the site is for a route it has changed since the release); copy a Legacy plan, and the perks still to buy sit beside the Legacy window.
 
-The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Fishing** is off until you turn it on.
+The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Sell** and **Fishing** are off until you turn them on.
 
 ## Install
 
@@ -94,6 +94,40 @@ Two more things to add from Customize and Columns. The Overview's **Net gold eac
 **Rules**, beside Columns on Your items, narrows the table by rules of your own: pick a figure (share sold, auctions, price trend, undercut, deposits, earned, usual price, up now, expired, cancelled), over or under, type an amount and Add rule. Gold is typed in gold and shares in percent. An item is kept when it fits every rule (six at most); a click on a rule takes it out.
 
 On the auction house tab, a click on one of your auctions opens a few lines about it under the table: its lowest price over the last 7 days as a chart, how the item has sold over the last 30 days, what is worth knowing, and a word that opens the Ledger window on the items' pages. A second click puts them away. Not yet tried in the game.
+
+## Sell
+
+Sell is a part that is off until you turn it on: `/fa sell on`, or its switch in the settings. On, the auction house window has a **Sell** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
+
+The words along the tab's top turn its pages.
+
+**Sell** lists what your bags hold that can be sold, less what your filters leave out. Opening the tab asks the house for each item's price, one search a second; **Check prices** asks again. Each row shows how many go up, the lowest price of somebody else's, your price, the deposit, and why: "1c under the lowest", "Matches your own auction", "Held: the lowest is under your floor". **Post**, at the bottom right, says what the next click puts up. To put it on a key or the mouse wheel, make a macro of `/click ForeverArmourySellPost` and bind it. A click on a row gives its list and Never sell; a right-click is Never sell.
+
+**Undercut** lists your auctions that somebody has undercut or matched, from the Ledger's checks of their prices (the Ledger part must be on). **Cancel** takes down the next one that posting again would get a price for; one where the lowest is under your floor is left up. Cancelled items come back to your bags or mailbox as the game sends them, and then show on the Sell page.
+
+**Price rule** is where prices come from:
+
+- **Undercut by** 1 copper, an amount, or a share of the lowest price.
+- **Never below** a floor: a set price, the vendor's price plus a share, or a share of the item's usual price. When the lowest is under it, the item is held, or posted at the floor, or at its usual price.
+- **Nobody else is selling**: a share of its usual price, or a set price.
+- **Your other characters** are matched, or undercut like anyone else. This character's own auctions are always matched.
+- **Pass over the first** few for sale, so a single cheap auction put up as bait doesn't set your price.
+- **Duration**, how many to **keep in your bags**, and how many to **post at most** at a time.
+- **Ask first** when a price is under a share of the item's usual price (half, unless you change it): the first click on Post only says yes.
+
+An item's usual price is the middle one of the lowest prices seen each day over the last 14 days, from the Ledger's price history. Nothing is ever posted at or under what a vendor pays. Money is typed as `1g 20s 5c`; a bare number is gold.
+
+Things that stack are sold by the piece at one price each, as this auction house sells them, so there are no stack sizes to set.
+
+**Lists** are groups of items with a price rule of their own: name one at the bottom of the page, put items in it from the Sell page, and open its rule. What a list's rule doesn't set comes from the main rule.
+
+**Filters** is what is left out of the Sell page: poor quality items, gear in an equipment set, whole kinds of item, your own rules ("Worth each under 50s", "How many you have under 5"), and **Never sell**, for every character or this one. Alt-click an item in your bags while the tab is open to never sell it, or to offer it again.
+
+| Command | |
+|---|---|
+| `/fa sell on` / `off` | the whole part |
+| `/fa sell check` | ask the price of everything in the list |
+| `/fa sell never [item]` | never offer an item, or offer it again |
 
 ## Fishing
 

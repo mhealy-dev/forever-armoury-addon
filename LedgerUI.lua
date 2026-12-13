@@ -649,7 +649,7 @@ local function makeRow(parent)
   paint(f.rule, C.rule); paint(f.track, C.track)
   FA.Hair(f.rule, "h"); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
-  f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
+  f:SetScript("OnMouseUp", function(self, button) if self.click then self.click(button) end end)   -- a row that does something when clicked
   for i = 1, CELLS do
     f.cells[i] = text(f, "GameFontHighlightSmall", C.tx)
     if f.cells[i].SetWordWrap then f.cells[i]:SetWordWrap(false) end
@@ -1650,6 +1650,7 @@ local function showTab(on)
   if not ahPage then return end
   ahPage:SetShown(on)
   if on then
+    if FA.ShowSellTab then FA.ShowSellTab(false) end   -- one page of the addon's at a time
     for _, tab in ipairs(gameTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     for _, tab in ipairs(otherTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, ahTab) end
@@ -1692,6 +1693,46 @@ local function placeTab()
 end
 FA.PlaceLedgerTab = placeTab
 
+--[[ What the Ledger tab is drawn with, for the addon's other tab in the auction house (SellUI.lua): the colours, the
+     words that are controls, the rows and their layout, and the other tabs there are. ]]
+FA.TabKit = { C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
+  layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
+  ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
+
+function FA.TabKit.ground(page)
+  -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
+  -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
+  -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
+  local CX, CY, R = 21, 1, 31
+  local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
+  local band = page:CreateTexture(nil, "BACKGROUND")
+  band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
+  local bg = page:CreateTexture(nil, "BACKGROUND")
+  bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
+  page.band, page.ground, page.rim, page.hole = band, bg, {}, { CX, CY, R }
+  local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
+    if x2 - x1 < 1 then return end
+    local t = page:CreateTexture(nil, "BACKGROUND")
+    t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
+    page.rim[#page.rim + 1] = { x1, x2, y, h }
+  end
+  local runL, runR, runY, runH
+  for y = 0, NOTCH_H - 1 do
+    local dy = (-(y + 0.5)) - CY   -- the row's middle, from the circle's centre
+    local left, right = 0, 0       -- the ground on either side of the circle in this row
+    if math.abs(dy) < R then
+      local dx = math.sqrt(R * R - dy * dy)
+      left, right = math.max(0, math.floor(CX - dx + 0.5)), math.min(NOTCH_W, math.ceil(CX + dx - 0.5))
+    else left, right = NOTCH_W, NOTCH_W end
+    if runY and runL == left and runR == right then runH = runH + 1
+    else
+      if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+      runL, runR, runY, runH = left, right, y, 1
+    end
+  end
+  if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+end
+
 local ahFailed
 function FA.HookAuctionHouse()
   if ahTab or ahFailed or not AuctionHouseFrame then return end
@@ -1730,37 +1771,7 @@ function FA.HookAuctionHouse()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
     end)
-    -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
-    -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
-    -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
-    local CX, CY, R = 21, 1, 31
-    local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
-    local band = page:CreateTexture(nil, "BACKGROUND")
-    band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
-    local bg = page:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
-    page.band, page.ground, page.rim, page.hole = band, bg, {}, { CX, CY, R }
-    local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
-      if x2 - x1 < 1 then return end
-      local t = page:CreateTexture(nil, "BACKGROUND")
-      t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
-      page.rim[#page.rim + 1] = { x1, x2, y, h }
-    end
-    local runL, runR, runY, runH
-    for y = 0, NOTCH_H - 1 do
-      local dy = (-(y + 0.5)) - CY   -- the row's middle, from the circle's centre
-      local left, right = 0, 0       -- the ground on either side of the circle in this row
-      if math.abs(dy) < R then
-        local dx = math.sqrt(R * R - dy * dy)
-        left, right = math.max(0, math.floor(CX - dx + 0.5)), math.min(NOTCH_W, math.ceil(CX + dx - 0.5))
-      else left, right = NOTCH_W, NOTCH_W end
-      if runY and runL == left and runR == right then runH = runH + 1
-      else
-        if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
-        runL, runR, runY, runH = left, right, y, 1
-      end
-    end
-    if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+    FA.TabKit.ground(page)
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
     page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge

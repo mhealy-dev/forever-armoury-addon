@@ -1,0 +1,398 @@
+"""Checks the Sell part (Sell.lua, SellUI.lua) with the addon's spine and the Ledger in a game of its own,
+test/sell_harness.lua: the price rule, the bags read and filtered, prices checked a search at a time, a click a post,
+the undercut auctions cancelled, and the part's switch: off, nothing is made, heard or sent. Each scenario gets a fresh
+Lua runtime. `python test/run.py` runs these too; `python test/sell.py` runs them alone (needs `pip install lupa`)."""
+import io
+import os
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def runtime():
+    for name in ("lua51", "luajit21", "luajit20"):      # the game's Lua is 5.1: its limits are the ones to meet
+        try:
+            mod = __import__("lupa." + name, fromlist=["LuaRuntime"])
+            return mod.LuaRuntime(unpack_returned_tuples=True)
+        except ImportError:
+            pass
+    from lupa import LuaRuntime
+    return LuaRuntime(unpack_returned_tuples=True)
+
+
+def read(*path):
+    with io.open(os.path.join(ROOT, *path), encoding="utf-8") as f:
+        return f.read()
+
+
+# The saved variables a scenario didn't set: the part on. Then the addon loads and the character logs in.
+START = r'''
+function check(ok, what) if not ok then error("FAILED: " .. tostring(what) .. "\n--- said:\n" .. allSaid(), 2) end end
+function eq(got, want, what) if got ~= want then error("FAILED: " .. what .. ": got " .. tostring(got) .. ", wanted " .. tostring(want) .. "\n--- said:\n" .. allSaid(), 2) end end
+ForeverArmouryDB = ForeverArmouryDB or { parts = { sell = true } }
+fire("ADDON_LOADED", "ForeverArmoury")
+fire("PLAYER_LOGIN")
+FA, Sell = ForeverArmoury, ForeverArmoury.Sell
+DB = ForeverArmouryDB.sell
+RULE = function(over) local r = {}; for k, v in pairs(Sell.DEFAULT) do r[k] = v end; r.ask = 50; for k, v in pairs(over or {}) do r[k] = v end; return r end
+'''
+
+SCENARIOS = {
+"the price rule: under the lowest by a copper, an amount, a share": START + r'''
+local p = Sell.Price(RULE(), { low = 1000, vendor = 5 })
+eq(p.price, 999, "a copper under"); eq(p.why, "1c under the lowest", "why")
+eq(Sell.Price(RULE({ cut = "amount", cutAmount = 50 }), { low = 1000, vendor = 5 }).price, 950, "an amount under")
+eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).price, 950, "a share under")
+eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).why, "5% under the lowest", "its words")
+eq(Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 }).price, 1, "never under a copper")
+''',
+
+"the price rule: the floor holds, or posts at the floor or the usual price": START + r'''
+-- vendor 100, floor vendor + 10% = 110
+local p = Sell.Price(RULE(), { low = 105, vendor = 100 })
+eq(p.hold, "Held: the lowest is under your floor", "held"); eq(p.floor, 110, "the floor")
+eq(Sell.Price(RULE({ under = "floor" }), { low = 105, vendor = 100 }).price, 110, "at the floor")
+eq(Sell.Price(RULE({ under = "usual" }), { low = 105, vendor = 100, usual = 400 }).price, 400, "at the usual price")
+eq(Sell.Price(RULE({ under = "usual" }), { low = 105, vendor = 100 }).hold, "Held: the lowest is under your floor", "no usual price: held")
+eq(Sell.Price(RULE({ floor = "fixed", floorFixed = 500 }), { low = 400, vendor = 100 }).hold, "Held: the lowest is under your floor", "a set floor")
+eq(Sell.Price(RULE({ floor = "usual", floorUsual = 60 }), { low = 500, vendor = 100, usual = 1000 }).hold, "Held: the lowest is under your floor", "a share of the usual")
+eq(Sell.Price(RULE({ floor = "usual", floorUsual = 60 }), { low = 700, vendor = 100, usual = 1000 }).price, 699, "over it")
+-- no floor at all: still never at or under what a vendor pays
+eq(Sell.Price(RULE({ floor = "none" }), { low = 100, vendor = 100 }).hold, "Held: a vendor pays as much", "vendor price")
+eq(Sell.Price(RULE({ floor = "none" }), { low = 102, vendor = 100 }).price, 101, "just over the vendor")
+''',
+
+"the price rule: nobody else selling, your own auctions, and asking first": START + r'''
+eq(Sell.Price(RULE(), { vendor = 5, usual = 800 }).price, 800, "alone: the usual price")
+eq(Sell.Price(RULE({ aloneUsual = 150 }), { vendor = 5, usual = 800 }).price, 1200, "alone: one and a half times")
+eq(Sell.Price(RULE({ alone = "fixed", aloneFixed = 5000 }), { vendor = 5 }).price, 5000, "alone: a set price")
+check(Sell.Price(RULE(), { vendor = 5 }).hold:find("no price history", 1, true), "alone with no history: held")
+local p = Sell.Price(RULE(), { low = 1000, mine = 900, vendor = 5 })
+eq(p.price, 900, "its own auction is matched"); eq(p.why, "Matches your own auction", "why")
+eq(Sell.Price(RULE(), { low = 800, mine = 900, vendor = 5 }).price, 799, "its own auction undercut: under the lowest")
+eq(Sell.Price(RULE(), { mine = 900, vendor = 5 }).price, 900, "only its own up")
+eq(Sell.Price(RULE(), { low = 400, vendor = 5, usual = 1000 }).ask, true, "under half the usual: asks")
+eq(Sell.Price(RULE(), { low = 600, vendor = 5, usual = 1000 }).ask, nil, "over half: no")
+eq(Sell.Price(RULE({ ask = 0 }), { low = 400, vendor = 5, usual = 1000 }).ask, nil, "asking switched off")
+''',
+
+"money is written to the copper and read back": START + r'''
+eq(Sell.Money(12005), "1g 20s 5c", "all three"); eq(Sell.Money(10000), "1g", "gold"); eq(Sell.Money(0), "0c", "nothing")
+eq(Sell.Money(12340000), "1,234g", "thousands"); eq(Sell.Money(95), "95c", "copper")
+eq(Sell.ReadMoney("1g 20s 5c"), 12005, "read"); eq(Sell.ReadMoney("45s"), 4500, "silver"); eq(Sell.ReadMoney("300c"), 300, "copper")
+eq(Sell.ReadMoney("1.5"), 15000, "a bare number is gold"); eq(Sell.ReadMoney("1,200g"), 12000000, "a comma")
+eq(Sell.ReadMoney("lots"), nil, "not money"); eq(Sell.ReadMoney(""), nil, "empty"); eq(Sell.ReadMoney("5s 2g"), nil, "out of order")
+''',
+
+"the usual price is the middle of the last 14 days' lows": START + r'''
+local today = math.floor(time() / 86400)
+ForeverArmouryDB.ledger.prices[2770] = { [today] = 300, [today - 1] = 100, [today - 2] = 200, [today - 40] = 9000 }
+eq(Sell.Usual(2770), 200, "the middle one, the old day left out")
+ForeverArmouryDB.ledger.prices[2770][today - 3] = 400
+eq(Sell.Usual(2770), 250, "between the middle two")
+eq(Sell.Usual(1), nil, "never seen")
+''',
+
+"the bags: what can be sold, grouped, less what the filters leave out": r'''
+give(0, 1, 2770, 20); give(0, 2, 2770, 12); give(0, 3, 2447, 5); give(0, 4, 3299, 3)
+give(0, 5, 6948, 1); give(0, 6, 15215, 1, { bound = true }); give(1, 1, 2565, 1, { set = true }); give(1, 2, 15215, 1, { suffix = 845 })
+''' + START + r'''
+openHouse()
+local have = Sell.Have()
+eq(#have, 5, "copper, peacebloom, canine, rod, falchion: not the hearthstone, not the bound sword")
+local plan, out = Sell.Plan()
+eq(#plan, 3, "the grey canine and the rod in a set are left out"); eq(out, 2, "two left out")
+eq(rowOf(plan, "Copper Ore").qty, 32, "two stacks are one item sold by the piece")
+eq(rowOf(plan, "Copper Ore").e.commodity, true, "by the piece"); eq(rowOf(plan, "Furious Falchion").e.commodity, false, "one by one")
+Sell.SetQuick("grey", false); Sell.SetQuick("sets", false)
+eq(#(Sell.Plan()), 5, "filters off: all five")
+Sell.SetKind(2, true)
+eq(#(Sell.Plan()), 3, "weapons left out")
+Sell.SetKind(2, false)
+Sell.SetNever(2447, "char")
+eq(#(Sell.Plan()), 4, "never sell on this character"); eq(Sell.Never(2447), "char", "its scope")
+eq(ForeverArmouryDB.sell.neverCh["Seller-Realm"][2447], true, "kept for the character")
+Sell.SetNever(2447, "account"); eq(Sell.Never(2447), "account", "every character"); eq(ForeverArmouryDB.sell.neverCh["Seller-Realm"], nil, "the character's emptied")
+Sell.SetNever(2447, nil); eq(#(Sell.Plan()), 5, "offered again")
+check(Sell.AddSkip("count", "under", 4), "a rule of its own")
+eq(#(Sell.Plan()), 2, "fewer than 4 left out: the canine, the rod, the falchion")
+eq(Sell.SkipText(Sell.Skips()[1]), "How many you have under 4", "the rule's words")
+Sell.RemoveSkip(1)
+check(Sell.AddSkip("worth", "under", "1s"), "by worth, typed as money")
+eq(#(Sell.Plan()), 2, "worth by the vendor's price till a price is known: copper, peacebloom and the canine are under 1s")
+check(not Sell.AddSkip("worth", "sideways", 5) and not Sell.AddSkip("nothing", "over", 5) and not Sell.AddSkip("worth", "over", "x"), "a bad rule is not kept")
+''',
+
+"keep some in the bags, post no more than so many": r'''
+give(0, 1, 2770, 20)
+''' + START + r'''
+openHouse()
+Sell.Set(nil, "keep", 5); eq(rowOf((Sell.Plan()), "Copper Ore").qty, 15, "five kept")
+Sell.Set(nil, "most", 10); eq(rowOf((Sell.Plan()), "Copper Ore").qty, 10, "ten at most")
+Sell.Set(nil, "keep", 20); eq(#(Sell.Plan()), 0, "all kept: not in the list")
+''',
+
+"check prices: a search a second, each item priced by what comes back": r'''
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); give(0, 3, 4306, 10); give(0, 4, 1210, 2)
+market[2770] = { { price = 140, qty = 200 }, { price = 150, qty = 80 } }
+market[2447] = { { price = 11, qty = 40 } }
+market[1210] = { { price = 900, qty = 3, own = "acct" }, { price = 950, qty = 10 } }
+''' + START + r'''
+openHouse()
+eq(#ah.sent, 0, "nothing is asked till the tab is opened or Check prices is clicked")
+eq(Sell.Check(true), 4, "four to ask")
+advance(0.5); eq(#ah.sent, 1, "the first at once"); advance(1); eq(#ah.sent, 2, "the next a second on")
+advance(4)
+eq(#ah.sent, 4, "all four asked"); eq((Sell.Checking()), 0, "none waiting")
+local plan = Sell.Plan()
+local ore = rowOf(plan, "Copper Ore")
+eq(ore.price, 139, "a copper under the lowest"); eq(ore.state, "post", "to post"); eq(ore.dep, 20 * 2, "its deposit, 24 hours")
+eq(rowOf(plan, "Peacebloom").state, "hold", "peacebloom: the lowest (11c) is at the floor, vendor + 10%")
+eq(rowOf(plan, "Peacebloom").hold, "Held: the lowest is under your floor", "so a copper under it is held")
+eq(rowOf(plan, "Silk Cloth").hold, "Held: nobody is selling it and it has no price history", "silk: nobody selling, no history")
+eq(rowOf(plan, "Shadowgem").price, 900, "another character's auction is matched"); eq(rowOf(plan, "Shadowgem").why, "Matches your own auction", "why")
+Sell.Set(nil, "own", false)
+eq(rowOf((Sell.Plan()), "Shadowgem").price, 899, "or undercut, when the rule says so")
+local sum = Sell.Sum(Sell.Plan())
+eq(sum.post, 2, "two to post"); eq(sum.held, 2, "two held"); eq(sum.worth, 139 * 20 + 899 * 2, "asking")
+-- the Ledger is on: it wrote the day's price itself, from the same answers
+eq(ForeverArmouryDB.ledger.prices[2770][math.floor(time() / 86400)], 140, "the day's lowest is in the price history")
+''',
+
+"bait: the first few for sale are passed over": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 20, qty = 1 }, { price = 25, qty = 2 }, { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse(); Sell.Check(true); advance(2)
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 19, "by default the lowest is the lowest")
+Sell.Set(nil, "bait", 5)
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "the first 5 for sale passed over: the third auction's price")
+Sell.Set(nil, "bait", 5000)
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "less than that for sale in all: the dearest of them")
+''',
+
+"a list has a price rule of its own": r'''
+give(0, 1, 2770, 20); give(0, 2, 765, 20)
+market[2770] = { { price = 1000, qty = 200 } }
+market[765] = { { price = 1000, qty = 200 } }
+''' + START + r'''
+openHouse(); Sell.Check(true); advance(3)
+local i = Sell.AddList("Herbs")
+eq(i, 1, "the list"); check(not Sell.AddList("herbs"), "not twice"); check(not Sell.AddList("  "), "not with no name")
+Sell.SetList(765, 1)
+check(Sell.Set(1, "cut", "pct") and Sell.Set(1, "cutPct", 10), "its own undercut")
+local plan = Sell.Plan()
+eq(rowOf(plan, "Silverleaf").price, 900, "the list's rule"); eq(rowOf(plan, "Silverleaf").list, "Herbs", "its list")
+eq(rowOf(plan, "Copper Ore").price, 999, "the main rule for the rest")
+eq(Sell.Rule(765).hours, 2, "what the list doesn't set comes from the main rule")
+Sell.Set(nil, "hours", 3); eq(Sell.Rule(765).hours, 3, "and follows it")
+Sell.ClearRule(1); eq(rowOf((Sell.Plan()), "Silverleaf").price, 999, "back to the main rule")
+Sell.SetList(765, nil); eq(Sell.ListOf(765), nil, "taken out")
+check(not Sell.Set(nil, "cut", "half") and not Sell.Set(nil, "hours", "long") and not Sell.Set(9, "keep", 1), "a bad setting is not kept")
+Sell.Set(nil, "hours", 7); eq(Sell.Rule(2770).hours, 3, "a number past its limits is brought within them")
+''',
+
+"Post: a click an auction, by the piece or one by one": r'''
+give(0, 1, 2770, 20); give(0, 2, 2770, 12); give(1, 1, 15215, 1)
+market[2770] = { { price = 140, qty = 200 } }
+market[15215] = { { price = 50000, qty = 1 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); advance(4)
+eq(FA.SellTabShown(), true, "the page is up"); eq(#ah.sent, 2, "opening the tab asked the prices")
+local bar = FA.SellBar("sell")
+eq(bar.act, "Post 32 Copper Ore at 1s 39c each", "the button says what it posts"); eq(bar.on, true, "and is live")
+check(bar.sum:find("2 auctions to post", 1, true), "the bar's sum: " .. bar.sum)
+click("ForeverArmourySellPost")
+eq(#ah.posts, 1, "one click, one post")
+eq(ah.posts[1].kind, "commodity", "by the piece"); eq(ah.posts[1].qty, 32, "all 32"); eq(ah.posts[1].price, 139, "at its price"); eq(ah.posts[1].hours, 2, "24 hours")
+click("ForeverArmourySellPost")
+eq(#ah.posts, 1, "a second click at once does nothing: the game hasn't answered")
+advance(0.5)
+click("ForeverArmourySellPost")
+eq(#ah.posts, 2, "then the next"); eq(ah.posts[2].kind, "item", "one by one"); eq(ah.posts[2].price, 49999, "the sword's price"); eq(ah.posts[2].qty, 1, "one")
+advance(0.5)
+eq(#(Sell.Plan()), 0, "nothing left"); eq((FA.SellBar("sell")).act, "Nothing to post", "the button says so"); eq((FA.SellBar("sell")).on, false, "and is dead")
+click("ForeverArmourySellPost"); eq(#ah.posts, 2, "a click with nothing to post posts nothing")
+''',
+
+"Post: a price far under the usual is asked about first, and the game's own second question": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 100, qty = 200 } }
+''' + START + r'''
+local today = math.floor(time() / 86400)
+ForeverArmouryDB.ledger.prices[2770] = { [today - 1] = 1000, [today - 2] = 1000 }
+openHouse(); FA.ShowSellTab(true); advance(3)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "ask", "99c against a usual price far over it: asks")
+check((FA.SellBar("sell")).act:find("Yes, post 20 Copper Ore at 99c each: under 50% of its usual", 1, true), "the button asks: " .. (FA.SellBar("sell")).act)
+click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the first click only says yes")
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "then it is to post")
+ah.askAgain = true
+advance(0.3); click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the game asks again")
+check((FA.SellBar("sell")).act:find("The game asks again. Confirm", 1, true), "the button says so")
+advance(0.3); click("ForeverArmourySellPost"); eq(#ah.posts, 1, "the next click confirms"); eq(ah.posts[1].price, 99, "at the price")
+''',
+
+"Post: a post the game turns down is offered again; what is kept back matches the auction just made": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); advance(3)
+ah.refuse = true
+click("ForeverArmourySellPost"); advance(0.5)
+eq(#ah.posts, 0, "turned down"); eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "offered again")
+ah.refuse = false
+Sell.Set(nil, "most", 5)
+click("ForeverArmourySellPost"); advance(0.5)
+eq(ah.posts[1].qty, 5, "five up")
+local row = rowOf((Sell.Plan()), "Copper Ore")
+eq(row.qty, 5, "five more next"); eq(row.price, 139, "at the same price as its own auction"); eq(row.why, "Matches your own auction", "why")
+''',
+
+"an item with versions is asked every version at once and priced against its own": r'''
+give(0, 1, 15215, 1, { suffix = 845 })
+market[15215] = { { price = 30000, qty = 1, suffix = 200 }, { price = 60000, qty = 1, suffix = 845 } }
+''' + START + r'''
+openHouse(); Sell.Check(true); advance(2)
+eq(ah.sent[1].every, true, "asked as the game's Sell page asks")
+eq(rowOf((Sell.Plan()), "Furious Falchion").price, 59999, "under its own version, not the cheaper other one")
+''',
+
+"Undercut: the auctions beaten are cancelled a click each, unless posting again would be held": r'''
+owned = {
+  { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 10, buyoutAmount = 400, timeLeftSeconds = 40000 },
+  { auctionID = 3, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 50, timeLeftSeconds = 40000 },
+  { auctionID = 4, itemKey = { itemID = 1210, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 900, timeLeftSeconds = 40000 },
+}
+market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" } }     -- undercut
+market[4306] = { { price = 400, qty = 10, own = "me" }, { price = 450, qty = 10 } }     -- cheapest
+market[2447] = { { price = 10, qty = 50 }, { price = 50, qty = 5, own = "me" } }        -- undercut, but under the floor
+market[1210] = { { price = 900, qty = 1, own = "me" }, { price = 900, qty = 4 } }       -- matched
+''' + START + r'''
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+local rows = Sell.Undercut()
+eq(#rows, 3, "the cheapest one is not listed")
+eq(rows[1].rec.name, "Copper Ore", "the one to cancel first"); eq(rows[1].cancel, true, "to cancel"); eq(rows[1].why, "Undercut by 20c", "why")
+local bloom, gem
+for _, r in ipairs(rows) do if r.rec.id == 2447 then bloom = r elseif r.rec.id == 1210 then gem = r end end
+eq(bloom.cancel, false, "peacebloom stays up"); eq(bloom.why, "Left up: the lowest is under your floor", "why")
+eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: another seller asks the same", "why")
+FA.ShowSellTab(true)
+eq((FA.SellBar("undercut")).act, "Cancel 20 Copper Ore at 2s", "the button")
+ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
+click("ForeverArmourySellPost")
+eq(#ah.cancels, 1, "a click, a cancel"); eq(ah.cancels[1], 1, "the copper")
+advance(1)
+eq((FA.SellBar("undercut")).act, "Nothing to cancel", "none left to cancel")
+click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "and a click does nothing")
+''',
+
+"Undercut: an auction the game won't cancel is passed over": r'''
+owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 180, qty = 50 } }
+ah.noCancel[1] = true
+''' + START + r'''
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+eq(#Sell.Undercut(), 1, "undercut")
+check(not Sell.Cancel(), "not cancelled"); eq(#ah.cancels, 0, "nothing asked of the game")
+check(allSaid():find("won't cancel", 1, true), "and said why"); eq(#Sell.Undercut(), 0, "not offered again")
+''',
+
+"the tab's pages are rows the player can read": r'''
+give(0, 1, 2770, 20); give(0, 2, 3299, 4)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse()
+check(ForeverArmourySellTab ~= nil and ForeverArmourySellTabPage ~= nil, "the tab and its page are made")
+eq(ForeverArmourySellTabPage:IsShown(), false, "the page is away till its tab is clicked")
+ForeverArmourySellTab.scripts.OnClick(ForeverArmourySellTab); advance(3)
+eq(ForeverArmourySellTabPage:IsShown(), true, "up")
+local rows = FA.SellRows("sell")
+eq(rows[1].words[2][1], "Check prices", "Check prices at the right"); eq(rows[2].header, true, "the headings")
+eq(rows[3].cells[1][1], "Copper Ore", "the item"); eq(rows[3].cells[2][1], "20", "how many"); eq(rows[3].cells[3][1], "1s 40c", "the lowest")
+eq(rows[3].cells[4][1], "1s 39c", "its price"); eq(rows[3].cells[6][1], "1c under the lowest", "why")
+check(rows[#rows].left:find("1 item is left out", 1, true), "what the filters left out: " .. rows[#rows].left)
+rows[3].click("RightButton")
+eq(Sell.Never(2770), "account", "a right-click: never sell")
+check(FA.SellRows("sell")[3].left:find("left out by your filters", 1, true), "and the list says all is left out")
+local filters = FA.SellRows("filters")
+local found
+for _, r in ipairs(filters) do if r.left == "Copper Ore" then found = r end end
+check(found and found.right == "Every character: offer again", "it is on the Filters page")
+found.click(); eq(Sell.Never(2770), nil, "a click there offers it again")
+Sell.AddList("Ore"); Sell.SetList(2770, 1)
+local lists = FA.SellRows("lists")
+eq(lists[1].left, "Ore", "the list"); eq(lists[1].right, "1 item", "its count"); eq(lists[3].left, "Copper Ore", "its item")
+local lines = FA.SellRuleLines()
+eq(lines[1].parts[1].label, "Everything not in a list", "the main rule"); eq(lines[2].label, "Undercut by", "its first setting")
+eq(lines[2].parts[1].on, true, "1 copper is on")
+lines[2].parts[3].commit("2s 50c")
+eq(Sell.Rule(1).cut, "amount", "typing an amount chooses it"); eq(Sell.Rule(1).cutAmount, 250, "and sets it")
+eq(lines[#lines].label, "Ask first", "asking first is the main rule's")
+-- every page draws without an error
+for _, v in ipairs({ "sell", "undercut", "rule", "lists", "filters" }) do ForeverArmouryDB.sell.view = v; FA.RefreshSell() end
+alt = true; HandleModifiedItemClick("|Hitem:3299|h[Fractured Canine]|h"); alt = false
+eq(Sell.Never(3299), "account", "alt-click in the bags: never sell")
+closeHouse()
+eq(ForeverArmourySellTabPage:IsShown(), false, "the page goes with the auction house")
+''',
+
+"off: no tab, no searches, nothing heard": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+ForeverArmouryDB = { parts = { sell = false } }
+''' + START + r'''
+openHouse(); advance(3)
+check(ForeverArmourySellTab == nil, "no tab"); eq(#ah.sent, 0, "no searches"); eq(#Sell.Have(), 0, "the bags unread")
+slash("sell"); check(allSaid():find("The Sell part is off", 1, true), "/fa sell says it is off")
+slash("sell on"); advance(0.2)
+check(ForeverArmourySellTab ~= nil, "on: the tab is made, with the auction house open")
+eq(#Sell.Have(), 1, "and the bags read")
+FA.ShowSellTab(true); advance(3); eq(#ah.sent, 1, "and prices asked")
+slash("sell off")
+eq(ForeverArmourySellTabPage:IsShown(), false, "off again: the page goes")
+Sell.Check(true); advance(3); eq(#ah.sent, 1, "and nothing more is asked")
+check(not Sell.Post(), "nor posted"); eq(#ah.posts, 0, "nothing")
+''',
+
+"new by default: off, and damaged settings are put right": r'''
+ForeverArmouryDB = { sell = { rule = { cut = "half", hours = 99, keep = "x" }, ask = "no", lists = { 5, { name = "" }, { name = "Ok", rule = { cut = "pct", bait = "x" } } }, skips = { { k = "nope" } }, never = 3 } }
+''' + START + r'''
+eq(ForeverArmouryDB.parts.sell, false, "off till it is turned on")
+eq(DB.rule.cut, "one", "a bad choice is the default"); eq(DB.rule.hours, 3, "a number past its limits is brought within them"); eq(DB.rule.keep, 0, "a bad number is the default")
+eq(DB.ask, 50, "ask"); eq(#DB.lists, 1, "only the list that is one is kept"); eq(DB.lists[1].rule.cut, "pct", "its good setting kept"); eq(DB.lists[1].rule.bait, nil, "its bad one dropped")
+eq(#DB.skips, 0, "a bad rule dropped"); eq(type(DB.never), "table", "never sell is a list again")
+''',
+}
+
+
+def run(body):
+    lua = runtime()
+    lua.execute(read("test", "sell_harness.lua"))
+    load = lua.eval("function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end")
+    fa = lua.eval("{}")
+    load(read("ForeverArmoury.lua"), "ForeverArmoury.lua")("ForeverArmoury", fa)
+    # the spine with the Ledger and this part: the other parts' files are not loaded, and what it asks of them is a no
+    lua.execute("""
+      local FA = ForeverArmoury
+      FA.Talents = { Forget = function() end, Loaded = function() return false end, Committed = function() end, CommitFailed = function() end }
+      FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
+    """)
+    for name in ("Ledger.lua", "LedgerUI.lua", "Sell.lua", "SellUI.lua"):
+        load(read(name), name)("ForeverArmoury", fa)
+    lua.execute(body)
+
+
+class SellPart(unittest.TestCase):
+    pass
+
+
+def _case(body):
+    return lambda self: run(body)
+
+
+for _n, (_name, _body) in enumerate(SCENARIOS.items()):
+    setattr(SellPart, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
