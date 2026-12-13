@@ -187,3 +187,12 @@ function equipFromBag(id, slot)       -- the player doing it by hand
   error("not in bags: " .. id)
 end
 function swapEvents() advance(4) end
+
+-- the calendar and where you are: CLOCK is the day's start (a Saturday at noon UTC), moved on by the game's clock
+CLOCK = 1765627200
+function time() return CLOCK + math.floor(now) end
+function date(fmt, t) return os.date("!" .. (fmt or "%c"), t or time()) end
+ZONE, SUBZONE = "Azshara", "Bay of Storms"
+function GetRealZoneText() return ZONE end
+function GetZoneText() return ZONE end
+function GetSubZoneText() return SUBZONE end

@@ -427,6 +427,72 @@ check(ForeverArmouryFishingWindow == nil, "without starting the part")
 })
 
 
+SCENARIOS.update({
+"the fishing log: a line a day, place and skill, kept through Reset": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }; items[13888] = { "Darkclaw Lobster", "", 0, 0, {} }
+items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
+prices[6291] = nil
+""" + START + r"""
+local function castAndCatch(id, n)
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+  if id then loot = { { id, n or 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED") end
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+end
+local function escape()
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+  UIErrorsFrame:AddMessage("Your fish got away!")
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1.5)
+end
+-- your own auction prices (the Ledger part's) come first, then Auctionator's, then the vendor's
+local today = math.floor(time() / 86400)
+ForeverArmouryDB.ledger = { prices = { [13888] = { [today] = 1000, [today - 1] = 1400, [today - 2] = 1200, [today - 30] = 1 } } }
+prices[13888] = 5      -- Auctionator's: not used, there is an own price
+castAndCatch(13888, 2); castAndCatch(6291); escape(); castAndCatch(7973)
+check(#DB.log == 1, "one line: " .. #DB.log)
+local l = DB.log[1]
+check(l.d == date("%Y-%m-%d") and l.zone == "Azshara" and l.sub == "Bay of Storms", "dated and placed: " .. l.d .. " " .. l.zone .. "/" .. l.sub)
+check(l.casts == 4 and l.away == 1 and l.caught == 3 and l.items == 4, ("counted: %d casts, %d away, %d caught, %d items"):format(l.casts, l.away, l.caught, l.items))
+check(l.lure == 75 and l.base == 300 and l.skill == 300 + l.gear + 75 + l.buffs, "skill with its parts: " .. l.skill)
+check(l.value == 2 * 1200 + 25, "lobster at the 14 days' middle of own prices, smallfish at the vendor's, the clam nothing: " .. l.value)
+check(l.noPrice["Raw Brilliant Smallfish"] and not l.noPrice["Darkclaw Lobster"], "the item with no auction price is named")
+-- the session window priced the same way
+advance(31)
+check(ForeverArmouryFishingWindow.value.text == "2425c", "the window's value from own prices: " .. tostring(ForeverArmouryFishingWindow.value.text))
+check(shown("(1 no AH price)"), "the window says how many had no auction price")
+-- the lure runs out: the same day and place, apart by skill
+lureOnPole = false; advance(2)
+castAndCatch(13888)
+check(#DB.log == 2 and DB.log[2].lure == 0 and DB.log[2].skill == l.skill - 75 and DB.log[2].casts == 1, "a new line at the lower skill")
+-- the clam opened later counts on the line it is opened on
+fishingLoot = false; function GetLootSourceInfo() return "Item-0-1" end
+items[7971] = { "Black Pearl", "", 0, 0, {} }; prices[7971] = 2000
+bags[0][1] = 7973; C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+check(DB.log[2].value == 1200 + 2000 and DB.log[2].items == 1, "the pearl's worth on the line it was opened on: " .. DB.log[2].value)
+function GetLootSourceInfo() return "GameObject-0-1" end
+-- Reset clears the session, not the log
+button("Reset").scripts.OnClick(button("Reset"))
+check(#DB.log == 2 and DB.log[1].casts == 4, "the log outlives Reset")
+-- another place, then another day
+SUBZONE = "Ruins of Eldarath"; castAndCatch(13888)
+check(#DB.log == 3 and DB.log[3].sub == "Ruins of Eldarath", "a new line for a new place")
+SUBZONE = "Bay of Storms"; CLOCK = CLOCK + 86400; castAndCatch(13888)
+check(#DB.log == 4 and DB.log[4].d ~= DB.log[2].d, "a new line for a new day")
+-- the panel and the chat command
+check(not ForeverArmouryFishingLog, "no log panel until asked")
+button("Log").scripts.OnClick(button("Log")); advance(1)
+check(ForeverArmouryFishingLog and ForeverArmouryFishingLog:IsShown(), "the Log button shows the panel")
+check(shown("Ruins of Eldarath") and shown("1 (25.0%)"), "the panel's lines: place and got-away share")
+slash("log 4")
+check(allSaid():find("Bay of Storms, skill " .. l.skill .. " = 300 +", 1, true), "/fa fishing log says the skill and its parts")
+check(allSaid():find("got away 1 (25.0%)", 1, true) and allSaid():find("no auction price: Raw Brilliant Smallfish", 1, true), "and the got-aways and unpriced items")
+button("Log").scripts.OnClick(button("Log")); advance(1)
+check(not ForeverArmouryFishingLog:IsShown(), "the Log button hides it again")
+""",
+})
+
+
 def run(body):
     lua = runtime()
     lua.execute(read("test", "fishing_harness.lua"))

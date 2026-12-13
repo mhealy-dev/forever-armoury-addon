@@ -61,7 +61,8 @@ local function boot()
     autoLoot = true, shown = true,
     gear = true,        -- put the fishing gear on when the pole goes on, and your own back when it comes off
     gloves = "auto",    -- "auto" (the pair with the most Fishing), "off" or an item id
-    splash = true,      -- while the pole is on: the bobber heard with the game in the background, other sounds down
+    splash = true,
+    log = {},           -- the fishing log: a line a day, place and skill (see logLine)      -- while the pole is on: the bobber heard with the game in the background, other sounds down
     -- total: everything the line brought in, clams and crates included; what is in them is not caught
     session = { state = "idle", elapsed = 0, casts = 0, catches = 0, away = 0, total = 0, fish = {} },
   }
@@ -520,11 +521,13 @@ local function boot()
 
   local lootSeen = false
   -- from: nil for a catch; otherwise loot out of an opened item, whose name it is when known
+  local logLoot, logCaught      -- the day's log takes what was caught (set further down, with the prices)
   local function recordLoot(opened, from)
     if lootSeen then return end
     lootSeen = true
     local s = S()
     if s.state == "running" and not opened then s.catches = (s.catches or 0) + 1 end
+    if not opened and logCaught then logCaught() end
     -- the clam or crate opened is used up: its contents take its place in the count
     local box = opened and from and s.fish[from]
     if box then
@@ -539,6 +542,7 @@ local function boot()
     for i = 1, GetNumLootItems() do
       local link = GetLootSlotLink(i)
       local icon, name, qty = GetLootSlotInfo(i)
+      if link and name and logLoot then logLoot(link, name, tonumber(qty) or 1, opened) end
       if link and name and s.state == "running" then
         local f = s.fish[name]
         if not f then f = { n = 0, icon = icon, link = link }; s.fish[name] = f end
@@ -561,6 +565,11 @@ local function boot()
   ------------------------------------------------------------------------
   -- the window
   ------------------------------------------------------------------------
+  local LOG_ROWS, LOG_W = 16, 520
+  local LOG_COLS = { { "Date", 10, 70, "LEFT" }, { "Place", 82, 150, "LEFT" }, { "Skill", 234, 40, "RIGHT" },
+                     { "Casts", 278, 44, "RIGHT" }, { "Got away", 326, 84, "RIGHT" }, { "Value", 414, 96, "RIGHT" } }
+  local logFrame
+  local drawLog       -- set further down
   local LINES, W = 12, 300
   local TOP_LINES = 256     -- where the lines of the catch start, from the top of the window
   local win, mini, P = nil, nil, {}
@@ -574,8 +583,6 @@ local function boot()
   local MODE_TEXT = { bobber = "pick up the bobber", lure = "put a lure on", food = "eat fishing food",
                       wait = "eating", cast = "cast" }
 
-  -- What the session's catch would fetch: Auctionator's price for each item (from your own scans at
-  -- the auction house), the vendor's price for what it has no price for.
   local function money(copper)
     copper = math.floor(copper + 0.5)
     if GetCoinTextureString then return GetCoinTextureString(copper) end
@@ -612,15 +619,44 @@ local function boot()
     end
     return found, ready or found ~= false
   end
+  -- What one of an item fetches, and where that price came from: "own" (the Ledger part's prices from your own
+  -- auction house searches: the middle of the last 14 days' lowest), "ah" (Auctionator's), "vendor" (the vendor's,
+  -- with neither). Nil when the game hasn't the item yet.
+  local OWN_DAYS = 14
+  local function ownPrice(id)
+    local ledger = FA.db and FA.db.ledger
+    local seen = type(ledger) == "table" and type(ledger.prices) == "table" and ledger.prices[id]
+    if type(seen) ~= "table" then return nil end
+    local today, lows = math.floor(time() / 86400), {}
+    for day, low in pairs(seen) do
+      if type(day) == "number" and type(low) == "number" and low > 0 and day > today - OWN_DAYS then lows[#lows + 1] = low end
+    end
+    if #lows == 0 then return nil end
+    table.sort(lows)
+    local mid = math.floor((#lows + 1) / 2)
+    if #lows % 2 == 0 then return math.floor((lows[mid] + lows[mid + 1]) / 2 + 0.5) end
+    return lows[mid]
+  end
+  local function priceOf(link)
+    local id = tonumber(tostring(link):match("item:(%d+)"))
+    local own = id and ownPrice(id)
+    if own then return own, "own" end
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if api and api.GetAuctionPriceByItemLink then
+      local ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
+      if ok and type(price) == "number" and price > 0 then return price, "ah" end
+    end
+    local sell = tonumber(select(11, (C_Item and C_Item.GetItemInfo or GetItemInfo)(link)))
+    return sell or 0, "vendor"
+  end
+
   -- The prices are looked up again only when the catch changes, or every 30 seconds for new scans.
   local VALUE_EVERY = 30
   local valueKey, valueAt, valueWas
-  -- each kind's price as last looked up, by name: { each = copper, from = "ah" | "vendor" | "open" | "locked" }
+  -- each kind's price as last looked up, by name: { each = copper, from = "own" | "ah" | "vendor" | "open" | "locked" }
   local each = {}
   -- What the catch fetches, how many kinds at the vendor's price, how many to open and how many locked.
   local function sessionValue()
-    local api = Auctionator and Auctionator.API and Auctionator.API.v1
-    if not (api and api.GetAuctionPriceByItemLink) then return nil end
     -- the catch as it stands: a clam opened for a pearl leaves the count the same, so every kind is in it
     local parts = {}
     for name, f in pairs(S().fish) do parts[#parts + 1] = name .. "=" .. f.n end
@@ -634,27 +670,159 @@ local function boot()
       local kind, known = false, true
       if f.link then kind, known = opening(f.link) end
       if not known then unsure = true end
-      local ok, price
-      if f.link and kind ~= "open" then ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, f.link) end
-      local priced = ok and type(price) == "number" and price > 0
+      local price, from
+      if f.link and kind ~= "open" then price, from = priceOf(f.link) end
+      local priced = from == "own" or from == "ah"
       if kind == "open" then
         closed = closed + f.n
         each[name] = { each = 0, from = "open" }         -- worth what is in it
       elseif priced then
         total = total + price * f.n
-        each[name] = { each = price, from = "ah" }
+        each[name] = { each = price, from = from }
       elseif kind == "locked" then
         locked = locked + f.n
         each[name] = { each = 0, from = "locked" }
       elseif f.link then
-        local sell = tonumber(select(11, (C_Item and C_Item.GetItemInfo or GetItemInfo)(f.link))) or 0
-        total = total + sell * f.n
+        total = total + (price or 0) * f.n
         vendor = vendor + 1
-        each[name] = { each = sell, from = "vendor" }
+        each[name] = { each = price or 0, from = "vendor" }
       end
     end
     valueKey, valueAt, valueWas = key, unsure and (GetTime() - VALUE_EVERY + 1) or GetTime(), { total, vendor, closed, locked }
     return total, vendor, closed, locked
+  end
+
+  -- The fishing log: a line a day, place and Fishing skill, kept apart from the session (Reset doesn't touch it), so a
+  -- change on the server shows as a step from one day to the next. DB.log = { { d = "2026-12-13", zone, sub, skill
+  -- (what fishing was done at: your own + gear + lure + food and buffs), base, gear, lure, buffs, casts, away, caught
+  -- (the line came in with something), items, value (copper, at the prices when caught), noPrice = { [name] = true }
+  -- (priced at the vendor's: no auction price) }, ... } oldest first. A clam's contents go to the line it is opened on.
+  local LOG_DAYS, LOG_MAX = 365, 3000
+  local logNow        -- the line the cast now out (or last) counts on
+  local function logPrune()
+    local cut = date("%Y-%m-%d", time() - LOG_DAYS * 86400)
+    while DB.log[1] and (DB.log[1].d < cut or #DB.log > LOG_MAX) do table.remove(DB.log, 1) end
+  end
+  local function logLine()
+    local d = date("%Y-%m-%d")
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or "?"
+    local sub = (GetSubZoneText and GetSubZoneText()) or ""
+    local rank = fishingSkill() or 0
+    local b = fishingBonuses()
+    local skill = rank + b.gear + b.lure + b.buffs
+    for i = #DB.log, math.max(1, #DB.log - 40), -1 do
+      local l = DB.log[i]
+      if l.d == d and l.zone == zone and l.sub == sub and l.skill == skill then return l end
+    end
+    local l = { d = d, zone = zone, sub = sub, skill = skill, base = rank, gear = b.gear, lure = b.lure, buffs = b.buffs,
+                casts = 0, away = 0, caught = 0, items = 0, value = 0, noPrice = {} }
+    DB.log[#DB.log + 1] = l
+    logPrune()
+    return l
+  end
+  local function logCast()
+    logNow = logLine()
+    logNow.casts = logNow.casts + 1
+  end
+  local function logAway()
+    if logNow then logNow.away = logNow.away + 1 end
+  end
+  logCaught = function()
+    if logNow then logNow.caught = logNow.caught + 1 end
+  end
+  logLoot = function(link, name, qty, opened)
+    local l = logNow or DB.log[#DB.log]
+    if not l then return end
+    local kind = opening(link)
+    if not opened then l.items = l.items + qty end
+    if kind == "open" then return end              -- worth what is in it, once opened
+    local price, from = priceOf(link)
+    if kind == "locked" and from == "vendor" then return end
+    l.value = l.value + (price or 0) * qty
+    if from == "vendor" then l.noPrice[name] = true end
+  end
+
+  -- A log line in words: its place, the got-away share, and the items priced at the vendor's (no auction price).
+  local function logPlace(l) return l.sub ~= "" and l.sub ~= l.zone and (l.zone .. ": " .. l.sub) or l.zone end
+  local function logAwayText(l)
+    if l.casts == 0 then return "-" end
+    return ("%d (%.1f%%)"):format(l.away, l.away / l.casts * 100)
+  end
+  local function logNoPrice(l)
+    local names = {}
+    for name in pairs(l.noPrice or {}) do names[#names + 1] = name end
+    table.sort(names)
+    return names
+  end
+  local function logSkillText(l)
+    return ("%d = %d + %d pole/gear + %d lure + %d food/buffs"):format(l.skill, l.base, l.gear, l.lure, l.buffs)
+  end
+
+  drawLog = function()
+    if not win then return end
+    if not DB.logShown then if logFrame then logFrame:Hide() end return end
+    if not logFrame then
+      logFrame = CreateFrame("Frame", "ForeverArmouryFishingLog", win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+      logFrame:SetPoint("TOPLEFT", win, "TOPRIGHT", 4, 0)
+      if logFrame.SetBackdrop then
+        logFrame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                               tile = true, tileSize = 16, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+        logFrame:SetBackdropColor(0, 0, 0, 0.85)
+      end
+      local title = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+      title:SetPoint("TOPLEFT", 10, -8); title:SetText("Fishing log")
+      logFrame.rows = {}
+      for r = 0, LOG_ROWS do
+        local row = CreateFrame("Frame", nil, logFrame)
+        row:SetPoint("TOPLEFT", 0, -28 - r * 16); row:SetSize(LOG_W, 16)
+        row.cells = {}
+        for c, col in ipairs(LOG_COLS) do
+          local fs = row:CreateFontString(nil, "OVERLAY", r == 0 and "GameFontNormalSmall" or "GameFontHighlightSmall")
+          fs:SetPoint("TOPLEFT", col[2], 0); fs:SetWidth(col[3]); fs:SetJustifyH(col[4])
+          if fs.SetWordWrap then fs:SetWordWrap(false) end
+          if r == 0 then fs:SetText(col[1]) end
+          row.cells[c] = fs
+        end
+        if r > 0 then
+          row:EnableMouse(true)
+          row:SetScript("OnEnter", function(self)
+            local l = self.line
+            if not l then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(l.d .. "  " .. logPlace(l), 1, 1, 1)
+            GameTooltip:AddLine("Fishing " .. logSkillText(l), 0.8, 0.8, 0.8)
+            GameTooltip:AddLine(("%d casts, %d got away, %d came in with something, %d items"):format(l.casts, l.away, l.caught, l.items), 0.8, 0.8, 0.8)
+            local names = logNoPrice(l)
+            if #names > 0 then
+              GameTooltip:AddLine("No auction price (vendor's used): " .. table.concat(names, ", "), 0.6, 0.6, 0.6, true)
+            end
+            GameTooltip:Show()
+          end)
+          row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        logFrame.rows[r] = row
+      end
+      logFrame.empty = logFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      logFrame.empty:SetPoint("TOPLEFT", 10, -48); logFrame.empty:SetText("Nothing fished yet. Each cast is logged by day, place and skill.")
+    end
+    local n = #DB.log
+    logFrame.empty:SetShown(n == 0)
+    local shown = 0
+    for r = 1, LOG_ROWS do
+      local row, l = logFrame.rows[r], DB.log[n - r + 1]
+      row.line = l
+      if l then
+        local c = row.cells
+        c[1]:SetText(l.d); c[2]:SetText(logPlace(l)); c[3]:SetText(l.skill); c[4]:SetText(l.casts)
+        c[5]:SetText(logAwayText(l))
+        c[6]:SetText(money(l.value) .. (next(l.noPrice or {}) and "|cff999999*|r" or ""))
+        row:Show(); shown = r
+      else
+        row:Hide()
+      end
+    end
+    logFrame:SetSize(LOG_W, 36 + (math.max(shown, 1) + 1) * 16)
+    logFrame:Show()
   end
 
   -- the lure on the pole and how long it has left
@@ -761,11 +929,11 @@ local function boot()
     end
     local note = ""
     if not value then
-      P.value:SetText("needs Auctionator"); P.hourly:SetText("-")
+      P.value:SetText("-"); P.hourly:SetText("-")
     else
       P.value:SetText(money(value))
       P.hourly:SetText(s.elapsed > 60 and money(value / s.elapsed * 3600) or "-")
-      if vendor > 0 then note = note .. "  |cff999999(" .. vendor .. " at vendor)|r" end
+      if vendor > 0 then note = note .. "  |cff999999(" .. vendor .. " no AH price)|r" end
       if closed > 0 then note = note .. "  |cff999999(" .. closed .. " to open)|r" end
       if locked > 0 then note = note .. "  |cff999999(" .. locked .. " locked)|r" end
     end
@@ -791,6 +959,7 @@ local function boot()
       end
     end
     win:SetHeight(TOP_LINES + 6 + used * 16)
+    drawLog()
   end
 
   local function build()
@@ -923,6 +1092,17 @@ local function boot()
       GameTooltip:Show()
     end)
     P.gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Log: the fishing log beside the window, a line a day, place and skill, the newest first
+    P.log = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    P.log:SetSize(36, 20); P.log:SetPoint("TOPRIGHT", -166, -26); P.log:SetText("Log")
+    P.log:SetScript("OnClick", function() DB.logShown = not DB.logShown; refresh() end)
+    P.log:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("The fishing log: each day and place you fished,\nat each Fishing skill, with casts, fish that got away\nand what the catch was worth. Reset doesn't clear it.", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    P.log:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     P.next = text("GameFontDisableSmall", 10, -54, W - 20)
 
@@ -1111,8 +1291,10 @@ local function boot()
     if DB and DB.debug and (hit or text:lower():find("fish", 1, true)) then
       say(("debug: %s \"%s\" - session %s%s"):format(from, text, S().state, hit and ", a got-away" or ""))
     end
-    if not hit or not DB or S().state ~= "running" or GetTime() - escapedAt < 1 then return end
+    if not hit or not DB or GetTime() - escapedAt < 1 then return end
     escapedAt = GetTime()
+    logAway()
+    if S().state ~= "running" then return end
     S().away = S().away + 1
     if refresh then refresh() end
   end
@@ -1412,6 +1594,7 @@ local function boot()
         local s = S()
         if s.state == "idle" or s.state == "paused" then s.state = "running" end   -- a cast starts the clock, unless you pressed Stop
         if s.state == "running" then s.casts = s.casts + 1 end
+        logCast()
       else
         softTarget(false)
       end
@@ -1558,6 +1741,15 @@ local function boot()
     elseif cmd == "mini" and (arg == "on" or arg == "off" or arg == "") then
       setMini(arg == "" and not DB.mini or arg == "on")
       say(DB.mini and "mini: one icon shows what the key does next. Right-click it for the window." or "the full window.")
+    elseif cmd == "log" then
+      local n = tonumber(arg) or 10
+      if #DB.log == 0 then say("the log is empty: each cast is logged by day, place and Fishing skill.") end
+      for i = math.max(1, #DB.log - n + 1), #DB.log do
+        local l = DB.log[i]
+        local names = logNoPrice(l)
+        say(("%s %s, skill %s: %d casts, got away %s, worth %s%s"):format(l.d, logPlace(l), logSkillText(l), l.casts,
+          logAwayText(l), money(l.value), #names > 0 and (" (no auction price: " .. table.concat(names, ", ") .. ")") or ""))
+      end
     elseif cmd == "show" then DB.shown = true; show(true)
     elseif cmd == "hide" then DB.shown = false; show(false)
     elseif cmd == "start" then S().state = "running"; refresh()
@@ -1648,6 +1840,7 @@ local function boot()
       out("  /fa fishing splash on | off - with a pole on, hear the bobber with the game in the background, other sounds quiet")
       out("  /fa fishing splash volume <0-100> | off - the master volume while a pole is on")
       out("  /fa fishing show | hide - the window")
+      out("  /fa fishing log [n] - the last n lines of the fishing log (10 if not said): day, place, skill, casts, got away, worth")
       out("  /fa fishing mini [on | off] - just one icon, what the key does next (right-click it for the window)")
       out("  /fa fishing start | stop | reset - the session")
       out("  /fa fishing add <how many> <item> - add to the session's catch (under 0 takes away)")
@@ -1672,7 +1865,9 @@ function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end
   local first = type(FA.db.fishing) ~= "table" or not FA.db.fishing.imported
+  local log = type(FA.db.fishing) == "table" and FA.db.fishing.log or nil   -- this part's own: the other addon has none
   FA.db.fishing = deepCopy(old)
+  FA.db.fishing.log = log
   FA.db.fishing.imported = true
   FA.db.fishing.savedCVars, FA.db.fishing.savedSound, FA.db.fishing.worn = nil, nil, nil   -- the other addon's to put back, not this part's
   if first then FA.db.parts.fishing = true end
