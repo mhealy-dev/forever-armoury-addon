@@ -570,6 +570,26 @@ eq(next(bindings), nil, "the key is given back when the auction house shuts")
 Sell.SetKey(nil); eq(Sell.Key(), nil, "no key again"); eq(Sell.KeyName(), "none", "none")
 ''',
 
+"Size: the page is drawn at the size chosen, inside the same part of the window, its ground left as it was": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); advance(3)
+local page = ForeverArmourySellTabPage
+eq(FA.Size(), 100, "100% till it is changed"); eq(rawget(page, "scale") or 1, 1, "the page as the game draws it")
+FA.SetSize(125)
+eq(FA.Size(), 125, "kept"); eq(ForeverArmouryDB.size, 125, "saved")
+eq(page.scale, 1.25, "the page a quarter bigger"); eq(page.back.scale, 0.8, "its ground not")
+eq(page.points.TOPLEFT[1], 3 / 1.25, "its edge where it was, in its own measure")
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "and it works as before")
+FA.SetSize(500); eq(FA.Size(), 150, "no bigger than 150%")
+FA.SetSize(10); eq(FA.Size(), 80, "no smaller than 80%")
+FA.SetSize(118); eq(FA.Size(), 120, "to the nearest step")
+FA.SetSize("x"); eq(FA.Size(), 120, "what is no number changes nothing")
+SlashCmdList.FOREVERARMOURY("size 100"); eq(FA.Size(), 100, "/fa size")
+eq(page.scale, 1, "back as it was")
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }

@@ -46,6 +46,8 @@ local SCREEN_MARGIN = 20
 local function onScreen(w, h)
   local ok, sw, sh = pcall(function() return UIParent:GetWidth(), UIParent:GetHeight() end)
   if not (ok and type(sw) == "number" and type(sh) == "number" and sw > 0 and sh > 0) then return w, h end
+  local s = FA.Size() / 100   -- drawn bigger, the screen holds less of it
+  sw, sh = sw / s, sh / s
   local mw, mh = math.max(MIN_W, math.floor(sw - SCREEN_MARGIN)), math.max(MIN_H, math.floor(sh - SCREEN_MARGIN))
   return math.min(w, mw), math.min(h, mh), mw, mh
 end
@@ -990,6 +992,7 @@ local function build()
   local w = win()
   local f = CreateFrame("Frame", "ForeverArmouryLedger", UIParent)
   local width, height, maxW, maxH = onScreen(w.w, w.h)
+  if f.SetScale then f:SetScale(FA.Size() / 100) end
   f:SetSize(width, height)
   f:SetPoint("CENTER")
   f:SetFrameStrata("MEDIUM")
@@ -1705,16 +1708,23 @@ function FA.TabKit.ground(page)
   -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
   local CX, CY, R = 21, 1, 31
   local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
+  -- The ground is a frame of its own under the page's: the page is drawn at the player's Size, the ground never, so the
+  -- hole stays round the portrait.
+  local own = page
+  page = CreateFrame("Frame", nil, own)
+  page:SetAllPoints(own)
+  if page.SetFrameLevel and own.GetFrameLevel then pcall(function() page:SetFrameLevel(own:GetFrameLevel()) end) end
+  own.back = page
   local band = page:CreateTexture(nil, "BACKGROUND")
   band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
   local bg = page:CreateTexture(nil, "BACKGROUND")
   bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
-  page.band, page.ground, page.rim, page.hole = band, bg, {}, { CX, CY, R }
+  own.band, own.ground, own.rim, own.hole = band, bg, {}, { CX, CY, R }
   local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
     if x2 - x1 < 1 then return end
     local t = page:CreateTexture(nil, "BACKGROUND")
     t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
-    page.rim[#page.rim + 1] = { x1, x2, y, h }
+    own.rim[#own.rim + 1] = { x1, x2, y, h }
   end
   local runL, runR, runY, runH
   for y = 0, NOTCH_H - 1 do
@@ -1731,6 +1741,32 @@ function FA.TabKit.ground(page)
     end
   end
   if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+end
+
+--[[ A page drawn at the player's Size: the page and all on it scaled, inside the same part of the auction house window
+     (its edges are given in its own, scaled, measure), with its ground left at the window's own scale. ]]
+function FA.TabKit.size(page)
+  if not (page and page.SetScale) then return end
+  local s = FA.Size() / 100
+  page:SetScale(s)
+  if page.back and page.back.SetScale then page.back:SetScale(1 / s) end
+  page:ClearAllPoints()
+  page:SetPoint("TOPLEFT", 3 / s, -22 / s)
+  page:SetPoint("BOTTOMRIGHT", -3 / s, 3 / s)
+end
+--[[ The Size was changed: the Ledger window and both pages are drawn anew at it. ]]
+function FA.ApplySize()
+  if window and window.SetScale then
+    window:SetScale(FA.Size() / 100)
+    local w = win()
+    local width, height = onScreen(w.w, w.h)
+    window:SetSize(width, height)
+  end
+  FA.TabKit.size(ahPage)
+  FA.TabKit.size(_G.ForeverArmourySellTabPage)
+  tabScroll = 0
+  if FA.RefreshLedger then FA.RefreshLedger() end
+  if FA.RefreshSell then FA.RefreshSell() end
 end
 
 local ahFailed
@@ -1772,6 +1808,7 @@ function FA.HookAuctionHouse()
       page.scroll = tabScroll
     end)
     FA.TabKit.ground(page)
+    FA.TabKit.size(page)
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
     page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge

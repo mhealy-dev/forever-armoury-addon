@@ -150,6 +150,21 @@ function FA.PartOn(key) return FA.db and FA.db.parts[key] ~= false end
 function FA.PanelShown(key) return not (FA.db and FA.db.shown and FA.db.shown[key] == false) end
 function FA.PanelWanted(key) return FA.PartOn(key) and FA.PanelShown(key) end
 
+--[[ Size: how big the Ledger window and the addon's auction house pages (Ledger, Post) are drawn, text and all, as a
+     percent of the game's own UI scale. Kept in db.size. ]]
+FA.SIZE = { min = 80, max = 150, step = 5 }
+function FA.Size()
+  local n = FA.db and tonumber(FA.db.size) or 100
+  if n ~= n then n = 100 end
+  return math.max(FA.SIZE.min, math.min(FA.SIZE.max, math.floor(n / FA.SIZE.step + 0.5) * FA.SIZE.step))
+end
+function FA.SetSize(n)
+  if not FA.db or type(tonumber(n)) ~= "number" then return end
+  FA.db.size = tonumber(n)
+  FA.db.size = FA.Size()
+  if FA.ApplySize then FA.ApplySize() end
+end
+
 function FA.RefreshAll()
   if FA.Refresh then FA.Refresh() end
   if FA.RefreshGear then FA.RefreshGear() end
@@ -378,6 +393,7 @@ local HELP = {
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
   "/fa dock reset  the panels you dragged, back beside their windows",
+  "/fa size 80-150  how big the Ledger window and the auction house pages are drawn, in percent",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
@@ -442,6 +458,10 @@ SlashCmdList.FOREVERARMOURY = function(msg)
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()
     FA.Print("The panels are back beside their windows.")
+  elseif cmd == "size" then
+    local n = tonumber((rest:gsub("%%", "")))
+    if n then FA.SetSize(n) end
+    FA.Print("Size: " .. FA.Size() .. "%. /fa size 80 to 150 changes it.")
   elseif cmd == "options" or cmd == "settings" then
     if FA.OpenOptions then FA.OpenOptions() end
   elseif cmd == "debug" and rest:lower() == "nodes" then

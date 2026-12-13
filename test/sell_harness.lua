@@ -38,6 +38,14 @@ local function obj(name)
     GetHeight = function(self) return self.h or 400 end,
     SetSize = function(self, w, h) self.w, self.h = w, h end,
     SetWidth = function(self, w) self.w = w end,
+    SetScale = function(self, n) self.scale = n end,
+    ClearAllPoints = function(self) self.points = {} end,
+    SetPoint = function(self, where, a, b, c, d)
+      self.points = rawget(self, "points") or {}
+      local x, y = a, b
+      if type(a) ~= "number" then x, y = c, d end
+      if type(where) == "string" then self.points[where] = { x or 0, y or 0 } end
+    end,
     SetHeight = function(self, h) self.h = h end,
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text or "" end,

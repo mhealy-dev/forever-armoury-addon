@@ -95,6 +95,10 @@ Two more things to add from Customize and Columns. The Overview's **Net gold eac
 
 On the auction house tab, a click on one of your auctions opens a few lines about it under the table: its lowest price over the last 7 days as a chart, how the item has sold over the last 30 days, what is worth knowing, and a word that opens the Ledger window on the items' pages. A second click puts them away. Not yet tried in the game.
 
+## Size
+
+**Size**, in the settings (`/fa options`) or `/fa size 120`, draws the Ledger window and the addon's auction house pages (Ledger and Post) bigger or smaller, text and all, from 80% to 150%. The pages stay inside the auction house window: bigger, they hold fewer rows and scroll sooner.
+
 ## Sell
 
 Sell is a part that is off until you turn it on: `/fa sell on`, or its switch in the settings. On, the auction house window has a **Post** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.

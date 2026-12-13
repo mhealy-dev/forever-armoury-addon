@@ -674,6 +674,7 @@ function FA.HookSellTab()
     catch:Hide()
     p.catch = catch
     K.ground(p)
+    K.size(p)
 
     p.views = {}
     local x = 70   -- clear of the auctioneer's portrait

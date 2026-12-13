@@ -639,6 +639,36 @@ function FA.SetupOptions()
     options:HookScript("OnShow", function() slider:SetValue(get()); show(get()) end)
     y = y - 40
   end
+  --[[ Size: the Ledger window and the auction house pages, text and all. Drawn anew when the slider is let go, not at
+       every step of a drag. ]]
+  do
+    y = y - 10
+    local name = "ForeverArmourySize"
+    local slider = CreateFrame("Slider", name, options, "OptionsSliderTemplate")
+    slider:SetPoint("TOPLEFT", 20, y)
+    slider:SetWidth(180)
+    slider:SetMinMaxValues(FA.SIZE.min, FA.SIZE.max)
+    slider:SetValueStep(FA.SIZE.step)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+    if _G[name .. "Low"] then _G[name .. "Low"]:SetText(FA.SIZE.min .. "%") end
+    if _G[name .. "High"] then _G[name .. "High"]:SetText(FA.SIZE.max .. "%") end
+    if _G[name .. "Text"] then _G[name .. "Text"]:SetText("Size of the Ledger window and the auction house pages") end
+    local label = options:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("LEFT", slider, "RIGHT", 14, 0)
+    local chosen = FA.Size()
+    local function round(v) return math.floor(v / FA.SIZE.step + 0.5) * FA.SIZE.step end
+    slider:SetValue(chosen)
+    label:SetText(chosen .. "%")
+    slider:SetScript("OnValueChanged", function(_, value)
+      if type(value) ~= "number" then return end
+      chosen = round(value)
+      label:SetText(chosen .. "%")
+      if not (IsMouseButtonDown and IsMouseButtonDown("LeftButton")) and chosen ~= FA.Size() then FA.SetSize(chosen) end
+    end)
+    slider:SetScript("OnMouseUp", function() if chosen ~= FA.Size() then FA.SetSize(chosen) end end)
+    options:HookScript("OnShow", function() chosen = FA.Size(); slider:SetValue(chosen); label:SetText(chosen .. "%") end)
+    y = y - 40
+  end
   if Settings and Settings.RegisterCanvasLayoutCategory then
     local cat = Settings.RegisterCanvasLayoutCategory(options, options.name)
     Settings.RegisterAddOnCategory(cat)
