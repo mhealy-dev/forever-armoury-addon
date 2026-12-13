@@ -590,6 +590,7 @@ local function boot()
                      { "Casts", 278, 44, "RIGHT" }, { "Got away", 326, 84, "RIGHT" }, { "Value", 414, 96, "RIGHT" } }
   local logFrame
   local drawLog, drawCook       -- set further down
+  local cookErr
   local LINES, W = 12, 300
   local TOP_LINES = 272     -- where the lines of the catch start, from the top of the window
   local win, mini, P = nil, nil, {}
@@ -909,6 +910,7 @@ local function boot()
     if not cookFrame then
       cookFrame = CreateFrame("Frame", "ForeverArmouryFishingCooking", win, BackdropTemplateMixin and "BackdropTemplate" or nil)
       cookFrame:SetPoint("TOPRIGHT", win, "TOPLEFT", -4, 0)
+      if cookFrame.SetClampedToScreen then cookFrame:SetClampedToScreen(true) end
       if cookFrame.SetBackdrop then
         cookFrame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
                                 tile = true, tileSize = 16, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
@@ -1203,7 +1205,9 @@ local function boot()
     end
     win:SetHeight(TOP_LINES + 6 + used * 16)
     drawLog()
-    drawCook()
+    -- the Cooking panel reads the game's Legacy tree and recipes: whatever goes wrong there is said once, not lost
+    local ok, err = pcall(drawCook)
+    if not ok and err ~= cookErr then cookErr = err; say("the Cooking panel couldn't be drawn: " .. tostring(err)) end
   end
 
   local function build()
@@ -1488,7 +1492,7 @@ local function boot()
     mini:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- the clock, the waiting redraw, and once a second a look at the lure and the food buff
-    local tick, sinceDraw, lureWas, fedWas = 0, 0, nil, nil
+    local tick, sinceDraw, lureWas, fedWas, perHourTick = 0, 0, nil, nil, 0
     local driver = CreateFrame("Frame")
     driver:SetScript("OnUpdate", function(_, dt)
       if not on then return end
@@ -1517,6 +1521,9 @@ local function boot()
         if not channeling then update() end    -- update() looks at the meal
       end
       if win:IsShown() then P.time:SetText(clock(s.elapsed)); lureClock() end
+      -- the per-hour figures fall while nothing is caught: drawn again every few seconds while the clock runs
+      perHourTick = perHourTick + 1
+      if s.state == "running" and perHourTick >= 5 then perHourTick = 0; redrawWanted = true end
     end)
   end
 
