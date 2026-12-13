@@ -829,6 +829,57 @@ local function boot()
   local function masterChef() return perk(CHEF_NODE) end
   local function luremaster() return perk(LURE_NODE) end
 
+  -- What the session's catch fetches raw, and cooked: each kind cooked by the recipe of yours that makes the most of it
+  -- (Master Chef's extra results counted at its chance, the recipe's other reagents taken off at their price, what is
+  -- left over from a cook sold raw). Rows { name, n, raw, cooked = nil without a recipe, into, unpriced = the dish has
+  -- no auction price }, the raw total and the cooked total (raw for what has no recipe).
+  local function itemLink(id) return select(2, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item:" .. id) end
+  local function itemNameOf(id) return ((C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item " .. id) end
+  -- Gear that makes cooking faster, worn or in the bags, by its tooltip (a line about cooking with a percent in it): the
+  -- best of them, { speed (0 to 1), name, worn }, or nil. Faster is taken as haste: a cook takes its time / (1 + speed).
+  local speedAt, speedWas = -100, nil
+  local function cookSpeedOf(lines)
+    for _, t in ipairs(lines or {}) do
+      if type(t) == "string" and t:lower():find("cook", 1, true) then
+        local v = tonumber(t:match("(%d+%.?%d*)%%"))
+        if v then return v / 100 end
+      end
+    end
+  end
+  local function cookingGear(wornOnly)
+    if not wornOnly and speedWas ~= nil and GetTime() - speedAt < 30 then return speedWas or nil end
+    local best
+    local function try(kind, a, b, id, worn)
+      if not id then return end
+      local ok, lines = pcall(tooltipLines, kind, a, b)
+      local v = ok and cookSpeedOf(lines)
+      if v and (not best or v > best.speed) then best = { speed = v, name = itemNameOf(id), worn = worn } end
+    end
+    for slot = 1, 19 do try("inv", slot, nil, GetInventoryItemID("player", slot), true) end
+    if wornOnly then return best end
+    local C = C_Container
+    if C and C.GetContainerNumSlots and C.GetContainerItemID then
+      for bag = 0, 4 do
+        for slot = 1, C.GetContainerNumSlots(bag) or 0 do try("bag", bag, slot, C.GetContainerItemID(bag, slot), false) end
+      end
+    end
+    speedAt, speedWas = GetTime(), best or false
+    return best
+  end
+  -- A recipe's time to cook without faster gear, in seconds: DB.cookTimes[recipe] = { base, measured = timed on a real
+  -- cook }. The game's cast time is taken when the Cooking window is read; a cook you make times it for real.
+  local function cookTimeSeen(recipe, sec, measured)
+    if not (recipe and sec and sec > 0) then return end
+    DB.cookTimes = DB.cookTimes or {}
+    local was = DB.cookTimes[recipe]
+    if was and was.measured and not measured then return end
+    local worn = cookingGear(true)
+    DB.cookTimes[recipe] = { base = sec * (1 + (worn and worn.speed or 0)), measured = measured or nil }
+  end
+  local function isRecipe(id)
+    for _, r in ipairs(DB.cookbook or {}) do if r.recipe == id then return true end end
+  end
+
   -- The recipes you know, read when the Cooking window is open: DB.cookbook = { { recipe, name, out = item id, outN = how
   -- many one cook makes, reagents = { { id, n }, ... } }, ... }, kept until the window is opened again.
   local function readCookbook()
@@ -853,6 +904,8 @@ local function boot()
           end
           if #reagents > 0 then
             book[#book + 1] = { recipe = rid, name = info.name, out = sch.outputItemID, outN = tonumber(sch.quantityMin) or 1, reagents = reagents }
+            local okC, sp = pcall(C_Spell and C_Spell.GetSpellInfo or function() end, rid)
+            if okC and type(sp) == "table" and tonumber(sp.castTime) then cookTimeSeen(rid, sp.castTime / 1000) end
           end
         end
       end
@@ -860,12 +913,6 @@ local function boot()
     if #book > 0 then DB.cookbook = book; DB.cookbookAt = time(); if refresh then refresh() end end
   end
 
-  -- What the session's catch fetches raw, and cooked: each kind cooked by the recipe of yours that makes the most of it
-  -- (Master Chef's extra results counted at its chance, the recipe's other reagents taken off at their price, what is
-  -- left over from a cook sold raw). Rows { name, n, raw, cooked = nil without a recipe, into, unpriced = the dish has
-  -- no auction price }, the raw total and the cooked total (raw for what has no recipe).
-  local function itemLink(id) return select(2, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item:" .. id) end
-  local function itemNameOf(id) return ((C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item " .. id) end
   local function cookedValue(chance)
     local rows, rawTotal, cookedTotal = {}, 0, 0
     for name, f in pairs(S().fish) do
@@ -885,7 +932,7 @@ local function boot()
             local made = cooks * r.outN * (1 + (chance or 0))
             local value = made * (dish or 0) - cooks * others + (f.n - cooks * need) * (each or 0)
             if not best or value > best.cooked then
-              best = { cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor" }
+              best = { cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor", recipe = r.recipe, cooks = cooks }
             end
           end
         end
@@ -893,7 +940,8 @@ local function boot()
         if best then for k, v in pairs(best) do row[k] = v end end
         rows[#rows + 1] = row
         rawTotal = rawTotal + raw
-        cookedTotal = cookedTotal + (best and best.cooked or raw)
+        row.pays = best and best.cooked > raw
+        cookedTotal = cookedTotal + (row.pays and best.cooked or raw)
       end
     end
     table.sort(rows, function(a, b) return (a.cooked or a.raw) > (b.cooked or b.raw) end)
@@ -985,8 +1033,29 @@ local function boot()
     local y = -50 - (shown + 1) * 16 - 6
     cookFrame.foot:ClearAllPoints(); cookFrame.foot:SetPoint("TOPLEFT", 10, y)
     local s = S()
-    local hour = s.elapsed and s.elapsed > 60 and ("   per hour |cffffffff" .. money(cookedTotal / s.elapsed * 3600) .. "|r") or ""
-    cookFrame.foot:SetText(("Sold raw |cffffffff%s|r   Cooked |cffffffff%s|r%s"):format(money(rawTotal), money(cookedTotal), hour))
+    -- the time to cook what pays, with the fastest cooking gear you have
+    local gear = cookingGear()
+    local cooks, sec, unknown = 0, 0, 0
+    for _, row in ipairs(rows) do
+      if row.pays and row.cooks and row.cooks > 0 then
+        cooks = cooks + row.cooks
+        local t = DB.cookTimes and DB.cookTimes[row.recipe]
+        if t then sec = sec + row.cooks * t.base / (1 + (gear and gear.speed or 0)) else unknown = unknown + row.cooks end
+      end
+    end
+    local lines = { ("Sold raw |cffffffff%s|r   Cooking what pays |cffffffff%s|r"):format(money(rawTotal), money(cookedTotal)) }
+    if cooks > 0 then
+      local with = gear and (" with %s (%g%% faster)%s"):format(gear.name, gear.speed * 100, gear.worn and "" or ", equip it to cook") or ""
+      lines[#lines + 1] = ("Cooking it: |cffffffff%d|r cooks, |cffffffff%s|r%s%s"):format(cooks, clock(sec), with,
+        unknown > 0 and (" |cff999999(%d not timed yet)|r"):format(unknown) or "")
+    end
+    if s.elapsed and s.elapsed > 60 then
+      lines[#lines + 1] = ("Per hour: raw |cffffffff%s|r, cooked |cffffffff%s|r |cff999999(fishing and cooking time)|r"):format(
+        money(rawTotal / s.elapsed * 3600), money(cookedTotal / (s.elapsed + sec) * 3600))
+    end
+    cookFrame.foot:SetText(table.concat(lines, "\n"))
+    if cookFrame.foot.SetWordWrap then cookFrame.foot:SetWordWrap(true) end
+    y = y - (#lines - 1) * 14
     cookFrame.note:ClearAllPoints(); cookFrame.note:SetPoint("TOPLEFT", 10, y - 18)
     if not DB.cookbook then
       cookFrame.note:SetText("Open your Cooking window once so your recipes can be read.")
@@ -1901,6 +1970,11 @@ local function boot()
         if applying then applying = false; cue("done") end
       end
       if not channeling then update() end      -- update() looks at the meal
+    elseif e == "UNIT_SPELLCAST_START" then
+      if a3 and isRecipe(a3) and UnitCastingInfo then          -- a cook: its real time
+        local _, _, _, from, to = UnitCastingInfo("player")
+        if tonumber(from) and tonumber(to) then cookTimeSeen(a3, (to - from) / 1000, true) end
+      end
     elseif e == "TRADE_SKILL_SHOW" or e == "TRADE_SKILL_LIST_UPDATE" then
       C_Timer.After(0.5, readCookbook)
     elseif e == "SKILL_LINES_CHANGED" then
@@ -1930,7 +2004,7 @@ local function boot()
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
                             "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
                             "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
-    for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_INVENTORY_CHANGED",
+    for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_INVENTORY_CHANGED",
                             "UNIT_AURA" }) do pcall(ev.RegisterUnitEvent, ev, name, "player") end
     enterWorld()
   end
@@ -2145,7 +2219,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos" }
+local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

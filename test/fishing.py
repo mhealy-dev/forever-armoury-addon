@@ -544,6 +544,7 @@ cookbook = {
   { recipe = 2, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 }, { 2678, 1 } } },
   { recipe = 3, name = "Unlearned", learned = false, out = 99, reagents = { { 13422, 1 } } },
 }
+castTimes[1] = 3000
 tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(1)
 check(DB.cookbook and #DB.cookbook == 2, "the learned recipes are read: " .. tostring(DB.cookbook and #DB.cookbook))
 tradeSkill = 164; cookbook = {}; fire("TRADE_SKILL_SHOW"); advance(1)
@@ -556,7 +557,22 @@ check(shown("Lobster Stew"), "the lobster cooks into stew")
 -- lobster: 4 x 1.3 x 2000 = 10400 (raw 4000); yellowtail: 2 x 1.3 x 300 - 2 x 10 = 760 (raw 1000); eel raw 800
 check(shown("|cff40ff4010400c|r"), "cooking the lobster pays, in green")
 check(shown("|cffff6060760c|r"), "cooking the yellowtail doesn't, in red")
-check(shown("Sold raw |cffffffff5800c|r   Cooked |cffffffff11960c|r"), "the two totals: " .. tostring(shown("Sold raw")))
+check(shown("Sold raw |cffffffff5800c|r   Cooking what pays |cffffffff12200c|r"), "the two totals, the yellowtail sold raw: " .. tostring(shown("Sold raw")))
+-- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
+check(shown("Cooking it: |cffffffff4|r cooks, |cffffffff0:00:12|r"), "4 cooks of 3 seconds without gear: " .. tostring(shown("Cooking it")))
+items[11111] = { "Test Stirring Rod", "", 2, 0, { "Equip: Increases cooking speed by 25%." } }; bags[0][3] = 11111
+advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("Cooking it: |cffffffff4|r cooks, |cffffffff0:00:09|r with Test Stirring Rod (25% faster), equip it to cook"), "with the rod: " .. tostring(shown("Cooking it")))
+-- a real cook times it: 2.4 s with the rod not worn
+casting = { 1000, 3400 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
+check(DB.cookTimes[1].measured and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the real cook's time kept: " .. tostring(DB.cookTimes[1].base))
+tradeSkill = 185; cookbook = { { recipe = 1, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 } } },
+  { recipe = 2, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 }, { 2678, 1 } } } }
+fire("TRADE_SKILL_SHOW"); advance(1)
+check(#DB.cookbook == 2 and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the game's cast time doesn't replace a timed one")
+fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("|cffffffff0:00:07|r with Test Stirring Rod"), "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(shown("Cooking it")))
+check(shown("Per hour: raw"), "per hour, raw and with the cooking time: " .. tostring(shown("Per hour")))
 check(shown("not cooked"), "the eel has no recipe of yours")
 -- Luremaster: 2/2 at 25% a rank, and as seen
 check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))

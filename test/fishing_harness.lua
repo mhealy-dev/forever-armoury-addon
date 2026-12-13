@@ -220,3 +220,8 @@ C_TradeSkillUI = {
     for i, g in ipairs(r.reagents) do slots[i] = { reagents = { { itemID = g[1] } }, quantityRequired = g[2], required = true, reagentType = 1 } end
     return { outputItemID = r.out, quantityMin = r.outN or 1, reagentSlotSchematics = slots } end end end,
 }
+
+-- spells' cast times (castTimes[id] ms) and the cast now going (casting = { from, to } ms)
+castTimes, casting = {}, nil
+C_Spell.GetSpellInfo = function(id) if castTimes[id] then return { castTime = castTimes[id] } end end
+function UnitCastingInfo() if casting then return "Cook", "", 0, casting[1], casting[2] end end
