@@ -284,6 +284,21 @@ slash("gear"); check(lastSaid():find("is idle", 1, true), "a command says so too
 ForeverArmouryFishingDB.session.casts = 9      -- the other addon carried on
 """,
 
+"the standalone addon loaded again later: the copy keeps what only this part has": r"""
+inv[16] = 900
+standalone = true
+ForeverArmouryFishingDB = { key = "ALT-CTRL-SHIFT-F12", session = { state = "paused", elapsed = 60, casts = 4, catches = 3, away = 1, total = 5, fish = {} } }
+ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", imported = true, splash = false, splashVolume = 40, mini = true,
+  miniPos = { "CENTER", 10, 20 }, log = { { d = "2026-12-10", zone = "Azshara", sub = "Bay of Storms", skill = 460, casts = 9, away = 1 } },
+  logShown = true, lureLast = 6533, foodLast = 13933 } }
+""" + START.replace('ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }', '') + r"""
+check(DB.key == "ALT-CTRL-SHIFT-F12" and DB.session.casts == 4, "the other addon's settings and session copied")
+check(DB.splash == false and DB.splashVolume == 40, "the splash choice kept")
+check(DB.mini == true and DB.miniPos[2] == 10 and DB.logShown == true, "Mini, its place and the log panel kept")
+check(#DB.log == 1 and DB.log[1].casts == 9, "the fishing log kept")
+check(DB.lureLast == 6533 and DB.foodLast == 13933, "the lure and food last chosen kept")
+""",
+
 "splash: with a pole on the bobber is heard in the background and other sounds go quiet; yours come back": r"""
 inv[16] = 100
 bags[0][1] = 900

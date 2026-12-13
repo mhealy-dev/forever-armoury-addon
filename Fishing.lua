@@ -1861,13 +1861,18 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
+local PART_ONLY = { "splash", "splashVolume", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end
   local first = type(FA.db.fishing) ~= "table" or not FA.db.fishing.imported
-  local log = type(FA.db.fishing) == "table" and FA.db.fishing.log or nil   -- this part's own: the other addon has none
+  -- what only this part has (the other addon knows nothing of them) is kept, not wiped by the copy
+  local mine = {}
+  if type(FA.db.fishing) == "table" then
+    for _, k in ipairs(PART_ONLY) do mine[k] = FA.db.fishing[k] end
+  end
   FA.db.fishing = deepCopy(old)
-  FA.db.fishing.log = log
+  for _, k in ipairs(PART_ONLY) do FA.db.fishing[k] = mine[k] end
   FA.db.fishing.imported = true
   FA.db.fishing.savedCVars, FA.db.fishing.savedSound, FA.db.fishing.worn = nil, nil, nil   -- the other addon's to put back, not this part's
   if first then FA.db.parts.fishing = true end
