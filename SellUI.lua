@@ -217,7 +217,7 @@ function FA.SellRuleLines()
       W("A set price", "alone", "fixed"), E("aloneFixed", true, { "alone", "fixed" }) } },
     { label = "Your other characters", parts = { W("Match their price", "own", true), W("Undercut them", "own", false) } },
     { label = "Pass over the first", parts = { E("bait"), T("for sale: a small auction can be bait (1: none)") } },
-    { label = "Duration", parts = { W("12 hours", "hours", 1), W("24 hours", "hours", 2), W("48 hours", "hours", 3) } },
+    { label = "Duration", parts = { W("2 hours", "hours", 1), W("8 hours", "hours", 2), W("24 hours", "hours", 3) } },
     { label = "Keep in your bags", parts = { E("keep"), T("of each item") } },
     { label = "Post at most", parts = { E("most"), T("of each item at a time (0: all of it)") } },
   }

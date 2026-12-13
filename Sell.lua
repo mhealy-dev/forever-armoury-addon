@@ -34,7 +34,7 @@ Sell.GAP = 1            -- seconds between two searches
 Sell.FRESH = 300        -- a price checked this long ago is not asked again by opening the tab
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14
-Sell.HOURS = { 12, 24, 48 }
+Sell.HOURS = { 2, 8, 24 }   -- what Forever's auction house offers; the game takes the place in this list
 Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
 
 --[[ The price rule. cut: "one" (a copper under), "amount" (cutAmount copper under) or "pct" (cutPct hundredths under).
@@ -45,7 +45,7 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      this many items for sale are passed over. hours: 1, 2 or 3 of Sell.HOURS. keep: this many stay in the bags.
      most: no more than this many are posted at once (0: all). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
-  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, own = true, bait = 1, hours = 2, keep = 0, most = 0 }
+  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, own = true, bait = 1, hours = 3, keep = 0, most = 0 }
 local CHOICE = {
   cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
