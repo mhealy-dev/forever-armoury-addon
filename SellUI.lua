@@ -477,11 +477,19 @@ end
 --[[ The Post key, bound while the Sell or the Undercut page shows and given back when it doesn't. The binding clicks
      the Post button as "KEY", so the button can tell a key from the mouse. ]]
 local bound
-local function applyKey()
+--[[ Whether the game still has the key on the Post button. What this part bound can be gone without its doing (the
+     game's bindings loaded anew, another addon's binding over it): asked of the game, not only remembered. ]]
+local function held(key)
+  if not key or type(GetBindingAction) ~= "function" then return true end
+  local name = (key == "SWHEEL" and "SHIFT-MOUSEWHEELUP") or (key == "WHEEL" and "MOUSEWHEELUP") or key
+  local ok, action = pcall(GetBindingAction, name, true)
+  return not ok or (type(action) == "string" and action:find("ForeverArmourySellPost", 1, true) ~= nil)
+end
+local function applyKey(anew)
   if not page or not SetOverrideBindingClick or not ClearOverrideBindings then return end
   local v = view()
   local key = page:IsShown() == true and FA.PartOn("sell") and (v == "sell" or v == "undercut") and not state.capture and Sell.Key() or nil
-  if key == bound then return end
+  if key == bound and not anew and held(key) then return end
   if InCombatLockdown and InCombatLockdown() then return end   -- bindings can't change in a fight: at the next redraw after it
   ClearOverrideBindings(page)
   if key == "WHEEL" or key == "SWHEEL" then
@@ -582,6 +590,7 @@ show = function(on)
     Sell.Check(false)
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end   -- for Undercut: the auctions as they are now
     refresh()
+    applyKey(true)   -- the Post key bound afresh each time the page comes up
   else
     state.capture = nil
     applyKey()   -- the Post key is given back
@@ -819,6 +828,10 @@ function FA.HookSellTab()
       if type(HandleModifiedItemClick) == "function" then hooksecurefunc("HandleModifiedItemClick", bagClick) end
     end
     AuctionHouseFrame:HookScript("OnHide", function() if p:IsShown() then show(false) end end)
+    -- a fight over: the Post key, if it couldn't be bound or given back during it
+    local ear = CreateFrame("Frame")
+    ear:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ear:SetScript("OnEvent", function() applyKey(true) end)
     AuctionHouseFrame:HookScript("OnShow", function() placeTab(); if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end end)
     tab, page = made, p
     placeTab()

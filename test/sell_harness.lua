@@ -83,6 +83,7 @@ function IsMouseButtonDown() return mouseDown end
 function InCombatLockdown() return combat end
 function SetOverrideBindingClick(_, _, key, button, as) bindings[key] = button .. ":" .. tostring(as) end
 function ClearOverrideBindings() bindings = {} end
+function GetBindingAction(key) return bindings[key] and ("CLICK " .. bindings[key]) or "" end
 function HandleModifiedItemClick() end
 C_Timer = { After = function(d, f) timers[#timers + 1] = { at = now + d, f = f } end }
 SlashCmdList = {}

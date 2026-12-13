@@ -565,8 +565,18 @@ page.scripts.OnMouseWheel(page, 1); advance(0.3)
 eq(#ah.posts, before, "the wheel alone scrolls and posts nothing")
 shift = true; page.scripts.OnMouseWheel(page, 1); advance(0.3); page.scripts.OnMouseWheel(page, -1); advance(0.3); shift = false
 eq(#ah.posts, before + 2, "with Shift, a notch either way is a post")
+-- a binding lost without this part's doing is put back at the next redraw, and each time the page comes up
+bindings = {}; FA.RefreshSell()
+eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "lost, and bound again at a redraw")
+bindings["SHIFT-MOUSEWHEELUP"] = "SomeoneElse:LeftButton"; FA.RefreshSell()
+eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "another's over it: ours again")
 closeHouse()
 eq(next(bindings), nil, "the key is given back when the auction house shuts")
+openHouse(); FA.ShowSellTab(true); advance(1)
+eq(bindings["SHIFT-MOUSEWHEELDOWN"], "ForeverArmourySellPost:KEY", "and bound again when the page is opened again")
+combat = true; closeHouse(); combat = false
+fire("PLAYER_REGEN_ENABLED")
+eq(next(bindings), nil, "shut in a fight: given back when the fight is over")
 Sell.SetKey(nil); eq(Sell.Key(), nil, "no key again"); eq(Sell.KeyName(), "none", "none")
 ''',
 
