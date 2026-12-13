@@ -496,6 +496,64 @@ eq(#ah.sent, 2, "Check prices asks again")
 click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
 ''',
 
+"the Post key: the mouse wheel or a key clicks Post while its page is up, and is given back": r'''
+give(0, 1, 2770, 20); give(0, 2, 765, 20); give(0, 3, 4306, 10); give(0, 4, 1210, 5)
+market[2770] = { { price = 140, qty = 200 } }
+market[765] = { { price = 300, qty = 200 } }
+market[4306] = { { price = 2000, qty = 200 } }
+market[1210] = { { price = 5000, qty = 20 } }
+''' + START + r'''
+local page, post
+openHouse(); FA.ShowSellTab(true); advance(6)
+page, post = ForeverArmourySellTabPage, ForeverArmourySellPost
+eq(next(bindings), nil, "no key till one is chosen")
+local word = FA.SellRows("sell")[1].words[3]
+eq(word[1], "Post key: none", "the word for it")
+Sell.SetKey("WHEEL"); FA.RefreshSell()
+eq(bindings.MOUSEWHEELUP, "ForeverArmourySellPost:KEY", "the wheel up clicks Post"); eq(bindings.MOUSEWHEELDOWN, "ForeverArmourySellPost:KEY", "and down")
+eq(FA.SellRows("sell")[1].words[3][1], "Post key: mouse wheel", "the word says so")
+post.scripts.OnClick(post, "KEY", true); advance(0.3)
+eq(#ah.posts, 1, "a notch of the wheel, off the page: a post")
+page.scripts.OnMouseWheel(page, 1); advance(0.3)
+eq(#ah.posts, 2, "a notch over the page: a post")
+page.scripts.OnMouseWheel(page, -1); advance(0.3)
+eq(#ah.posts, 3, "the other way too")
+shift = true; page.scripts.OnMouseWheel(page, -1); advance(0.3); shift = false
+eq(#ah.posts, 3, "with Shift the wheel scrolls and posts nothing")
+ForeverArmouryDB.sell.view = "rule"; FA.RefreshSell()
+eq(next(bindings), nil, "on another page the wheel is the game's again")
+ForeverArmouryDB.sell.view = "sell"; FA.RefreshSell()
+check(bindings.MOUSEWHEELUP ~= nil, "and back on the Sell page it is Post's")
+-- a key of the player's own
+FA.SellRows("sell")[1].words[3][3]()   -- the menu; then "A key: press it next"
+ForeverArmourySellTabPage.menu.words[4].scripts.OnClick()
+check(FA.SellRows("sell")[1].words[3][1]:find("press one", 1, true), "it waits for a key"); eq(next(bindings), nil, "bound to nothing meanwhile")
+page.catch.scripts.OnKeyDown(page.catch, "LSHIFT")
+eq(Sell.Key(), "WHEEL", "Shift alone is not a key")
+alt = true; page.catch.scripts.OnKeyDown(page.catch, "F"); alt = false
+eq(Sell.Key(), "ALT-F", "Alt and F"); eq(bindings["ALT-F"], "ForeverArmourySellPost:KEY", "bound"); eq(bindings.MOUSEWHEELUP, nil, "the wheel given back")
+post.scripts.OnClick(post, "KEY", true); post.scripts.OnClick(post, "KEY", false); advance(0.3)
+eq(#ah.posts, 4, "a press of the key is one post, not two")
+page.scripts.OnMouseWheel(page, 1); eq(#ah.posts, 4, "and the wheel scrolls again")
+-- the mouse: its button going down and coming up is one click
+give(1, 1, 2447, 5); market[2447] = { { price = 500, qty = 10 } }; fire("BAG_UPDATE_DELAYED"); Sell.Check(true); advance(6)
+mouseDown = true; post.scripts.OnClick(post, "LeftButton", true); mouseDown = false; post.scripts.OnClick(post, "LeftButton", false); advance(0.3)
+eq(#ah.posts, 5, "one post for one click of the mouse")
+-- Shift + wheel: the wheel with Shift posts, the wheel alone scrolls
+give(1, 2, 2447, 5); give(1, 3, 2770, 5); fire("BAG_UPDATE_DELAYED"); Sell.Set(nil, "most", 0); Sell.Check(true); advance(6)
+Sell.SetKey("SWHEEL"); FA.RefreshSell()
+eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "Shift + wheel up clicks Post"); eq(bindings["SHIFT-MOUSEWHEELDOWN"], "ForeverArmourySellPost:KEY", "and down")
+eq(bindings.MOUSEWHEELUP, nil, "the wheel alone is left be"); eq(Sell.KeyName(), "Shift + mouse wheel", "its name")
+local before = #ah.posts
+page.scripts.OnMouseWheel(page, 1); advance(0.3)
+eq(#ah.posts, before, "the wheel alone scrolls and posts nothing")
+shift = true; page.scripts.OnMouseWheel(page, 1); advance(0.3); page.scripts.OnMouseWheel(page, -1); advance(0.3); shift = false
+eq(#ah.posts, before + 2, "with Shift, a notch either way is a post")
+closeHouse()
+eq(next(bindings), nil, "the key is given back when the auction house shuts")
+Sell.SetKey(nil); eq(Sell.Key(), nil, "no key again"); eq(Sell.KeyName(), "none", "none")
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }

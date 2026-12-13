@@ -86,6 +86,18 @@ function PAGE.sell(rows)
   if running or left > 0 then words[#words + 1] = { "Checking prices: " .. (of - left) .. " of " .. of, false }
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true }
+  -- the key that clicks Post while the page is up: none, the mouse wheel, or one the player presses
+  words[#words + 1] = { state.capture and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
+    Sell.Key() ~= nil or state.capture == true, function(anchor)
+      if state.capture then state.capture = nil; FA.RefreshSell(); return end
+      local key = Sell.Key()
+      FA.SellMenu(anchor, { { "none", "No key", key == nil },
+        { "SWHEEL", "Shift + mouse wheel, up or down", key == "SWHEEL" },
+        { "WHEEL", "Mouse wheel alone (Shift scrolls the list)", key == "WHEEL" },
+        { "press", "A key: press it next", key ~= nil and not Sell.KeyIsWheel() } }, function(k)
+        if k == "press" then state.capture = true elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
+      end)
+    end, right = true }
   rows[#rows + 1] = { kind = "words", words = words }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
@@ -462,11 +474,31 @@ local function drawBar(v)
   end
 end
 
+--[[ The Post key, bound while the Sell or the Undercut page shows and given back when it doesn't. The binding clicks
+     the Post button as "KEY", so the button can tell a key from the mouse. ]]
+local bound
+local function applyKey()
+  if not page or not SetOverrideBindingClick or not ClearOverrideBindings then return end
+  local v = view()
+  local key = page:IsShown() == true and FA.PartOn("sell") and (v == "sell" or v == "undercut") and not state.capture and Sell.Key() or nil
+  if key == bound then return end
+  if InCombatLockdown and InCombatLockdown() then return end   -- bindings can't change in a fight: at the next redraw after it
+  ClearOverrideBindings(page)
+  if key == "WHEEL" or key == "SWHEEL" then
+    local with = key == "SWHEEL" and "SHIFT-" or ""
+    SetOverrideBindingClick(page, true, with .. "MOUSEWHEELUP", "ForeverArmourySellPost", "KEY")
+    SetOverrideBindingClick(page, true, with .. "MOUSEWHEELDOWN", "ForeverArmourySellPost", "KEY")
+  elseif key then SetOverrideBindingClick(page, true, key, "ForeverArmourySellPost", "KEY") end
+  bound = key
+end
+
 local show
 local function refresh()
   if not page or page:IsShown() == false then return end
   if not FA.PartOn("sell") then show(false); return end
   page.menu:Hide()
+  page.catch:SetShown(state.capture == true)
+  applyKey()
   local v = view()
   for _, b in ipairs(page.views) do b:Light(b.key == v) end
   page.rule:SetShown(v == "rule")
@@ -551,6 +583,8 @@ show = function(on)
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end   -- for Undercut: the auctions as they are now
     refresh()
   else
+    state.capture = nil
+    applyKey()   -- the Post key is given back
     deselect(tab)
     if PanelTemplates_UpdateTabs then pcall(PanelTemplates_UpdateTabs, AuctionHouseFrame) end   -- the game's own selection, as it was
   end
@@ -611,9 +645,34 @@ function FA.HookSellTab()
     p:EnableMouseWheel(true)
     p:SetScript("OnMouseWheel", function(_, delta)
       if type(delta) ~= "number" then return end
+      -- over the page the wheel comes here, not to its binding. With Shift + wheel the Post key, the wheel with Shift
+      -- posts and the wheel alone scrolls; with the wheel alone the Post key, it is the other way about
+      local v, key = view(), Sell.Key()
+      local held = IsShiftKeyDown ~= nil and IsShiftKeyDown() == true
+      if (v == "sell" or v == "undercut") and ((key == "SWHEEL" and held) or (key == "WHEEL" and not held)) then
+        if p.bar.act.go then p.bar.act.go() end
+        return
+      end
       scroll = math.max(0, scroll - delta * 44)
       refresh()
     end)
+    -- while a key is being chosen: the next key pressed is it
+    local catch = CreateFrame("Frame", nil, p)
+    catch:SetAllPoints()
+    if catch.EnableKeyboard then catch:EnableKeyboard(true) end
+    if catch.SetPropagateKeyboardInput then catch:SetPropagateKeyboardInput(false) end
+    local MODIFIER = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true }
+    catch:SetScript("OnKeyDown", function(_, key)
+      if type(key) ~= "string" or MODIFIER[key] then return end
+      if key ~= "ESCAPE" then
+        Sell.SetKey(((IsAltKeyDown and IsAltKeyDown()) and "ALT-" or "") .. ((IsControlKeyDown and IsControlKeyDown()) and "CTRL-" or "") ..
+          ((IsShiftKeyDown and IsShiftKeyDown()) and "SHIFT-" or "") .. key)
+      end
+      state.capture = nil
+      refresh()
+    end)
+    catch:Hide()
+    p.catch = catch
     K.ground(p)
 
     p.views = {}
@@ -664,12 +723,20 @@ function FA.HookSellTab()
     end
     act:SetSize(60, 20)
     act:SetPoint("RIGHT", 0, 0)
-    if act.RegisterForClicks then pcall(act.RegisterForClicks, act, "AnyUp") end
+    -- The Post key clicks it as "KEY": acted on as the key goes down (a turn of the wheel has no coming up). The mouse
+    -- is acted on as its button comes up; a macro's click, with no button held, either way.
+    if act.RegisterForClicks then pcall(act.RegisterForClicks, act, "AnyUp", "AnyDown") end
     local last = -1
-    act:SetScript("OnClick", function(self)
-      local t = GetTime and GetTime() or 0
-      if t - last < 0.15 or not p:IsShown() then return end
-      last = t
+    act:SetScript("OnClick", function(self, button, down)
+      if not p:IsShown() then return end
+      if button == "KEY" then
+        if down == false then return end
+      else
+        if down == true and IsMouseButtonDown and IsMouseButtonDown("LeftButton") then return end
+        local t = GetTime and GetTime() or 0
+        if t - last < 0.15 then return end
+        last = t
+      end
       if self.go then self.go() end
     end)
     bar.act = act

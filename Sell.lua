@@ -22,6 +22,8 @@
        quick   { grey = true, sets = true, kinds = { [item class] = true } } what the quick filters leave out
        skips   { { k = a figure, op = "over" or "under", val = number }, ... } the player's own rules
        view    the tab's page last open
+       key     the key that clicks Post (and Cancel) while its page is up: "SWHEEL" for the mouse wheel either way with
+               Shift held, "WHEEL" for the wheel alone, a key's name as the game binds it ("F", "ALT-Q"), nil for none
        only    the list the Sell and Undercut pages are narrowed to: a list's name, "" for what is in no list, nil for everything
      The usual price of an item is the middle one of the lowest prices seen a day over the last 14 days, from the
      Ledger's prices (ForeverArmouryDB.ledger.prices), which this part adds to when the Ledger is off. ]]
@@ -187,6 +189,22 @@ local function shownIn(id, only)
   if only == "" then return l == nil end
   return l ~= nil and l.name == only
 end
+
+--[[ The key that clicks Post, and Cancel on the Undercut page, while that page is up: "SWHEEL" (the mouse wheel, up or
+     down, with Shift held: the wheel alone still scrolls the list), "WHEEL" (the wheel alone: Shift scrolls), a key as
+     the game names it for a binding, or nil. It is bound only while the page shows, over whatever the
+     key does otherwise, and given back when the page goes. ]]
+function Sell.Key()
+  local k = data().key
+  if type(k) == "string" and k ~= "" and #k <= 40 then return k end
+end
+function Sell.SetKey(k) data().key = (type(k) == "string" and k ~= "") and k:upper():sub(1, 40) or nil end
+function Sell.KeyName()
+  local k = Sell.Key()
+  if not k then return "none" end
+  return (k == "SWHEEL" and "Shift + mouse wheel") or (k == "WHEEL" and "mouse wheel") or k
+end
+function Sell.KeyIsWheel() local k = Sell.Key(); return k == "WHEEL" or k == "SWHEEL" end
 
 --[[ Whether an item is never offered: "account", "char" or nil. And set: scope "account", "char" or nil for offered again. ]]
 function Sell.Never(id)
@@ -963,6 +981,7 @@ function Sell.Command(rest)
     FA.Print("The Post tab is in the auction house window, after its own tabs.")
     FA.Print("/fa sell check  ask the price of everything in the list")
     FA.Print("/fa sell never [item]  never offer an item, or offer it again")
-    FA.Print("/click ForeverArmourySellPost  in a macro, the Post button on a key")
+    FA.Print("Post key, on the Sell page: Shift + mouse wheel, the wheel alone, or a key, clicks Post while the page is up")
+    FA.Print("/click ForeverArmourySellPost  in a macro, the Post button")
   end
 end
