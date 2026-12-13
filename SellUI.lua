@@ -723,14 +723,16 @@ function FA.HookSellTab()
     end
     act:SetSize(60, 20)
     act:SetPoint("RIGHT", 0, 0)
-    -- The Post key clicks it as "KEY": acted on as the key goes down (a turn of the wheel has no coming up). The mouse
-    -- is acted on as its button comes up; a macro's click, with no button held, either way.
+    -- The Post key clicks it as "KEY", going down and coming up, or only one of them (a turn of the wheel may be only
+    -- a coming up): acted on at the first of the two. The mouse is acted on as its button comes up; a macro's click,
+    -- with no button held, either way.
     if act.RegisterForClicks then pcall(act.RegisterForClicks, act, "AnyUp", "AnyDown") end
-    local last = -1
+    local last, wentDown = -1, false
     act:SetScript("OnClick", function(self, button, down)
       if not p:IsShown() then return end
       if button == "KEY" then
-        if down == false then return end
+        if down == true then wentDown = true
+        elseif wentDown then wentDown = false; return end   -- the coming up of a press already acted on
       else
         if down == true and IsMouseButtonDown and IsMouseButtonDown("LeftButton") then return end
         local t = GetTime and GetTime() or 0

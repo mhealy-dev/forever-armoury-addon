@@ -3,6 +3,7 @@
 -- test/sell.py runs each scenario in a runtime of its own.
 local now = 100
 local frames, timers, printed = {}, {}, {}
+function chatLines() return printed end
 strings = {}
 -- items: id -> { name, quality, vendor = copper, class, kind, stack = sold by the piece, ilvl }
 items = {
@@ -113,6 +114,7 @@ local function take(id, qty)   -- out of the bags, a slot at a time
 end
 local function put(kind, loc, hours, qty, price)
   local it = at(loc)
+  if ah.deaf then return false end   -- the game drops the post without a word
   if ah.refuse then C_Timer.After(0.1, function() fire("AUCTION_HOUSE_POST_ERROR") end) return false end
   ah.posts[#ah.posts + 1] = { kind = kind, id = it.id, hours = hours, qty = qty, price = price }
   market[it.id] = market[it.id] or {}

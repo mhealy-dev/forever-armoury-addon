@@ -504,6 +504,8 @@ local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
 local waitTill, gameAsks = 0, nil
+local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
+local sentN = 0
 local isOpen, frame, hooked = false, nil, false
 --[[ Whether the auction house is open: the game said so, or its window is up. The window is asked too because the
      first opening of a session is not heard: the game loads its auction house, and with it this part's ear, while it
@@ -833,9 +835,19 @@ function Sell.Post()
   gameAsks = nil
   posted[e.key] = now()
   waitTill = now() + Sell.WAIT
-  -- the auction just put up is the player's own lowest: what is left of the item matches it
-  local scan = scans[e.key]
-  if scan then scan.rows[#scan.rows + 1] = { price = row.price, qty = row.qty, own = "me", n = row.qty }; sortRows(scan.rows) end
+  -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
+  -- take for the player's own act: with no answer in time, the item is offered again and the player told.
+  sentN = sentN + 1
+  sent = { key = e.key, name = e.name, price = row.price, qty = row.qty, n = sentN }
+  local mine = sentN
+  C_Timer.After(Sell.WAIT + 0.1, function()
+    if not (sent and sent.n == mine) then return end
+    posted[sent.key] = nil
+    FA.Print("The game gave no answer to the post of " .. FA.Esc(sent.name) .. ": it is not up." ..
+      (Sell.KeyIsWheel() and " With the wheel as the Post key, turn it with the pointer off the auction house window." or ""))
+    sent = nil
+    redraw()
+  end)
   redraw()
   return true
 end
@@ -931,10 +943,19 @@ function Sell.OnEvent(event, a)
     if a and C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults then Sell.CommodityResults(a) end
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     if type(a) == "table" and a.itemID and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults then Sell.ItemResults(a) end
-  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_CANCELED" then
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+    waitTill = 0
+    if sent then
+      -- the auction just put up is the player's own lowest: what is left of the item matches it
+      local scan = scans[sent.key]
+      if scan then scan.rows[#scan.rows + 1] = { price = sent.price, qty = sent.qty, own = "me", n = sent.qty }; sortRows(scan.rows) end
+      sent = nil
+      redraw()
+    end
+  elseif event == "AUCTION_CANCELED" then
     waitTill = 0
   elseif event == "AUCTION_HOUSE_POST_ERROR" then
-    waitTill, gameAsks, posted = 0, nil, {}
+    waitTill, gameAsks, posted, sent = 0, nil, {}, nil
   end
   redraw()
 end

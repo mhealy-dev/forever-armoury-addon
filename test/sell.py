@@ -534,11 +534,27 @@ alt = true; page.catch.scripts.OnKeyDown(page.catch, "F"); alt = false
 eq(Sell.Key(), "ALT-F", "Alt and F"); eq(bindings["ALT-F"], "ForeverArmourySellPost:KEY", "bound"); eq(bindings.MOUSEWHEELUP, nil, "the wheel given back")
 post.scripts.OnClick(post, "KEY", true); post.scripts.OnClick(post, "KEY", false); advance(0.3)
 eq(#ah.posts, 4, "a press of the key is one post, not two")
-page.scripts.OnMouseWheel(page, 1); eq(#ah.posts, 4, "and the wheel scrolls again")
+-- a click that only comes up, as a turn of the wheel may be, posts too
+give(1, 4, 15215, 1); market[15215] = { { price = 50000, qty = 1 } }; fire("BAG_UPDATE_DELAYED"); Sell.Check(true); advance(6)
+post.scripts.OnClick(post, "KEY", false); advance(0.3)
+eq(#ah.posts, 5, "a click that only comes up is a post")
+-- a post the game drops without a word is not taken for up
+give(1, 5, 2565, 1); market[2565] = { { price = 30000, qty = 1 } }; fire("BAG_UPDATE_DELAYED"); Sell.Check(true); advance(6)
+ah.deaf = true
+post.scripts.OnClick(post, "KEY", false); advance(0.3)
+eq(rowOf((Sell.Plan()), "Rod of Molten Fire").state, "sent", "sent, and waited on")
+advance(3)
+local row = rowOf((Sell.Plan()), "Rod of Molten Fire")
+eq(row.state, "post", "no answer: offered again"); eq(row.up, 0, "and none of it counted as up")
+check(chatLines()[#chatLines()]:find("gave no answer", 1, true), "and the player is told")
+ah.deaf = false
+post.scripts.OnClick(post, "KEY", false); advance(0.3)
+eq(#ah.posts, 6, "the next click posts it")
+page.scripts.OnMouseWheel(page, 1); eq(#ah.posts, 6, "and the wheel scrolls again")
 -- the mouse: its button going down and coming up is one click
 give(1, 1, 2447, 5); market[2447] = { { price = 500, qty = 10 } }; fire("BAG_UPDATE_DELAYED"); Sell.Check(true); advance(6)
 mouseDown = true; post.scripts.OnClick(post, "LeftButton", true); mouseDown = false; post.scripts.OnClick(post, "LeftButton", false); advance(0.3)
-eq(#ah.posts, 5, "one post for one click of the mouse")
+eq(#ah.posts, 7, "one post for one click of the mouse")
 -- Shift + wheel: the wheel with Shift posts, the wheel alone scrolls
 give(1, 2, 2447, 5); give(1, 3, 2770, 5); fire("BAG_UPDATE_DELAYED"); Sell.Set(nil, "most", 0); Sell.Check(true); advance(6)
 Sell.SetKey("SWHEEL"); FA.RefreshSell()
