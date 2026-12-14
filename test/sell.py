@@ -475,6 +475,53 @@ eq(bindings.F, "ForeverArmourySellCancel:KEY", "bound"); eq(bindings["CTRL-MOUSE
 closeHouse(); eq(next(bindings), nil, "the house shut: given back")
 ''',
 
+"Scan undercuts checks every auction's price now, and the Sell table lists the ones undercut; what acts is a button": r'''
+give(0, 1, 2447, 20)
+owned = {
+  { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 10, buyoutAmount = 400, timeLeftSeconds = 40000 },
+}
+market[2770] = { { price = 200, qty = 20, own = "me" }, { price = 250, qty = 50 } }     -- cheapest, for now
+market[4306] = { { price = 400, qty = 10, own = "me" }, { price = 450, qty = 10 } }     -- cheapest
+''' + START + r'''
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+FA.ShowSellTab(true); advance(3)
+eq(#Sell.Undercut(), 0, "nothing undercut when last checked")
+local function cellRows() local n = 0; for _, r in ipairs(FA.SellRows("sell")) do if r.undercut then n = n + 1 end end return n end
+eq(cellRows(), 0, "and none in the table")
+-- somebody undercuts the copper; the Ledger's own check is minutes away
+market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" } }
+advance(5); eq(#Sell.Undercut(), 0, "not known yet")
+local scan = FA.SellRows("sell")[1].words[5]
+eq(scan[1], "Scan undercuts", "the button"); eq(scan.button, true, "drawn as one")
+eq(FA.SellRows("undercut")[1].words[3][1], "Scan undercuts", "on the Undercut page too")
+local sentBefore, queried = #ah.sent, ah.queried
+scan[3]()
+eq(ah.queried, queried + 1, "the auctions are read afresh")
+check(FA.SellRows("sell")[1].words[5][1]:find("Scanning undercuts: 2 left", 1, true), "it says how far it has to go: " .. FA.SellRows("sell")[1].words[5][1])
+advance(4)
+eq(#ah.sent, sentBefore + 2, "both items asked about, a second apart")
+eq(FA.SellRows("sell")[1].words[5][1], "Scan undercuts", "done")
+local list = Sell.Undercut()
+eq(#list, 1, "the copper is undercut now"); eq(list[1].rec.id, 2770, "the copper")
+local row
+for _, r in ipairs(FA.SellRows("sell")) do if r.undercut then row = r end end
+check(row ~= nil, "and it is in the Sell table")
+eq(row.cells[1][1], "Copper Ore", "its name"); eq(row.cells[2][1], "20 up", "how many are up"); eq(row.cells[3][1], "1s 80c", "the lowest")
+eq(row.cells[4][1], "2s", "its price"); eq(row.cells[6][1], "Undercut by 20c", "why")
+-- with the Ledger's own checks off, the button still scans
+FA.Ledger.SetChecks(false)
+market[4306] = { { price = 300, qty = 10 }, { price = 400, qty = 10, own = "me" } }
+FA.SellRows("sell")[1].words[5][3](); advance(4)
+eq(#Sell.Undercut(), 2, "asked for, it runs once"); eq(FA.Ledger.CheckLeft(), 0, "and stops")
+local was = #ah.sent; advance(700); eq(#ah.sent, was, "nothing more is asked with the checks off")
+-- the words that act are buttons
+local w = FA.SellRows("sell")[1].words
+for i = 2, 5 do eq(w[i].button, true, "a button: " .. w[i][1]) end
+eq(w[1].button, nil, "what only says something is not")
+check(rawget(ForeverArmourySellPost, "dressed") == true, "Post is drawn as a button")
+''',
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

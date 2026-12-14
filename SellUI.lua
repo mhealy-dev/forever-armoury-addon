@@ -91,7 +91,18 @@ local function cancelWord()
         { "press", "A key: press it next", key ~= nil and key ~= "CWHEEL" } }, function(k)
         if k == "press" then state.capture = "cancel" elseif k == "none" then Sell.SetCancelKey(nil) else Sell.SetCancelKey(k) end
       end)
-    end, right = true }
+    end, right = true, button = true }
+end
+--[[ Scan undercuts: the price of every auction the character has up is checked now, by the Ledger, and the auctions
+     themselves read afresh. While it runs the button says how many items are left. ]]
+local function scanWord()
+  local left = FA.PartOn("ledger") and FA.Ledger.CheckLeft() or 0
+  return { left > 0 and ("Scanning undercuts: " .. left .. " left") or "Scan undercuts", true, function()
+    if not FA.PartOn("ledger") then FA.Print("The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on."); return end
+    if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
+    if FA.Ledger.CheckNow() == 0 then FA.Print("You have no auctions up to scan.") end
+    FA.RefreshSell()
+  end, right = true, button = true }
 end
 
 function PAGE.sell(rows)
@@ -100,7 +111,7 @@ function PAGE.sell(rows)
   local words = {}
   if running or left > 0 then words[#words + 1] = { "Checking prices: " .. (of - left) .. " of " .. of, false }
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
-  words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true }
+  words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
   -- the key that clicks Post while the page is up: none, the mouse wheel, or one the player presses
   words[#words + 1] = { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
     Sell.Key() ~= nil or state.capture == "post", function(anchor)
@@ -112,8 +123,9 @@ function PAGE.sell(rows)
         { "press", "A key: press it next", key ~= nil and not Sell.KeyIsWheel() } }, function(k)
         if k == "press" then state.capture = "post" elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
       end)
-    end, right = true }
+    end, right = true, button = true }
   words[#words + 1] = cancelWord()
+  words[#words + 1] = scanWord()
   rows[#rows + 1] = { kind = "words", words = words }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
@@ -148,6 +160,25 @@ function PAGE.sell(rows)
   end
   if out > 0 then rows[#rows + 1] = { kind = "note", left = count(out, "item is", "items are") .. " left out: see Filters. Click an item for its list or Never sell." }
   elseif #plan > 0 then rows[#rows + 1] = { kind = "note", left = "Click an item for its list or Never sell." } end
+  -- the character's auctions that are undercut, in the same table: how many are up, the lowest, the price they are at
+  local beaten = {}
+  for _, row in ipairs(Sell.Undercut()) do if row.standing == "undercut" then beaten[#beaten + 1] = row end end
+  if #beaten > 0 then
+    rows[#rows + 1] = { kind = "note", left = "Your auctions that are undercut" }
+    for _, row in ipairs(beaten) do
+      local rec = row.rec
+      local _, icon, quality = itemName(rec.id)
+      rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = icon or false, undercut = rec,
+        cells = {
+          { FA.Esc(rec.name), qualityTone(quality) },
+          { FA.Ledger.Left(rec) .. " up" },
+          { rec.low and Sell.Money(rec.low) or "-", C.bad },
+          { Sell.Money(rec.price) },
+          { "-" },
+          { row.why or "", row.cancel and C.bad or C.mut },
+        } }
+    end
+  end
 end
 
 --[[ No word of a table is cut short. The Why column is made as wide as its longest line and the item column takes
@@ -194,7 +225,7 @@ function PAGE.undercut(rows)
   local list = Sell.Undercut()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, cancelWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, cancelWord(), scanWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
@@ -419,6 +450,7 @@ end
 local function setWord(b, label, on)
   b.label:SetText(label)
   b.w = K.textW(b.label, label, 6.4)
+  if rawget(b, "dressed") then b.w = b.w + K.BUTTON_PAD; b:SetSize(b.w, 22); b:Light(on == true); return end
   b:SetSize(b.w, 20)
   b:Light(on == true)
 end
@@ -832,6 +864,7 @@ function FA.HookSellTab()
       end
       if self.go then self.go() end
     end)
+    K.dress(act)
     bar.act = act
     -- The Cancel key's button: nothing to see, a name for the key (and a macro) to click. It takes down the next
     -- undercut auction from the Sell page as from the Undercut page.
@@ -867,7 +900,7 @@ function FA.HookSellTab()
     bar.name.commit = function() bar.nameHint:SetShown(bar.name:GetText() == "" and view() == "lists") end
     bar.name:SetScript("OnEditFocusGained", function() bar.nameHint:Hide() end)
     bar.name:SetScript("OnEnterPressed", addList)
-    bar.addList = K.word(bar, "Add list", addList)
+    bar.addList = K.dress(K.word(bar, "Add list", addList)); setWord(bar.addList, "Add list", true)
     bar.addList:SetPoint("LEFT", 192, 0)
     bar.addList:Light(true)
 
@@ -887,7 +920,7 @@ function FA.HookSellTab()
       refresh()
     end
     bar.skipVal:SetScript("OnEnterPressed", addSkip)
-    bar.skipAdd = K.word(bar, "Add rule", addSkip)
+    bar.skipAdd = K.dress(K.word(bar, "Add rule", addSkip)); setWord(bar.skipAdd, "Add rule", true)
     bar.skipAdd:Light(true)
     -- Share's box: a code written here to copy, or somebody's pasted in
     bar.code = makeEdit(bar, 600)

@@ -697,13 +697,51 @@ local function drawSpark(f, trend, x, y, w, h, color, thick)
   return #points - 1
 end
 
-local function hit(f, i, x, w, h, click)
+--[[ A button's look, put on a Button that has its words in b.label: a dark face with an edge, the edge gold and the
+     face lighter under the pointer, the face darker and the words a step down and right while it is pressed, all of
+     it dim when it does nothing (b:Light(false)). ]]
+local FACE = { up = { 0.165, 0.145, 0.122 }, over = { 0.235, 0.204, 0.165 }, down = { 0.110, 0.098, 0.082 }, off = { 0.102, 0.090, 0.078 },
+  edge = { 0.380, 0.325, 0.243 }, edgeOff = { 0.169, 0.149, 0.129 } }
+local function dress(b)
+  if rawget(b, "dressed") then return b end
+  b.dressed = true
+  b.edge = b:CreateTexture(nil, "BACKGROUND"); b.edge:SetAllPoints()
+  b.face = b:CreateTexture(nil, "BORDER"); b.face:SetPoint("TOPLEFT", 1, -1); b.face:SetPoint("BOTTOMRIGHT", -1, 1)
+  if rawget(b, "line") then b.line:Hide() end
+  b.look = { on = true, over = false, down = false }
+  local function draw()
+    local s = b.look
+    paint(b.edge, not s.on and FACE.edgeOff or s.over and C.gold or FACE.edge)
+    paint(b.face, not s.on and FACE.off or s.down and FACE.down or s.over and FACE.over or FACE.up)
+    local c = s.on and C.hi or C.mut
+    b.label:SetTextColor(c[1], c[2], c[3])
+    b.label:ClearAllPoints()
+    b.label:SetPoint("CENTER", (s.on and s.down) and 1 or 0, (s.on and s.down) and -1 or 0)
+  end
+  function b.Light(self, on) self.look.on = on == true; if rawget(self, "line") then self.line:Hide() end; draw() end
+  b:HookScript("OnEnter", function() b.look.over = true; draw() end)
+  b:HookScript("OnLeave", function() b.look.over, b.look.down = false, false; draw() end)
+  b:HookScript("OnMouseDown", function() b.look.down = true; draw() end)
+  b:HookScript("OnMouseUp", function() b.look.down = false; draw() end)
+  b:HookScript("OnHide", function() b.look.over, b.look.down = false, false end)
+  draw()
+  return b
+end
+local BUTTON_PAD = 20   -- a button is this much wider than its words
+
+local function hit(f, i, x, w, h, click, label)
   local b = f.hits[i]
   if not b then b = CreateFrame("Button", nil, f); f.hits[i] = b end
   b:ClearAllPoints()
-  b:SetPoint("TOPLEFT", x, 0)
-  b:SetSize(w, h)
+  b:SetPoint("TOPLEFT", x, label and -3 or 0)
+  b:SetSize(w, label and 22 or h)
   b:SetScript("OnClick", click)
+  if label then   -- drawn as a button, with its own words
+    if not rawget(b, "label") then b.label = text(b, "GameFontHighlightSmall", C.hi); if b.label.SetWordWrap then b.label:SetWordWrap(false) end end
+    dress(b)
+    b.label:SetText(label); b.label:Show(); b.edge:Show(); b.face:Show()
+    b:Light(true)
+  elseif rawget(b, "dressed") then b.label:Hide(); b.edge:Hide(); b.face:Hide() end
   b:Show()
 end
 
@@ -725,9 +763,13 @@ local function drawRow(f, r, width)
       local fs = f.cells[i]
       fs:SetWidth(0)
       fs:SetText(wd[1])
-      local w = textW(fs, wd[1], 6.2)
+      local w = textW(fs, wd[1], 6.2) + (wd.button and BUTTON_PAD or 0)
       local at = wd.right and (rx - w) or x
-      if wd.right then rx = at - 18 end
+      if wd.right then rx = at - (wd.button and 8 or 18) end
+      if wd.button then   -- a word that does something, drawn as a button
+        hit(f, i, at, w, 24, wd[3], wd[1])
+        if not wd.right then x = x + w + 8 end
+      else
       local tone = wd[2] and C.hi or C.mut
       fs:SetJustifyH("LEFT")
       fs:SetPoint("TOPLEFT", at, -6)
@@ -741,6 +783,7 @@ local function drawRow(f, r, width)
         paint(line, C.gold); line:ClearAllPoints(); line:SetPoint("TOPLEFT", at, -22); line:SetWidth(w); line:Show()
       end
       if not wd.right then x = x + w + 16 end
+      end
     end
     return
   end
@@ -1701,7 +1744,7 @@ FA.PlaceLedgerTab = placeTab
 
 --[[ What the Ledger tab is drawn with, for the addon's other tab in the auction house (SellUI.lua): the colours, the
      words that are controls, the rows and their layout, and the other tabs there are. ]]
-FA.TabKit = { C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
+FA.TabKit = { dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
   layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
   ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
 

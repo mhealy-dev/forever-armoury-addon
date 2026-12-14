@@ -61,6 +61,7 @@ function Ledger.Hears(event) return IS_EVENT[event] == true end
 local open, soon, last, pending = {}, {}, nil, nil
 local lastDeposit, wantDeposit = nil, nil   -- a deposit just paid with no auction yet, or an auction just made with no deposit yet
 local setDeposit, paid, reposted
+local forced = false   -- a check of every auction's price asked for by the player: run once, whether the Ledger's own are on or off
 local queue, chain, running = {}, 0, false   -- the price checks waiting to be sent, and the timer chain sending them
 local GRACE = 3
 local function now() return GetTime and GetTime() or 0 end
@@ -509,6 +510,7 @@ function Ledger.Quiet()
   local f = AuctionHouseFrame
   if type(f) ~= "table" then return true end
   if type(ForeverArmouryLedgerTabPage) == "table" and ForeverArmouryLedgerTabPage.IsShown and ForeverArmouryLedgerTabPage:IsShown() == true then return true end
+  if type(ForeverArmourySellTabPage) == "table" and ForeverArmourySellTabPage.IsShown and ForeverArmourySellTabPage:IsShown() == true then return true end   -- and so does the Post tab's
   for _, name in ipairs({ "CommoditiesBuyFrame", "CommoditiesSellFrame", "ItemBuyFrame", "ItemSellFrame" }) do
     local list = f[name]
     if type(list) == "table" and list.IsShown and list:IsShown() == true then return false end
@@ -517,7 +519,7 @@ function Ledger.Quiet()
 end
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
-  if not (open.auction and Ledger.ChecksOn() and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
+  if not (open.auction and (Ledger.ChecksOn() or forced) and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
   queue = due()
   if running then return end
   running = true
@@ -525,8 +527,10 @@ function Ledger.PlanChecks()
   local sorts = Enum and Enum.AuctionHouseSortOrder and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {}
   local function step()
     if mine ~= chain then return end
-    if not (open.auction and Ledger.ChecksOn() and (not FA.PartOn or FA.PartOn("ledger"))) then running = false; return end
+    if not (open.auction and (Ledger.ChecksOn() or forced) and (not FA.PartOn or FA.PartOn("ledger"))) then running, forced = false, false; return end
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
+    local was = forced
+    if #queue == 0 then forced = false end
     if #queue > 0 and Ledger.Quiet() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
       if (key.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
@@ -538,10 +542,28 @@ function Ledger.PlanChecks()
         pcall(AH.SendSearchQuery, key, sorts, false)
       end
     end
-    C_Timer.After(Ledger.CHECK_GAP, step)
+    if was and FA.RefreshSell then FA.RefreshSell() end   -- the page that asked shows how far it has got
+    if not forced and not Ledger.ChecksOn() then running = false; return end
+    C_Timer.After(forced and Ledger.SCAN_GAP or Ledger.CHECK_GAP, step)
   end
-  C_Timer.After(Ledger.CHECK_GAP, step)   -- not at once: the auction house's own searches go first
+  C_Timer.After(forced and Ledger.SCAN_GAP or Ledger.CHECK_GAP, step)   -- not at once: the auction house's own searches go first
 end
+--[[ Every auction of the character's that is up has its price checked now, a search every SCAN_GAP seconds, however
+     lately it was checked and whether the Ledger's own checks are on or off. How many items that is. ]]
+Ledger.SCAN_GAP = 1
+function Ledger.CheckNow()
+  if not open.auction then return 0 end
+  local list, ch = data().auctions, Ledger.Char()
+  for _, rec in ipairs(list) do if rec.ch == ch and not rec.out then rec.ck = nil end end
+  local n = #due()
+  if n == 0 then return 0 end
+  forced = true
+  if running then chain = chain + 1; running = false end   -- begun anew, at the quicker pace
+  Ledger.PlanChecks()
+  return n
+end
+--[[ How many items a check asked for by the player has still to ask about: 0 when none is under way. ]]
+function Ledger.CheckLeft() return forced and #due() or 0 end
 function Ledger.SetChecks(on)
   data().checks = on and true or false
   if on then Ledger.PlanChecks() end
