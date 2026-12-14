@@ -544,7 +544,7 @@ local function drawBar(v)
   bar.act:SetShown(acting)
   if acting then
     setWord(bar.act, b.act, b.on)
-    bar.act.go = b.on and b.click or nil
+    bar.act.go = b.click   -- a click always asks: what it may do is settled then, not by how the button was last drawn
     bar.sum:SetWidth(math.max(40, (viewSize()) - bar.act.w - 24))
   else bar.sum:SetWidth((viewSize())) end
   local listing, ruling = v == "lists", v == "filters"

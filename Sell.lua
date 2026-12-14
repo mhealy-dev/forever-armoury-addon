@@ -37,6 +37,7 @@ local Ledger = FA.Ledger
 Sell.GAP = 1            -- seconds between two searches
 Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
+Sell.BUSY = 3           -- the game busy (taking no requests) for longer than this no longer holds a post or a cancel back
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14
 Sell.HOURS = { 2, 8, 24 }   -- what Forever's auction house offers; the game takes the place in this list
@@ -801,10 +802,27 @@ end
 --[[ ---- posting ---- ]]
 --[[ No post or cancel yet: the game's answer to the last one is awaited, or the game is not taking requests just now
      (one sent then is dropped without a word). ]]
-local function waiting()
+local busySince, watching = nil, false
+local function held()
   local AH = C_AuctionHouse
-  if AH and AH.IsThrottledMessageSystemReady and AH.IsThrottledMessageSystemReady() == false then return true end
+  if AH and AH.IsThrottledMessageSystemReady and AH.IsThrottledMessageSystemReady() == false then
+    busySince = busySince or now()
+    if now() - busySince < Sell.BUSY then return true end
+  else busySince = nil end
   return now() < waitTill
+end
+--[[ The wait ends with no event to tell of it: the page is looked at again till it has, so its button never stays
+     dim over a wait that is past. ]]
+local function waiting()
+  local wait = held()
+  if wait and not watching and C_Timer and C_Timer.After then
+    watching = true
+    C_Timer.After(0.25, function()
+      watching = false
+      if houseOpen() and FA.PartOn("sell") then redraw() end
+    end)
+  end
+  return wait
 end
 --[[ What the next click of Post does: { row, step = "ask" (say yes to a price far under the usual), "confirm" (the game
      asked again) or "post" }, or nil with nothing to post. ]]
@@ -955,7 +973,8 @@ end
 
 --[[ ---- the game's events ---- ]]
 Sell.EVENTS = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "COMMODITY_SEARCH_RESULTS_UPDATED",
-  "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_CANCELED", "OWNED_AUCTIONS_UPDATED" }
+  "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_CANCELED", "OWNED_AUCTIONS_UPDATED",
+  "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" }
 function Sell.OnEvent(event, a)
   if not FA.PartOn("sell") then
     if event == "AUCTION_HOUSE_SHOW" then isOpen = true elseif event == "AUCTION_HOUSE_CLOSED" then isOpen = false end

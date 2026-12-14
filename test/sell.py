@@ -761,6 +761,29 @@ eq(#ah.posts, 1, "nothing is sent while the game takes no requests")
 ah.throttled = false
 click("ForeverArmourySellPost"); advance(1)
 eq(#ah.posts, 2, "and it goes when it does")
+-- the button drawn dim while the game was busy is not left dead: it lights again by itself, and a click asks anyway
+give(0, 3, 2770, 5)
+fire("BAG_UPDATE_DELAYED"); advance(8)
+ah.throttled = true
+FA.RefreshSell()
+local act = _G.ForeverArmourySellPost
+check(act.look.on == false, "dim while the game is busy")
+ah.throttled = false
+advance(0.5)
+check(act.look.on == true, "lit again once the game takes requests, with no event")
+ah.throttled = true
+FA.RefreshSell()
+ah.throttled = false
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 3, "a click on a button drawn dim still posts when the game is ready")
+-- the game busy without end: a post is held back only so long
+give(0, 4, 2770, 5)
+fire("BAG_UPDATE_DELAYED"); advance(8)
+ah.throttled = true
+FA.RefreshSell(); advance(4)
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 4, "after a few seconds of it the post goes anyway")
+ah.throttled = false
 ''',
 
 "no price is asked for till Check prices is clicked": r'''
