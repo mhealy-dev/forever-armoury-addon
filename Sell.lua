@@ -35,6 +35,7 @@ local Ledger = FA.Ledger
 
 Sell.GAP = 1            -- seconds between two searches
 Sell.FRESH = 300        -- a price checked this long ago is not asked again by opening the tab
+Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14
 Sell.HOURS = { 2, 8, 24 }   -- what Forever's auction house offers; the game takes the place in this list
@@ -601,7 +602,7 @@ function Sell.ReadBags()
   table.sort(list, function(x, y) if x.name ~= y.name then return x.name < y.name end return x.key < y.key end)
   have = list
   -- a post that is still in the bags a while after was turned down: it is offered again
-  for key, at in pairs(posted) do if now() - at > 5 then posted[key] = nil end end
+  for key, at in pairs(posted) do if now() - at > Sell.STAY + 1 then posted[key] = nil end end
   return list
 end
 function Sell.Have() return have end
@@ -785,7 +786,13 @@ function Sell.ItemResults(key)
 end
 
 --[[ ---- posting ---- ]]
-local function waiting() return now() < waitTill end
+--[[ No post or cancel yet: the game's answer to the last one is awaited, or the game is not taking requests just now
+     (one sent then is dropped without a word). ]]
+local function waiting()
+  local AH = C_AuctionHouse
+  if AH and AH.IsThrottledMessageSystemReady and AH.IsThrottledMessageSystemReady() == false then return true end
+  return now() < waitTill
+end
 --[[ What the next click of Post does: { row, step = "ask" (say yes to a price far under the usual), "confirm" (the game
      asked again) or "post" }, or nil with nothing to post. ]]
 function Sell.Next(rows)
@@ -833,7 +840,8 @@ function Sell.Post()
   if not ok then FA.Print("The game didn't take the post of " .. FA.Esc(e.name) .. "."); return false end
   if need == true then gameAsks = { key = e.key, price = row.price }; redraw(); return true end
   gameAsks = nil
-  posted[e.key] = now()
+  local at, had = now(), e.count
+  posted[e.key] = at
   waitTill = now() + Sell.WAIT
   -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
   -- take for the player's own act: with no answer in time, the item is offered again and the player told.
@@ -846,6 +854,22 @@ function Sell.Post()
     FA.Print("The game gave no answer to the post of " .. FA.Esc(sent.name) .. ": it is not up." ..
       (Sell.KeyIsWheel() and " With the wheel as the Post key, turn it with the pointer off the auction house window." or ""))
     sent = nil
+    redraw()
+  end)
+  -- The bags have the last word. What is still all there a while after was not put up, whatever was heard: it is
+  -- offered again, and the auction counted as the player's own is taken back out of what was found.
+  C_Timer.After(Sell.STAY, function()
+    if posted[e.key] ~= at or not houseOpen() then return end
+    Sell.ReadBags()
+    posted[e.key] = nil
+    local count = 0
+    for _, x in ipairs(have) do if x.key == e.key then count = x.count end end
+    if count >= had then
+      local scan = scans[e.key]
+      if scan then for i = #scan.rows, 1, -1 do if scan.rows[i].post == mine then table.remove(scan.rows, i) end end end
+      if sent and sent.n == mine then sent = nil end
+      FA.Print(FA.Esc(e.name) .. " is still in your bags: the game did not put it up. It is offered again.")
+    end
     redraw()
   end)
   redraw()
@@ -948,7 +972,7 @@ function Sell.OnEvent(event, a)
     if sent then
       -- the auction just put up is the player's own lowest: what is left of the item matches it
       local scan = scans[sent.key]
-      if scan then scan.rows[#scan.rows + 1] = { price = sent.price, qty = sent.qty, own = "me", n = sent.qty }; sortRows(scan.rows) end
+      if scan then scan.rows[#scan.rows + 1] = { price = sent.price, qty = sent.qty, own = "me", n = sent.qty, post = sent.n }; sortRows(scan.rows) end
       sent = nil
       redraw()
     end

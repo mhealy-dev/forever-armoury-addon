@@ -124,6 +124,7 @@ end
 local function put(kind, loc, hours, qty, price)
   local it = at(loc)
   if ah.deaf then return false end   -- the game drops the post without a word
+  if ah.stuck then C_Timer.After(0.1, function() fire("AUCTION_HOUSE_AUCTION_CREATED", 1) end) return false end   -- answered, yet nothing leaves the bags
   if ah.refuse then C_Timer.After(0.1, function() fire("AUCTION_HOUSE_POST_ERROR") end) return false end
   ah.posts[#ah.posts + 1] = { kind = kind, id = it.id, hours = hours, qty = qty, price = price }
   market[it.id] = market[it.id] or {}

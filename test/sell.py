@@ -637,6 +637,33 @@ check(said ~= nil, "the reason is on the page")
 check(said.w >= #said.text * 6 or row.h == 36, "in a column that holds all of it, or on two lines of a taller row: " .. tostring(said.w) .. ", " .. tostring(row.h))
 ''',
 
+"a post the game answers but that never leaves the bags is not called Posted for long": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); advance(3)
+ah.stuck = true
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 0, "nothing went up")
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "sent", "Posted, on the game's word, for now")
+advance(6)
+local row = rowOf((Sell.Plan()), "Copper Ore")
+eq(row.state, "post", "still in the bags: offered again"); eq(row.up, 0, "none of it counted as up"); eq(row.price, 139, "at the price it had")
+check(chatLines()[#chatLines()]:find("is still in your bags", 1, true), "and the player is told")
+ah.stuck = false
+click("ForeverArmourySellPost"); advance(8)
+eq(#ah.posts, 1, "posted this time"); eq(rowOf((Sell.Plan()), "Copper Ore"), nil, "and gone from the list, with no word of it")
+-- the game not taking requests: Post waits
+give(0, 2, 2770, 5)
+fire("BAG_UPDATE_DELAYED"); advance(3)
+ah.throttled = true
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 1, "nothing is sent while the game takes no requests")
+ah.throttled = false
+click("ForeverArmourySellPost"); advance(1)
+eq(#ah.posts, 2, "and it goes when it does")
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }
