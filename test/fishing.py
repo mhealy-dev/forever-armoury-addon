@@ -558,14 +558,15 @@ check(shown("x5") and shown("x3"), "the dishes to expect: 4 x 1.3 and 2 x 1.3")
 check(shown("|cff40ff40104g|r"), "cooking the lobster pays, in green, short gold: " .. tostring(shown("|cff40ff40")))
 check(shown("|cffff60607.6g|r"), "cooking the yellowtail doesn't, in red")
 check(not ForeverArmouryFishingCooking.rows[3]:IsShown(), "the eel has no recipe of yours: no line")
-check(shown("~122g"), "cooking what pays, the yellowtail sold raw: " .. tostring(shown("~")))
+local foot = ForeverArmouryFishingCooking.foot
+check(foot.total:GetText() == "~122g", "cooking what pays, the yellowtail sold raw: " .. tostring(foot.total:GetText()))
 check(ForeverArmouryFishingCooking.foot.data.raw == 580000, "all raw in the total's tooltip")
 -- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
-check(shown("0:00:12 to cook"), "4 cooks of 3 seconds without gear: " .. tostring(shown("to cook")))
+check(foot.time:GetText() == "0:00:12", "4 cooks of 3 seconds without gear: " .. tostring(foot.time:GetText()))
 items[11111] = { "Test Stirring Rod", "", 2, 0, { "Equip: Increases cooking speed by 25%." } }; bags[0][3] = 11111
 advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
 local g = ForeverArmouryFishingCooking.foot.data.gear
-check(shown("0:00:09 to cook") and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(shown("to cook")))
+check(foot.time:GetText() == "0:00:09" and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(foot.time:GetText()))
 -- a real cook times it: 2.4 s with the rod not worn
 casting = { 1000, 3400 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
 check(DB.cookTimes[1].measured and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the real cook's time kept: " .. tostring(DB.cookTimes[1].base))
@@ -574,8 +575,8 @@ tradeSkill = 185; cookbook = { { recipe = 1, name = "Lobster Stew", learned = tr
 fire("TRADE_SKILL_SHOW"); advance(1)
 check(#DB.cookbook == 2 and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the game's cast time doesn't replace a timed one")
 fire("SKILL_LINES_CHANGED"); advance(1)
-check(shown("0:00:07 to cook"), "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(shown("to cook")))
-check(shown("an hour, cooking included"), "per hour with the cooking time: " .. tostring(shown("an hour")))
+check(foot.time:GetText() == "0:00:07", "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(foot.time:GetText()))
+check(foot.data.hour and not shown("an hour"), "per hour with the cooking time, in the tooltip only")
 -- Luremaster: 2/2 at 25% a rank, and as seen
 check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
 check(shown("seen |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))

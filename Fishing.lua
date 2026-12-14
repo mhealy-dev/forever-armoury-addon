@@ -1025,11 +1025,11 @@ local function boot()
         cookFrame.rows[r] = row
       end
       local foot = CreateFrame("Frame", nil, cookFrame)
-      foot:SetSize(COOK_W - 20, 30)
+      foot:SetSize(COOK_W - 20, 16)
       foot.total = foot:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      foot.total:SetPoint("TOPLEFT", 0, 0); foot.total:SetWidth(COOK_W - 20); foot.total:SetJustifyH("LEFT")
-      foot.hour = foot:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-      foot.hour:SetPoint("TOPLEFT", 0, -16); foot.hour:SetWidth(COOK_W - 20); foot.hour:SetJustifyH("LEFT")
+      foot.total:SetPoint("LEFT", 0, 0); foot.total:SetJustifyH("LEFT")
+      foot.time = foot:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+      foot.time:SetPoint("RIGHT", 0, 0); foot.time:SetJustifyH("RIGHT")
       foot:EnableMouse(true)
       foot:SetScript("OnEnter", function(self)
         local d = self.data
@@ -1044,6 +1044,7 @@ local function boot()
           if d.gear then
             GameTooltip:AddLine(("%s: %g%% faster%s"):format(d.gear.name, d.gear.speed * 100, d.gear.worn and "" or " (equip it to cook)"), 0.8, 0.8, 0.8)
           end
+          if d.hour then GameTooltip:AddDoubleLine("An hour, cooking included", gold(d.hour), 0.8, 0.8, 0.8, 1, 1, 1) end
           if d.hourRaw then GameTooltip:AddDoubleLine("An hour sold raw", gold(d.hourRaw), 0.8, 0.8, 0.8, 1, 1, 1) end
         end)
       end)
@@ -1091,9 +1092,10 @@ local function boot()
     end
     local foot = cookFrame.foot
     foot.data = { raw = rawTotal, cooks = cooks, sec = sec, unknown = unknown, gear = gear,
+                  hour = s.elapsed and s.elapsed > 60 and cookedTotal / (s.elapsed + sec) * 3600 or nil,
                   hourRaw = s.elapsed and s.elapsed > 60 and rawTotal / s.elapsed * 3600 or nil }
-    foot.total:SetText("~" .. gold(cookedTotal) .. (cooks > 0 and ("  |cff999999" .. clock(sec) .. " to cook|r") or ""))
-    foot.hour:SetText(s.elapsed and s.elapsed > 60 and (gold(cookedTotal / (s.elapsed + sec) * 3600) .. " an hour, cooking included") or "")
+    foot.total:SetText("~" .. gold(cookedTotal))
+    foot.time:SetText(cooks > 0 and clock(sec) or "")
     cookFrame.empty:ClearAllPoints()
     if not DB.cookbook then
       cookFrame.empty:SetPoint("TOPLEFT", 10, y); cookFrame.empty:SetText("Open your Cooking window once to read your recipes.")
@@ -1106,7 +1108,7 @@ local function boot()
     else
       cookFrame.empty:Hide()
       foot:ClearAllPoints(); foot:SetPoint("TOPLEFT", 10, y); foot:Show()
-      y = y - 34
+      y = y - 18
     end
     cookFrame:SetSize(COOK_W, -y + 6)
     cookFrame:Show()
