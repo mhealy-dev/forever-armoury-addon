@@ -636,7 +636,9 @@ local function word(parent, label, onClick)
 end
 
 local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74, week = 29 }
-local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
+local function rowHeight(r)   -- tall: a table row with a cell on two lines
+  return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) + ((r.kind == "cells" and r.tall) and 12 or 0)
+end
 
 local function makeRow(parent)
   local f = CreateFrame("Frame", nil, parent)
@@ -749,6 +751,7 @@ local function drawRow(f, r, width)
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
+      if fs.SetWordWrap then fs:SetWordWrap(cell.wrap == true) end   -- a cell told to runs onto a second line of a tall row
       fs:SetPoint("TOPLEFT", x + inset, -5)
       fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0))
       if cell.spark and w >= 96 and f.drawn == 0 then   -- the trend's line in the left of its cell, its words at the right

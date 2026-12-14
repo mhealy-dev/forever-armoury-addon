@@ -134,6 +134,42 @@ function PAGE.sell(rows)
   elseif #plan > 0 then rows[#rows + 1] = { kind = "note", left = "Click an item for its list or Never sell." } end
 end
 
+--[[ No word of a table is cut short. The Why column is made as wide as its longest line and the item column takes
+     the rest, the columns of numbers between them as they were. Where the two can't both fit, the Why column keeps
+     at least half of what they share, and a row whose words are still too long for its column stands taller, with
+     those words on two lines. measure(words) is their width as drawn. ]]
+local GAP, ICON = 14, 30   -- between the Why column and the one before it; the icon and the space after the item's name
+function FA.SellFit(rows, width, measure)
+  local n, base, need, name = nil, nil, 0, 0
+  for _, r in ipairs(rows) do
+    if r.kind == "cells" then
+      n, base = #r.cells, r.cols
+      need = math.max(need, measure(r.header and r.cells[n][1]:upper() or r.cells[n][1]) + GAP)
+      name = math.max(name, measure(r.header and r.cells[1][1]:upper() or r.cells[1][1]) + ICON)
+    end
+  end
+  if not n or width <= 0 then return end
+  local room = width
+  for i = 2, n - 1 do room = room - base[i] * width end
+  local why = need
+  if need + name > room then why = math.min(need, math.max(room - name, room / 2)) end
+  local cols = {}
+  for i = 1, n do cols[i] = base[i] end
+  cols[1], cols[n] = (room - why) / width, why / width
+  for _, r in ipairs(rows) do
+    if r.kind == "cells" then
+      r.cols = cols
+      if not r.header then
+        for _, i in ipairs({ 1, n }) do
+          local has = i == 1 and (room - why) or why
+          local wants = measure(r.cells[i][1]) + (i == 1 and ICON or GAP)
+          if wants > has then r.cells[i].wrap, r.tall = true, true end
+        end
+      end
+    end
+  end
+end
+
 function PAGE.undercut(rows)
   if not FA.PartOn("ledger") then
     rows[#rows + 1] = { kind = "note", left = "The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on." }
@@ -349,6 +385,7 @@ function FA.SellBar(v)
 end
 
 --[[ ---- the page ---- ]]
+local ruler
 local function viewSize()
   local v = page and page.view
   local ok, w, h = pcall(function() return v:GetWidth(), v:GetHeight() end)
@@ -513,6 +550,10 @@ local function refresh()
   local rows = FA.SellRows(v)
   if v == "rule" then drawRule() end
   local width, viewH = viewSize()
+  if v == "sell" or v == "undercut" then
+    if not ruler then ruler = K.text(page, "GameFontHighlightSmall", C.tx); ruler:Hide() end   -- the table's font, to measure its words by
+    FA.SellFit(rows, width, function(words) ruler:SetText(words); return K.textW(ruler, words, 6.2) end)
+  end
   local placed, total = K.layout(rows, width)
   page.content:SetSize(width, math.max(1, total))
   scroll = math.max(0, math.min(scroll, total - viewH))

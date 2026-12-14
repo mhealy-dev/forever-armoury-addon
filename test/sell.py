@@ -600,6 +600,43 @@ SlashCmdList.FOREVERARMOURY("size 100"); eq(FA.Size(), 100, "/fa size")
 eq(page.scale, 1, "back as it was")
 ''',
 
+"no word of the table is cut short: the Why column as wide as its longest line, two lines where that can't be": r'''
+give(0, 1, 2770, 20)
+''' + START + r'''
+local function m(s) return #s * 6 end
+local function table_(why, name)
+  return { { kind = "words", words = {} },
+    { kind = "cells", header = true, cols = { 0.30, 0.08, 0.13, 0.14, 0.10, 0.25 }, cells = { { "Item" }, { "Posting" }, { "Lowest" }, { "Your price" }, { "Deposit" }, { "Why" } } },
+    { kind = "cells", cols = { 0.30, 0.08, 0.13, 0.14, 0.10, 0.25 }, icon = false, cells = { { name }, { "1" }, { "-" }, { "-" }, { "-" }, { why } } },
+    { kind = "cells", cols = { 0.30, 0.08, 0.13, 0.14, 0.10, 0.25 }, icon = false, cells = { { "Ore" }, { "1" }, { "-" }, { "-" }, { "-" }, { "Posted" } } } }
+end
+local long = "Held: nobody is selling it and it has no price history"   -- 54 letters: 324 wide, 338 with its gap
+local rows = table_(long, "Copper Ore")
+FA.SellFit(rows, 1000, m)
+local r = rows[3]
+check(r.cols[6] * 1000 >= m(long), "the Why column holds its longest line: " .. r.cols[6] * 1000)
+eq(r.cols[2], 0.08, "the columns of numbers as they were")
+check(math.abs(r.cols[1] + r.cols[6] - 0.55) < 1e-9, "the item column takes the rest")
+eq(r.tall, nil, "one line"); eq(r.cells[6].wrap, nil, "not run on")
+eq(rows[2].cols, r.cols, "the heading over the same columns"); eq(rows[4].cols, r.cols, "and every row")
+-- too narrow for both: the Why column keeps half of what the two share, and the long row stands taller
+rows = table_(long, "Recipe: Elixir of Demonslaying with a long name")
+FA.SellFit(rows, 700, m)
+r = rows[3]
+check(math.abs(r.cols[6] * 700 - 0.55 * 700 / 2) < 1e-6, "half of what they share: " .. r.cols[6] * 700)
+eq(r.tall, true, "the row stands taller"); eq(r.cells[6].wrap, true, "its reason on two lines"); eq(r.cells[1].wrap, true, "and its name")
+eq(rows[4].tall, nil, "a short row as it was"); eq(rows[2].tall, nil, "and the heading")
+local placed = FA.TabKit.layout(rows, 700)
+eq(placed[3].h, placed[4].h + 12, "a line taller")
+-- on the page itself
+openHouse(); FA.ShowSellTab(true); advance(3)
+local shown = ForeverArmourySellTabPage.rows
+local said, row
+for _, f in ipairs(shown) do for _, c in ipairs(f.cells) do local t = rawget(c, "text"); if type(t) == "string" and t:find("Held: nobody is selling", 1, true) then said, row = c, f end end end
+check(said ~= nil, "the reason is on the page")
+check(said.w >= #said.text * 6 or row.h == 36, "in a column that holds all of it, or on two lines of a taller row: " .. tostring(said.w) .. ", " .. tostring(row.h))
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }
