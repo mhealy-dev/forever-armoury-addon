@@ -700,6 +700,7 @@ end
 --[[ A button's look, put on a Button that has its words in b.label: a dark face with an edge, the edge gold and the
      face lighter under the pointer, the face darker and the words a step down and right while it is pressed, all of
      it dim when it does nothing (b:Light(false)). ]]
+local GAME_GOLD = { 1, 0.82, 0 }   -- the yellow of the game's own headings and buttons (GameFontNormal)
 local FACE = { up = { 0.165, 0.145, 0.122 }, over = { 0.235, 0.204, 0.165 }, down = { 0.110, 0.098, 0.082 }, off = { 0.102, 0.090, 0.078 },
   edge = { 0.380, 0.325, 0.243 }, edgeOff = { 0.169, 0.149, 0.129 } }
 local function dress(b)
@@ -713,7 +714,7 @@ local function dress(b)
     local s = b.look
     paint(b.edge, not s.on and FACE.edgeOff or s.over and C.gold or FACE.edge)
     paint(b.face, not s.on and FACE.off or s.down and FACE.down or s.over and FACE.over or FACE.up)
-    local c = s.on and C.hi or C.mut
+    local c = s.on and GAME_GOLD or C.mut   -- the game's own gold, as on its buttons
     b.label:SetTextColor(c[1], c[2], c[3])
     b.label:ClearAllPoints()
     b.label:SetPoint("CENTER", (s.on and s.down) and 1 or 0, (s.on and s.down) and -1 or 0)
@@ -727,6 +728,7 @@ local function dress(b)
   draw()
   return b
 end
+local GRID = { head = { 0.200, 0.176, 0.145 }, odd = { 0.118, 0.106, 0.092 }, even = { 0.086, 0.078, 0.068 }, line = { 0.255, 0.224, 0.184 }, pad = 6 }
 local BUTTON_PAD = 20   -- a button is this much wider than its words
 
 local function hit(f, i, x, w, h, click, label)
@@ -754,6 +756,12 @@ local function drawRow(f, r, width)
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
+  local grid = rawget(f, "grid")
+  if grid then   -- a row last drawn as part of a grid: its ground, lines and bigger letters are taken off
+    grid.ground:Hide(); grid.under:Hide(); grid.glow:Hide()
+    for _, s in ipairs(grid.seps) do s:Hide() end
+    for _, cell in ipairs(f.cells) do if cell.SetFontObject then cell:SetFontObject("GameFontHighlightSmall") end end
+  end
   for _, fs in ipairs({ f.left, f.right, f.big }) do fs:SetWidth(0) end   -- as wide as its words, unless this kind of row says otherwise
   for _, line in pairs(f.unders) do line:Hide() end   -- pairs: only the lit words have one
   local c = r.color or C.tx
@@ -789,14 +797,39 @@ local function drawRow(f, r, width)
   end
   if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
     local x = 0
+    local g = r.grid == true
+    if g then
+      --[[ A table drawn as a grid (r.grid): every other row on a lighter ground (r.odd), the heading on a band of
+           its own, a line under each row and between the columns, bigger letters, and the words clear of the lines. ]]
+      if not grid then
+        grid = { seps = {} }
+        grid.ground = f:CreateTexture(nil, "BACKGROUND"); grid.ground:SetAllPoints()
+        grid.under = f:CreateTexture(nil, "BORDER"); grid.under:SetPoint("BOTTOMLEFT"); grid.under:SetPoint("BOTTOMRIGHT"); FA.Hair(grid.under, "h")
+        grid.glow = f:CreateTexture(nil, "BORDER"); grid.glow:SetAllPoints(); paint(grid.glow, C.gold, 0.10)
+        f.grid = grid
+      end
+      paint(grid.ground, r.header and GRID.head or r.odd and GRID.odd or GRID.even)
+      paint(grid.under, GRID.line)
+      grid.ground:Show(); grid.under:Show()
+      local sx = 0
+      for i = 1, #r.cells - 1 do
+        sx = sx + r.cols[i] * width
+        local s = grid.seps[i]
+        if not s then s = f:CreateTexture(nil, "BORDER"); FA.Hair(s, "w"); grid.seps[i] = s end
+        paint(s, GRID.line)
+        s:ClearAllPoints(); s:SetPoint("TOPLEFT", sx, 0); s:SetPoint("BOTTOMLEFT", sx, 0); s:Show()
+      end
+    end
     for i, cell in ipairs(r.cells) do
       local fs, w = f.cells[i], r.cols[i] * width
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
       if fs.SetWordWrap then fs:SetWordWrap(cell.wrap == true) end   -- a cell told to runs onto a second line of a tall row
-      fs:SetPoint("TOPLEFT", x + inset, -5)
-      fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0))
+      if g and fs.SetFontObject then fs:SetFontObject(r.header and "GameFontNormalSmall" or "GameFontHighlight") end
+      if g and r.header then tone = GAME_GOLD end   -- a grid's headings in the game's gold, as the game writes its own
+      fs:SetPoint("TOPLEFT", x + inset + ((g and i == 1) and GRID.pad or 0), g and -6 or -5)
+      fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0) - (g and (i == 1 and GRID.pad or 8) or 0))
       if cell.spark and w >= 96 and f.drawn == 0 then   -- the trend's line in the left of its cell, its words at the right
         f.drawn = drawSpark(f, cell.spark, x + 8, 5, w - 70, 14, cell[2] or C.mut)
       end
@@ -806,12 +839,16 @@ local function drawRow(f, r, width)
         if cell.sorted == "desc" then f.arrow:SetTexCoord(0, 0.5625, 0, 1) else f.arrow:SetTexCoord(0, 0.5625, 1, 0) end
         f.arrow:Show()
       end
-      fs:SetText(r.header and cell[1]:upper() or cell[1])
+      local words = (r.header and not g) and cell[1]:upper() or cell[1]
+      if g and i > 1 and not r.header then   -- a price's g, s and c in the colours of the coins
+        words = words:gsub("(%d)g%f[%s%z]", "%1|cffffd100g|r"):gsub("(%d)s%f[%s%z]", "%1|cffc7c7cfs|r"):gsub("(%d)c%f[%s%z]", "%1|cffeda55fc|r")
+      end
+      fs:SetText(words)
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
       x = x + w
     end
-    if r.icon then f.icon:SetPoint("TOPLEFT", 0, -3); f.icon:SetTexture(r.icon); f.icon:Show() end
+    if r.icon then f.icon:SetPoint("TOPLEFT", g and GRID.pad or 0, g and -4 or -3); f.icon:SetTexture(r.icon); f.icon:Show() end
     if r.header then f.rule:SetPoint("BOTTOMLEFT", 0, 1); f.rule:SetPoint("BOTTOMRIGHT", 0, 1); f.rule:Show() end
     if r.bar then
       f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
@@ -1744,7 +1781,7 @@ FA.PlaceLedgerTab = placeTab
 
 --[[ What the Ledger tab is drawn with, for the addon's other tab in the auction house (SellUI.lua): the colours, the
      words that are controls, the rows and their layout, and the other tabs there are. ]]
-FA.TabKit = { dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
+FA.TabKit = { GRID = GRID, dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
   layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
   ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
 

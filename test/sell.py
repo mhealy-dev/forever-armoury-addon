@@ -778,6 +778,33 @@ eq(#ah.sent, 3, "Check prices, clicked, asks about each")
 eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "and they are priced")
 ''',
 
+"the table is a grid: every other row on a lighter ground, lines between the columns, coins in their colours": r'''
+give(0, 1, 2770, 20); give(0, 2, 765, 5)
+market[2770] = { { price = 140, qty = 200 } }; market[765] = { { price = 30000, qty = 10 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(5)
+local frames = ForeverArmourySellTabPage.rows
+local head, first, second
+for _, f in ipairs(frames) do
+  local g = rawget(f, "grid")
+  if g and g.ground.shown then
+    if not head then head = f elseif not first then first = f elseif not second then second = f end
+  end
+end
+check(head and first and second, "the heading and both rows have a ground of their own")
+eq(rawget(head, "lit"), nil, "the heading is not lit by the pointer"); eq(first.lit, true, "a row is")
+eq(#first.grid.seps, 5, "a line between each two of the six columns"); eq(first.grid.seps[1].shown, true, "shown")
+eq(head.cells[1].text, "Item", "the headings as written, not in capitals")
+first.scripts.OnEnter(first); eq(first.grid.glow.shown, true, "the row under the pointer is lit")
+first.scripts.OnLeave(first); eq(first.grid.glow.shown, false, "and not when it has gone")
+local coins = ""
+for _, f in ipairs({ first, second }) do for i = 2, 6 do coins = coins .. (rawget(f.cells[i], "text") or "") .. " " end end
+check(coins:find("1s 39|cffeda55fc|r", 1, true) or coins:find("39|cffeda55fc|r", 1, true), "copper in copper: " .. coins)
+check(coins:find("|cffffd100g|r", 1, true), "gold in gold")
+ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell()
+check(first.shown == false or first.grid.ground.shown == false, "on a page with no table the grid is gone")
+''',
+
 "off: no tab, no searches, nothing heard": r'''
 give(0, 1, 2770, 20)
 market[2770] = { { price = 140, qty = 200 } }

@@ -185,7 +185,7 @@ end
      the rest, the columns of numbers between them as they were. Where the two can't both fit, the Why column keeps
      at least half of what they share, and a row whose words are still too long for its column stands taller, with
      those words on two lines. measure(words) is their width as drawn. ]]
-local GAP, ICON = 14, 30   -- between the Why column and the one before it; the icon and the space after the item's name
+local GAP, ICON = 24, 38   -- between the Why column and the one before it; the icon and the space after the item's name
 function FA.SellFit(rows, width, measure)
   local n, base, need, name = nil, nil, 0, 0
   for _, r in ipairs(rows) do
@@ -611,8 +611,16 @@ local function refresh()
   if v == "rule" then drawRule() end
   local width, viewH = viewSize()
   if v == "sell" or v == "undercut" then
-    if not ruler then ruler = K.text(page, "GameFontHighlightSmall", C.tx); ruler:Hide() end   -- the table's font, to measure its words by
-    FA.SellFit(rows, width, function(words) ruler:SetText(words); return K.textW(ruler, words, 6.2) end)
+    if not ruler then ruler = K.text(page, "GameFontHighlight", C.tx); ruler:Hide() end   -- the table's font, to measure its words by
+    FA.SellFit(rows, width, function(words) ruler:SetText(words); return K.textW(ruler, words, 7) end)
+    -- the table as a grid: every other row on a lighter ground, lines between the rows and the columns
+    local n = 0
+    for _, r in ipairs(rows) do
+      if r.kind == "cells" then
+        r.grid = true
+        if r.header then n = 0 else n = n + 1; r.odd = n % 2 == 1 end
+      end
+    end
   end
   local placed, total = K.layout(rows, width)
   page.content:SetSize(width, math.max(1, total))
@@ -622,13 +630,19 @@ local function refresh()
   page.total = total
   for i, r in ipairs(rows) do
     local f = page.rows[i]
-    if not f then f = K.makeRow(page.content); page.rows[i] = f end
+    if not f then
+      f = K.makeRow(page.content); page.rows[i] = f
+      -- the row of the grid under the pointer is lit
+      f:SetScript("OnEnter", function(self) local g = rawget(self, "grid"); if g and rawget(self, "lit") then g.glow:Show() end end)
+      f:SetScript("OnLeave", function(self) local g = rawget(self, "grid"); if g then g.glow:Hide() end end)
+    end
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", placed[i].x, -placed[i].y)
     f:SetSize(placed[i].w, placed[i].h)
     K.drawRow(f, r, placed[i].w)
     f.click = r.click and function(button) r.click(button, f) end or nil
-    f:EnableMouse(r.click ~= nil)
+    f.lit = (r.grid == true and not r.header) or nil
+    f:EnableMouse(r.click ~= nil or f.lit == true)
     f:Show()
   end
   for i = #rows + 1, #page.rows do page.rows[i]:Hide() end
