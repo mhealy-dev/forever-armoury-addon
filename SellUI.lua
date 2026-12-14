@@ -135,7 +135,7 @@ function PAGE.sell(rows)
     local e = row.e
     local why, tone = row.why, C.mut
     if row.state == "wait" then why = "Not checked yet"
-    elseif row.state == "full" then why = row.up .. " up already: the most your rule allows"
+    elseif row.state == "full" then why, tone = row.up .. " up already: the most your rule allows", C.good   -- green, as Posted: nothing to do for it
     elseif row.state == "sent" then why, tone = "Posted", C.good
     elseif row.state == "hold" then why = row.hold
     elseif row.state == "ask" then why, tone = "Asks first: far under its usual price", C.bad end
