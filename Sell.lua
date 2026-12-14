@@ -22,6 +22,7 @@
        quick   { grey = true, sets = true, kinds = { [item class] = true } } what the quick filters leave out
        skips   { { k = a figure, op = "over" or "under", val = number }, ... } the player's own rules
        view    the tab's page last open
+       cancelKey  the key that cancels the next undercut auction: "CWHEEL" for the wheel with Ctrl held, a key's name, nil
        key     the key that clicks Post (and Cancel) while its page is up: "SWHEEL" for the mouse wheel either way with
                Shift held, "WHEEL" for the wheel alone, a key's name as the game binds it ("F", "ALT-Q"), nil for none
        only    the list the Sell and Undercut pages are narrowed to: a list's name, "" for what is in no list, nil for everything
@@ -206,6 +207,18 @@ function Sell.KeyName()
   return (k == "SWHEEL" and "Shift + mouse wheel") or (k == "WHEEL" and "mouse wheel") or k
 end
 function Sell.KeyIsWheel() local k = Sell.Key(); return k == "WHEEL" or k == "SWHEEL" end
+--[[ The key that cancels the next undercut auction while the Sell or the Undercut page is up: "CWHEEL" (the mouse
+     wheel, up or down, with Ctrl held), a key as the game names it for a binding, or nil. Bound as the Post key is. ]]
+function Sell.CancelKey()
+  local k = data().cancelKey
+  if type(k) == "string" and k ~= "" and #k <= 40 then return k end
+end
+function Sell.SetCancelKey(k) data().cancelKey = (type(k) == "string" and k ~= "") and k:upper():sub(1, 40) or nil end
+function Sell.CancelKeyName()
+  local k = Sell.CancelKey()
+  if not k then return "none" end
+  return k == "CWHEEL" and "Ctrl + mouse wheel" or k
+end
 
 --[[ Whether an item is never offered: "account", "char" or nil. And set: scope "account", "char" or nil for offered again. ]]
 function Sell.Never(id)

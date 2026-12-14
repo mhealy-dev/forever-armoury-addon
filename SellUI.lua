@@ -79,6 +79,21 @@ local function listWords(rows)
   end
 end
 
+--[[ The word for the key that cancels the next undercut auction, on the Sell and the Undercut page: none, the mouse
+     wheel with Ctrl held, or a key the player presses. ]]
+local function cancelWord()
+  return { state.capture == "cancel" and "Cancel key: press one (Esc leaves it as it is)" or ("Cancel key: " .. Sell.CancelKeyName()),
+    Sell.CancelKey() ~= nil or state.capture == "cancel", function(anchor)
+      if state.capture then state.capture = nil; FA.RefreshSell(); return end
+      local key = Sell.CancelKey()
+      FA.SellMenu(anchor, { { "none", "No key", key == nil },
+        { "CWHEEL", "Ctrl + mouse wheel, up or down", key == "CWHEEL" },
+        { "press", "A key: press it next", key ~= nil and key ~= "CWHEEL" } }, function(k)
+        if k == "press" then state.capture = "cancel" elseif k == "none" then Sell.SetCancelKey(nil) else Sell.SetCancelKey(k) end
+      end)
+    end, right = true }
+end
+
 function PAGE.sell(rows)
   local plan, out = Sell.Plan()
   local left, of, running = Sell.Checking()
@@ -87,17 +102,18 @@ function PAGE.sell(rows)
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true }
   -- the key that clicks Post while the page is up: none, the mouse wheel, or one the player presses
-  words[#words + 1] = { state.capture and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
-    Sell.Key() ~= nil or state.capture == true, function(anchor)
+  words[#words + 1] = { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
+    Sell.Key() ~= nil or state.capture == "post", function(anchor)
       if state.capture then state.capture = nil; FA.RefreshSell(); return end
       local key = Sell.Key()
       FA.SellMenu(anchor, { { "none", "No key", key == nil },
         { "SWHEEL", "Shift + mouse wheel, up or down", key == "SWHEEL" },
         { "WHEEL", "Mouse wheel alone (Shift scrolls the list)", key == "WHEEL" },
         { "press", "A key: press it next", key ~= nil and not Sell.KeyIsWheel() } }, function(k)
-        if k == "press" then state.capture = true elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
+        if k == "press" then state.capture = "post" elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
       end)
     end, right = true }
+  words[#words + 1] = cancelWord()
   rows[#rows + 1] = { kind = "words", words = words }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
@@ -176,6 +192,9 @@ function PAGE.undercut(rows)
     return
   end
   local list = Sell.Undercut()
+  local n = 0
+  for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, cancelWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
@@ -372,6 +391,9 @@ function FA.SellBar(v)
     end
     if sum.held > 0 then words[#words + 1] = sum.held .. " held" end
     if sum.wait > 0 then words[#words + 1] = sum.wait .. " not checked" end
+    local beaten = 0
+    for _, row in ipairs(Sell.Undercut()) do if row.cancel then beaten = beaten + 1 end end
+    if beaten > 0 then words[#words + 1] = beaten .. " undercut to cancel" end
     local act, on = Sell.NextText(rows)
     return { sum = table.concat(words, ", "), act = act, on = on, click = Sell.Post }
   elseif v == "undercut" then
@@ -516,17 +538,19 @@ end
 local bound
 --[[ Whether the game still has the key on the Post button. What this part bound can be gone without its doing (the
      game's bindings loaded anew, another addon's binding over it): asked of the game, not only remembered. ]]
-local function held(key)
+local function held(key, button)
   if not key or type(GetBindingAction) ~= "function" then return true end
-  local name = (key == "SWHEEL" and "SHIFT-MOUSEWHEELUP") or (key == "WHEEL" and "MOUSEWHEELUP") or key
+  local name = (key == "SWHEEL" and "SHIFT-MOUSEWHEELUP") or (key == "CWHEEL" and "CTRL-MOUSEWHEELUP") or (key == "WHEEL" and "MOUSEWHEELUP") or key
   local ok, action = pcall(GetBindingAction, name, true)
-  return not ok or (type(action) == "string" and action:find("ForeverArmourySellPost", 1, true) ~= nil)
+  return not ok or (type(action) == "string" and action:find(button, 1, true) ~= nil)
 end
 local function applyKey(anew)
   if not page or not SetOverrideBindingClick or not ClearOverrideBindings then return end
   local v = view()
-  local key = page:IsShown() == true and FA.PartOn("sell") and (v == "sell" or v == "undercut") and not state.capture and Sell.Key() or nil
-  if key == bound and not anew and held(key) then return end
+  local up = page:IsShown() == true and FA.PartOn("sell") and (v == "sell" or v == "undercut") and not state.capture
+  local key, cancel = up and Sell.Key() or nil, up and Sell.CancelKey() or nil
+  local both = (key or "") .. "|" .. (cancel or "")
+  if both == bound and not anew and held(key, "ForeverArmourySellPost") and held(cancel, "ForeverArmourySellCancel") then return end
   if InCombatLockdown and InCombatLockdown() then return end   -- bindings can't change in a fight: at the next redraw after it
   ClearOverrideBindings(page)
   if key == "WHEEL" or key == "SWHEEL" then
@@ -534,7 +558,11 @@ local function applyKey(anew)
     SetOverrideBindingClick(page, true, with .. "MOUSEWHEELUP", "ForeverArmourySellPost", "KEY")
     SetOverrideBindingClick(page, true, with .. "MOUSEWHEELDOWN", "ForeverArmourySellPost", "KEY")
   elseif key then SetOverrideBindingClick(page, true, key, "ForeverArmourySellPost", "KEY") end
-  bound = key
+  if cancel == "CWHEEL" then
+    SetOverrideBindingClick(page, true, "CTRL-MOUSEWHEELUP", "ForeverArmourySellCancel", "KEY")
+    SetOverrideBindingClick(page, true, "CTRL-MOUSEWHEELDOWN", "ForeverArmourySellCancel", "KEY")
+  elseif cancel then SetOverrideBindingClick(page, true, cancel, "ForeverArmourySellCancel", "KEY") end
+  bound = both
 end
 
 local show
@@ -542,7 +570,7 @@ local function refresh()
   if not page or page:IsShown() == false then return end
   if not FA.PartOn("sell") then show(false); return end
   page.menu:Hide()
-  page.catch:SetShown(state.capture == true)
+  page.catch:SetShown(state.capture ~= nil)
   applyKey()
   local v = view()
   for _, b in ipairs(page.views) do b:Light(b.key == v) end
@@ -699,6 +727,10 @@ function FA.HookSellTab()
       -- posts and the wheel alone scrolls; with the wheel alone the Post key, it is the other way about
       local v, key = view(), Sell.Key()
       local held = IsShiftKeyDown ~= nil and IsShiftKeyDown() == true
+      if (v == "sell" or v == "undercut") and Sell.CancelKey() == "CWHEEL" and IsControlKeyDown ~= nil and IsControlKeyDown() == true then
+        Sell.Cancel(); refresh()
+        return
+      end
       if (v == "sell" or v == "undercut") and ((key == "SWHEEL" and held) or (key == "WHEEL" and not held)) then
         if p.bar.act.go then p.bar.act.go() end
         return
@@ -715,8 +747,16 @@ function FA.HookSellTab()
     catch:SetScript("OnKeyDown", function(_, key)
       if type(key) ~= "string" or MODIFIER[key] then return end
       if key ~= "ESCAPE" then
-        Sell.SetKey(((IsAltKeyDown and IsAltKeyDown()) and "ALT-" or "") .. ((IsControlKeyDown and IsControlKeyDown()) and "CTRL-" or "") ..
-          ((IsShiftKeyDown and IsShiftKeyDown()) and "SHIFT-" or "") .. key)
+        local full = ((IsAltKeyDown and IsAltKeyDown()) and "ALT-" or "") .. ((IsControlKeyDown and IsControlKeyDown()) and "CTRL-" or "") ..
+          ((IsShiftKeyDown and IsShiftKeyDown()) and "SHIFT-" or "") .. key
+        -- one key, one thing: given to the one, it is taken from the other
+        if state.capture == "cancel" then
+          Sell.SetCancelKey(full)
+          if Sell.Key() == full then Sell.SetKey(nil) end
+        else
+          Sell.SetKey(full)
+          if Sell.CancelKey() == full then Sell.SetCancelKey(nil) end
+        end
       end
       state.capture = nil
       refresh()
@@ -793,6 +833,26 @@ function FA.HookSellTab()
       if self.go then self.go() end
     end)
     bar.act = act
+    -- The Cancel key's button: nothing to see, a name for the key (and a macro) to click. It takes down the next
+    -- undercut auction from the Sell page as from the Undercut page.
+    local undo = CreateFrame("Button", "ForeverArmourySellCancel", bar)
+    undo:SetSize(1, 1)
+    undo:SetPoint("BOTTOMLEFT", 0, 0)
+    if undo.RegisterForClicks then pcall(undo.RegisterForClicks, undo, "AnyUp", "AnyDown") end
+    local undoLast, undoDown = -1, false
+    undo:SetScript("OnClick", function(_, button, down)
+      local v = view()
+      if not p:IsShown() or not (v == "sell" or v == "undercut") then return end
+      if button == "KEY" then
+        if down == true then undoDown = true
+        elseif undoDown then undoDown = false; return end
+      else
+        local t = GetTime and GetTime() or 0
+        if t - undoLast < 0.15 then return end
+        undoLast = t
+      end
+      Sell.Cancel(); refresh()
+    end)
 
     bar.name = makeEdit(bar, 180)
     bar.name:SetPoint("LEFT", 0, 0)

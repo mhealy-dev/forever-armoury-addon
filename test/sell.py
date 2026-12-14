@@ -423,6 +423,58 @@ eq((FA.SellBar("undercut")).act, "Nothing to cancel", "none left to cancel")
 click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "and a click does nothing")
 ''',
 
+"the Cancel key: Ctrl + wheel or a key takes down the next undercut auction, from the Sell page too": r'''
+owned = {
+  { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 10, buyoutAmount = 400, timeLeftSeconds = 40000 },
+  { auctionID = 3, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 500, timeLeftSeconds = 40000 },
+}
+market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" } }     -- undercut
+market[4306] = { { price = 300, qty = 10 }, { price = 400, qty = 10, own = "me" } }     -- undercut
+market[765] = { { price = 300, qty = 10 }, { price = 500, qty = 5, own = "me" } }       -- undercut
+''' + START + r'''
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+FA.ShowSellTab(true)
+local page, undo = ForeverArmourySellTabPage, ForeverArmourySellCancel
+eq(#Sell.Undercut(), 3, "three undercut")
+eq(Sell.CancelKey(), nil, "no key till one is chosen"); eq(Sell.CancelKeyName(), "none", "none")
+local word = FA.SellRows("sell")[1].words[4]
+eq(word[1], "Cancel key: none", "its word on the Sell page"); eq(FA.SellRows("undercut")[1].words[2][1], "Cancel key: none", "and on the Undercut page")
+check((FA.SellBar("sell")).sum:find("3 undercut to cancel", 1, true), "the Sell page says what is undercut: " .. (FA.SellBar("sell")).sum)
+Sell.SetCancelKey("CWHEEL"); Sell.SetKey("SWHEEL"); FA.RefreshSell()
+eq(Sell.CancelKeyName(), "Ctrl + mouse wheel", "its name")
+eq(bindings["CTRL-MOUSEWHEELUP"], "ForeverArmourySellCancel:KEY", "Ctrl + wheel up cancels"); eq(bindings["CTRL-MOUSEWHEELDOWN"], "ForeverArmourySellCancel:KEY", "and down")
+eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "beside the Post key")
+undo.scripts.OnClick(undo, "KEY", true); undo.scripts.OnClick(undo, "KEY", false)
+eq(#ah.cancels, 1, "a notch off the page, on the Sell page: one cancel")
+undo.scripts.OnClick(undo, "KEY", true); undo.scripts.OnClick(undo, "KEY", false)
+eq(#ah.cancels, 1, "the next waits for the game's answer")
+advance(3)
+ctrl = true; page.scripts.OnMouseWheel(page, 1); ctrl = false
+eq(#ah.cancels, 2, "a notch over the page, with Ctrl: the next one")
+advance(3)
+page.scripts.OnMouseWheel(page, 1)
+eq(#ah.cancels, 2, "the wheel alone cancels nothing")
+ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
+undo.scripts.OnClick(undo, "KEY", false)
+eq(#ah.cancels, 3, "on the Undercut page too, by a click that only comes up")
+advance(3)
+undo.scripts.OnClick(undo, "KEY", true); eq(#ah.cancels, 3, "with none left, nothing")
+ForeverArmouryDB.sell.view = "rule"; FA.RefreshSell()
+eq(next(bindings), nil, "on another page the keys are the game's again")
+undo.scripts.OnClick(undo, "KEY", true); eq(#ah.cancels, 3, "and the button does nothing there")
+-- a key of the player's own; one key does one thing
+ForeverArmouryDB.sell.view = "sell"; FA.RefreshSell()
+Sell.SetKey("F"); FA.RefreshSell()
+FA.SellRows("sell")[1].words[4][3]()
+page.menu.words[3].scripts.OnClick()
+check(FA.SellRows("sell")[1].words[4][1]:find("press one", 1, true), "it waits for a key"); eq(FA.SellRows("sell")[1].words[3][1], "Post key: F", "the Post key's word as it was")
+page.catch.scripts.OnKeyDown(page.catch, "F")
+eq(Sell.CancelKey(), "F", "F cancels now"); eq(Sell.Key(), nil, "and no longer posts")
+eq(bindings.F, "ForeverArmourySellCancel:KEY", "bound"); eq(bindings["CTRL-MOUSEWHEELUP"], nil, "the wheel given back")
+closeHouse(); eq(next(bindings), nil, "the house shut: given back")
+''',
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }
