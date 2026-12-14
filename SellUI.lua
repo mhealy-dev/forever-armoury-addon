@@ -16,7 +16,8 @@ local Sell = FA.Sell
 local K = FA.TabKit
 local C, PAD = K.C, K.PAD
 
-local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" }, { "share", "Share" }, { "settings", "Settings" } }
+local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" }, { "share", "Share" },
+  { "settings", "Settings", hidden = true } }   -- reached by the Keys button of the Sell and the Undercut page
 local IS_VIEW = {}
 for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
 local BAR_H, LABEL_W, LINE_H = 40, 180, 30
@@ -94,6 +95,13 @@ local function cancelWord()
     end, button = true }
 end
 --[[ The word for the key that clicks Post while the Sell page is up: none, the mouse wheel, or one the player presses. ]]
+--[[ The button that opens the Settings page, at the right end of the Sell and the Undercut page's top row: the
+     game's own options gear, small, or the word Keys where the game has no such picture. ]]
+local WHITE = { 1, 1, 1 }   -- a price: white, with its coins' letters in their colours, whose ever it is
+local function keysWord()
+  return { "Keys", true, function() setView("settings"); FA.RefreshSell() end, right = true, button = true,
+    icon = "OptionsIcon-Brown", tip = "Post key and Cancel key" }
+end
 local function postWord()
   return { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
     Sell.Key() ~= nil or state.capture == "post", function(anchor)
@@ -125,6 +133,7 @@ function PAGE.sell(rows)
   local words = {}
   if running or left > 0 then words[#words + 1] = { "Checking prices: " .. (of - left) .. " of " .. of, false }
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
+  words[#words + 1] = keysWord()
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
   words[#words + 1] = scanWord()
   rows[#rows + 1] = { kind = "words", words = words }
@@ -143,8 +152,8 @@ function PAGE.sell(rows)
       cells = {
         { FA.Esc(e.name) .. (row.list and ("  (" .. FA.Esc(row.list) .. ")") or ""), qualityTone(e.quality) },
         { row.state == "full" and "-" or tostring(row.qty) },
-        { row.checked and (row.low and Sell.Money(row.low) or "Nobody") or "-" },
-        { row.price and Sell.Money(row.price) or "-", row.price and C.gold or C.mut },
+        { row.checked and (row.low and Sell.Money(row.low) or "Nobody") or "-", row.checked and row.low and WHITE or C.mut },
+        { row.price and Sell.Money(row.price) or "-", row.price and WHITE or C.mut },
         { row.dep and Sell.Money(row.dep) or "-" },
         { why or "", tone },
       },
@@ -174,7 +183,7 @@ function PAGE.sell(rows)
           { FA.Esc(rec.name), qualityTone(quality) },
           { FA.Ledger.Left(rec) .. " up" },
           { rec.low and Sell.Money(rec.low) or "-", C.bad },
-          { Sell.Money(rec.price) },
+          { Sell.Money(rec.price), WHITE },
           { "-" },
           { row.why or "", row.cancel and C.bad or C.mut },
         } }
@@ -226,7 +235,7 @@ function PAGE.undercut(rows)
   local list = Sell.Undercut()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, scanWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, keysWord(), scanWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
@@ -236,8 +245,8 @@ function PAGE.undercut(rows)
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },
         { tostring(FA.Ledger.Left(rec)) },
-        { Sell.Money(rec.price) },
-        { rec.low and Sell.Money(rec.low) or "-", row.cancel and C.bad or C.mut },
+        { Sell.Money(rec.price), WHITE },
+        { rec.low and Sell.Money(rec.low) or "-", row.cancel and C.bad or (rec.low and WHITE or C.mut) },
         { row.why or "", row.cancel and C.bad or C.mut },
       } }
   end
@@ -364,6 +373,7 @@ function PAGE.rule() end
 
 --[[ The page's settings: the keys that click Post and Cancel, kept off the Sell and Undercut pages. ]]
 function PAGE.settings(rows)
+  rows[#rows + 1] = { kind = "words", words = { { "Keys", false }, { "Back to Sell", true, function() setView("sell"); FA.RefreshSell() end, right = true, button = true } } }
   rows[#rows + 1] = { kind = "words", words = { postWord() } }
   rows[#rows + 1] = { kind = "note", left = "Clicks the Post button while the Sell page is up." }
   rows[#rows + 1] = { kind = "words", words = { cancelWord() } }
@@ -823,12 +833,14 @@ function FA.HookSellTab()
 
     p.views = {}
     local x = 70   -- clear of the auctioneer's portrait
-    for i, v in ipairs(VIEWS) do
-      local b = K.word(p, v[2], function() setView(v[1]); refresh() end)
-      b.key = v[1]
-      b:SetPoint("TOPLEFT", x, -8)
-      x = x + b.w + 18
-      p.views[i] = b
+    for _, v in ipairs(VIEWS) do
+      if not v.hidden then
+        local b = K.word(p, v[2], function() setView(v[1]); refresh() end)
+        b.key = v[1]
+        b:SetPoint("TOPLEFT", x, -8)
+        x = x + b.w + 18
+        p.views[#p.views + 1] = b
+      end
     end
 
     p.view = CreateFrame("Frame", nil, p)   -- what shows of the rows: the rest is cut off

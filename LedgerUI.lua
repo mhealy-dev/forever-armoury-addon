@@ -731,9 +731,25 @@ end
 local GRID = { head = { 0.200, 0.176, 0.145 }, odd = { 0.118, 0.106, 0.092 }, even = { 0.086, 0.078, 0.068 }, line = { 0.255, 0.224, 0.184 }, pad = 6 }
 local BUTTON_PAD = 20   -- a button is this much wider than its words
 
-local function hit(f, i, x, w, h, click, label)
+--[[ Whether the game has a picture of this name in its atlas: one it lacks is never asked for. ]]
+local function hasAtlas(name)
+  if not (name and C_Texture and C_Texture.GetAtlasInfo) then return false end
+  local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+  return ok and info ~= nil
+end
+local function hit(f, i, x, w, h, click, label, icon, tip)
   local b = f.hits[i]
   if not b then b = CreateFrame("Button", nil, f); f.hits[i] = b end
+  b.tip = tip
+  if tip and not rawget(b, "tipped") then   -- what a button with only a picture does, said under the pointer
+    b.tipped = true
+    b:HookScript("OnEnter", function(self)
+      local t = rawget(self, "tip")
+      if t and GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(t, 1, 1, 1); GameTooltip:Show() end
+    end)
+    b:HookScript("OnLeave", function(self) if rawget(self, "tip") and GameTooltip then GameTooltip:Hide() end end)
+  end
+  if rawget(b, "icon") then b.icon:Hide() end
   b:ClearAllPoints()
   b:SetPoint("TOPLEFT", x, label and -3 or 0)
   b:SetSize(w, label and 22 or h)
@@ -741,8 +757,13 @@ local function hit(f, i, x, w, h, click, label)
   if label then   -- drawn as a button, with its own words
     if not rawget(b, "label") then b.label = text(b, "GameFontHighlightSmall", C.hi); if b.label.SetWordWrap then b.label:SetWordWrap(false) end end
     dress(b)
-    b.label:SetText(label); b.label:Show(); b.edge:Show(); b.face:Show()
+    b.label:SetText(icon and "" or label); b.label:Show(); b.edge:Show(); b.face:Show()
     b:Light(true)
+    if icon then   -- a small square button with the game's own picture on it
+      if not rawget(b, "icon") then b.icon = b:CreateTexture(nil, "OVERLAY"); b.icon:SetPoint("CENTER"); b.icon:SetSize(14, 14) end
+      pcall(b.icon.SetAtlas, b.icon, icon)
+      b.icon:Show()
+    end
   elseif rawget(b, "dressed") then b.label:Hide(); b.edge:Hide(); b.face:Hide() end
   b:Show()
 end
@@ -772,10 +793,12 @@ local function drawRow(f, r, width)
       fs:SetWidth(0)
       fs:SetText(wd[1])
       local w = textW(fs, wd[1], 6.2) + (wd.button and BUTTON_PAD or 0)
+      local icon = wd.button and hasAtlas(wd.icon) and wd.icon or nil   -- without the picture, its word
+      if icon then w = 22 end
       local at = wd.right and (rx - w) or x
       if wd.right then rx = at - (wd.button and 8 or 18) end
       if wd.button then   -- a word that does something, drawn as a button
-        hit(f, i, at, w, 24, wd[3], wd[1])
+        hit(f, i, at, w, 24, wd[3], wd[1], icon, wd.tip)
         if not wd.right then x = x + w + 8 end
       else
       local tone = wd[2] and C.hi or C.mut
