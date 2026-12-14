@@ -35,7 +35,7 @@ FA.Sell = Sell
 local Ledger = FA.Ledger
 
 Sell.GAP = 1            -- seconds between two searches
-Sell.FRESH = 300        -- a price checked this long ago is not asked again by opening the tab
+Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14

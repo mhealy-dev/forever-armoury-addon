@@ -68,7 +68,7 @@ local function listWords(rows)
   local lists = Sell.Lists()
   if #lists == 0 then return end
   local only = Sell.Only()
-  local function pick(name) return function() Sell.SetOnly(name); scroll = 0; Sell.Check(false); FA.RefreshSell() end end
+  local function pick(name) return function() Sell.SetOnly(name); scroll = 0; FA.RefreshSell() end end
   local all = { { "All", only == nil, pick(nil) } }
   for _, l in ipairs(lists) do all[#all + 1] = { FA.Esc(l.name), only == l.name, pick(l.name) } end
   all[#all + 1] = { "No list", only == "", pick("") }
@@ -252,7 +252,7 @@ function PAGE.lists(rows)
     rows[#rows + 1] = { kind = "head", left = FA.Esc(l.name), right = count(#ids, "item", "items") }
     rows[#rows + 1] = { kind = "words", words = {
       { next(l.rule) ~= nil and "Its own price rule" or "Give it a price rule", next(l.rule) ~= nil, function() state.ruleList = i; setView("rule"); FA.RefreshSell() end },
-      { "Sell only this list", Sell.Only() == l.name, function() Sell.SetOnly(l.name); setView("sell"); Sell.Check(false); FA.RefreshSell() end },
+      { "Sell only this list", Sell.Only() == l.name, function() Sell.SetOnly(l.name); setView("sell"); FA.RefreshSell() end },
       { "Remove the list", false, function() Sell.RemoveList(i); state.ruleList = nil; FA.RefreshSell() end, right = true },
     } }
     for _, id in ipairs(ids) do
@@ -688,7 +688,7 @@ show = function(on)
     if K.ledgerTab() then deselect(K.ledgerTab()) end
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, tab) end
     Sell.ReadBags()
-    Sell.Check(false)
+    -- no price is asked for here: only Check prices, clicked, asks
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end   -- for Undercut: the auctions as they are now
     refresh()
     applyKey(true)   -- the Post key bound afresh each time the page comes up
