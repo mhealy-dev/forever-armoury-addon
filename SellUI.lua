@@ -16,7 +16,7 @@ local Sell = FA.Sell
 local K = FA.TabKit
 local C, PAD = K.C, K.PAD
 
-local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" }, { "share", "Share" } }
+local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" }, { "rule", "Price rule" }, { "lists", "Lists" }, { "filters", "Filters" }, { "share", "Share" }, { "settings", "Settings" } }
 local IS_VIEW = {}
 for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
 local BAR_H, LABEL_W, LINE_H = 40, 180, 30
@@ -79,8 +79,8 @@ local function listWords(rows)
   end
 end
 
---[[ The word for the key that cancels the next undercut auction, on the Sell and the Undercut page: none, the mouse
-     wheel with Ctrl held, or a key the player presses. ]]
+--[[ The word for the key that cancels the next undercut auction, on the Settings page: none, the mouse wheel with
+     Ctrl held, or a key the player presses. ]]
 local function cancelWord()
   return { state.capture == "cancel" and "Cancel key: press one (Esc leaves it as it is)" or ("Cancel key: " .. Sell.CancelKeyName()),
     Sell.CancelKey() ~= nil or state.capture == "cancel", function(anchor)
@@ -91,7 +91,21 @@ local function cancelWord()
         { "press", "A key: press it next", key ~= nil and key ~= "CWHEEL" } }, function(k)
         if k == "press" then state.capture = "cancel" elseif k == "none" then Sell.SetCancelKey(nil) else Sell.SetCancelKey(k) end
       end)
-    end, right = true, button = true }
+    end, button = true }
+end
+--[[ The word for the key that clicks Post while the Sell page is up: none, the mouse wheel, or one the player presses. ]]
+local function postWord()
+  return { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
+    Sell.Key() ~= nil or state.capture == "post", function(anchor)
+      if state.capture then state.capture = nil; FA.RefreshSell(); return end
+      local key = Sell.Key()
+      FA.SellMenu(anchor, { { "none", "No key", key == nil },
+        { "SWHEEL", "Shift + mouse wheel, up or down", key == "SWHEEL" },
+        { "WHEEL", "Mouse wheel alone (Shift scrolls the list)", key == "WHEEL" },
+        { "press", "A key: press it next", key ~= nil and not Sell.KeyIsWheel() } }, function(k)
+        if k == "press" then state.capture = "post" elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
+      end)
+    end, button = true }
 end
 --[[ Scan undercuts: the price of every auction the character has up is checked now, by the Ledger, and the auctions
      themselves read afresh. While it runs the button says how many items are left. ]]
@@ -112,19 +126,6 @@ function PAGE.sell(rows)
   if running or left > 0 then words[#words + 1] = { "Checking prices: " .. (of - left) .. " of " .. of, false }
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
-  -- the key that clicks Post while the page is up: none, the mouse wheel, or one the player presses
-  words[#words + 1] = { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
-    Sell.Key() ~= nil or state.capture == "post", function(anchor)
-      if state.capture then state.capture = nil; FA.RefreshSell(); return end
-      local key = Sell.Key()
-      FA.SellMenu(anchor, { { "none", "No key", key == nil },
-        { "SWHEEL", "Shift + mouse wheel, up or down", key == "SWHEEL" },
-        { "WHEEL", "Mouse wheel alone (Shift scrolls the list)", key == "WHEEL" },
-        { "press", "A key: press it next", key ~= nil and not Sell.KeyIsWheel() } }, function(k)
-        if k == "press" then state.capture = "post" elseif k == "none" then Sell.SetKey(nil) else Sell.SetKey(k) end
-      end)
-    end, right = true, button = true }
-  words[#words + 1] = cancelWord()
   words[#words + 1] = scanWord()
   rows[#rows + 1] = { kind = "words", words = words }
   listWords(rows)
@@ -225,7 +226,7 @@ function PAGE.undercut(rows)
   local list = Sell.Undercut()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, cancelWord(), scanWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, scanWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
@@ -360,6 +361,14 @@ function PAGE.share(rows)
 end
 
 function PAGE.rule() end
+
+--[[ The page's settings: the keys that click Post and Cancel, kept off the Sell and Undercut pages. ]]
+function PAGE.settings(rows)
+  rows[#rows + 1] = { kind = "words", words = { postWord() } }
+  rows[#rows + 1] = { kind = "note", left = "Clicks the Post button while the Sell page is up." }
+  rows[#rows + 1] = { kind = "words", words = { cancelWord() } }
+  rows[#rows + 1] = { kind = "note", left = "Cancels the next undercut auction while the Sell or the Undercut page is up." }
+end
 
 function FA.SellRows(v)
   local rows = {}

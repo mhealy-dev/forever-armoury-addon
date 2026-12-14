@@ -438,8 +438,11 @@ FA.ShowSellTab(true); Sell.Check(false)
 local page, undo = ForeverArmourySellTabPage, ForeverArmourySellCancel
 eq(#Sell.Undercut(), 3, "three undercut")
 eq(Sell.CancelKey(), nil, "no key till one is chosen"); eq(Sell.CancelKeyName(), "none", "none")
-local word = FA.SellRows("sell")[1].words[4]
-eq(word[1], "Cancel key: none", "its word on the Sell page"); eq(FA.SellRows("undercut")[1].words[2][1], "Cancel key: none", "and on the Undercut page")
+local word = FA.SellRows("settings")[3].words[1]
+eq(word[1], "Cancel key: none", "its word on the Settings page")
+for _, v in ipairs({ "sell", "undercut" }) do
+  for _, w in ipairs(FA.SellRows(v)[1].words) do check(not w[1]:find(" key:", 1, true), "no key's word on the " .. v .. " page") end
+end
 check((FA.SellBar("sell")).sum:find("3 undercut to cancel", 1, true), "the Sell page says what is undercut: " .. (FA.SellBar("sell")).sum)
 Sell.SetCancelKey("CWHEEL"); Sell.SetKey("SWHEEL"); FA.RefreshSell()
 eq(Sell.CancelKeyName(), "Ctrl + mouse wheel", "its name")
@@ -466,9 +469,9 @@ undo.scripts.OnClick(undo, "KEY", true); eq(#ah.cancels, 3, "and the button does
 -- a key of the player's own; one key does one thing
 ForeverArmouryDB.sell.view = "sell"; FA.RefreshSell()
 Sell.SetKey("F"); FA.RefreshSell()
-FA.SellRows("sell")[1].words[4][3]()
+FA.SellRows("settings")[3].words[1][3]()
 page.menu.words[3].scripts.OnClick()
-check(FA.SellRows("sell")[1].words[4][1]:find("press one", 1, true), "it waits for a key"); eq(FA.SellRows("sell")[1].words[3][1], "Post key: F", "the Post key's word as it was")
+check(FA.SellRows("settings")[3].words[1][1]:find("press one", 1, true), "it waits for a key"); eq(FA.SellRows("settings")[1].words[1][1], "Post key: F", "the Post key's word as it was")
 page.catch.scripts.OnKeyDown(page.catch, "F")
 eq(Sell.CancelKey(), "F", "F cancels now"); eq(Sell.Key(), nil, "and no longer posts")
 eq(bindings.F, "ForeverArmourySellCancel:KEY", "bound"); eq(bindings["CTRL-MOUSEWHEELUP"], nil, "the wheel given back")
@@ -492,16 +495,16 @@ eq(cellRows(), 0, "and none in the table")
 -- somebody undercuts the copper; the Ledger's own check is minutes away
 market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" } }
 advance(5); eq(#Sell.Undercut(), 0, "not known yet")
-local scan = FA.SellRows("sell")[1].words[5]
+local scan = FA.SellRows("sell")[1].words[3]
 eq(scan[1], "Scan undercuts", "the button"); eq(scan.button, true, "drawn as one")
-eq(FA.SellRows("undercut")[1].words[3][1], "Scan undercuts", "on the Undercut page too")
+eq(FA.SellRows("undercut")[1].words[2][1], "Scan undercuts", "on the Undercut page too")
 local sentBefore, queried = #ah.sent, ah.queried
 scan[3]()
 eq(ah.queried, queried + 1, "the auctions are read afresh")
-check(FA.SellRows("sell")[1].words[5][1]:find("Scanning undercuts: 2 left", 1, true), "it says how far it has to go: " .. FA.SellRows("sell")[1].words[5][1])
+check(FA.SellRows("sell")[1].words[3][1]:find("Scanning undercuts: 2 left", 1, true), "it says how far it has to go: " .. FA.SellRows("sell")[1].words[3][1])
 advance(4)
 eq(#ah.sent, sentBefore + 2, "both items asked about, a second apart")
-eq(FA.SellRows("sell")[1].words[5][1], "Scan undercuts", "done")
+eq(FA.SellRows("sell")[1].words[3][1], "Scan undercuts", "done")
 local list = Sell.Undercut()
 eq(#list, 1, "the copper is undercut now"); eq(list[1].rec.id, 2770, "the copper")
 local row
@@ -512,12 +515,12 @@ eq(row.cells[4][1], "2s", "its price"); eq(row.cells[6][1], "Undercut by 20c", "
 -- with the Ledger's own checks off, the button still scans
 FA.Ledger.SetChecks(false)
 market[4306] = { { price = 300, qty = 10 }, { price = 400, qty = 10, own = "me" } }
-FA.SellRows("sell")[1].words[5][3](); advance(4)
+FA.SellRows("sell")[1].words[3][3](); advance(4)
 eq(#Sell.Undercut(), 2, "asked for, it runs once"); eq(FA.Ledger.CheckLeft(), 0, "and stops")
 local was = #ah.sent; advance(700); eq(#ah.sent, was, "nothing more is asked with the checks off")
 -- the words that act are buttons
 local w = FA.SellRows("sell")[1].words
-for i = 2, 5 do eq(w[i].button, true, "a button: " .. w[i][1]) end
+for i = 2, 3 do eq(w[i].button, true, "a button: " .. w[i][1]) end
 eq(w[1].button, nil, "what only says something is not")
 check(rawget(ForeverArmourySellPost, "dressed") == true, "Post is drawn as a button")
 ''',
@@ -606,11 +609,11 @@ local page, post
 openHouse(); FA.ShowSellTab(true); Sell.Check(false); advance(6)
 page, post = ForeverArmourySellTabPage, ForeverArmourySellPost
 eq(next(bindings), nil, "no key till one is chosen")
-local word = FA.SellRows("sell")[1].words[3]
+local word = FA.SellRows("settings")[1].words[1]
 eq(word[1], "Post key: none", "the word for it")
 Sell.SetKey("WHEEL"); FA.RefreshSell()
 eq(bindings.MOUSEWHEELUP, "ForeverArmourySellPost:KEY", "the wheel up clicks Post"); eq(bindings.MOUSEWHEELDOWN, "ForeverArmourySellPost:KEY", "and down")
-eq(FA.SellRows("sell")[1].words[3][1], "Post key: mouse wheel", "the word says so")
+eq(FA.SellRows("settings")[1].words[1][1], "Post key: mouse wheel", "the word says so")
 post.scripts.OnClick(post, "KEY", true); advance(0.3)
 eq(#ah.posts, 1, "a notch of the wheel, off the page: a post")
 page.scripts.OnMouseWheel(page, 1); advance(0.3)
@@ -624,9 +627,9 @@ eq(next(bindings), nil, "on another page the wheel is the game's again")
 ForeverArmouryDB.sell.view = "sell"; FA.RefreshSell()
 check(bindings.MOUSEWHEELUP ~= nil, "and back on the Sell page it is Post's")
 -- a key of the player's own
-FA.SellRows("sell")[1].words[3][3]()   -- the menu; then "A key: press it next"
+FA.SellRows("settings")[1].words[1][3]()   -- the menu; then "A key: press it next"
 ForeverArmourySellTabPage.menu.words[4].scripts.OnClick()
-check(FA.SellRows("sell")[1].words[3][1]:find("press one", 1, true), "it waits for a key"); eq(next(bindings), nil, "bound to nothing meanwhile")
+check(FA.SellRows("settings")[1].words[1][1]:find("press one", 1, true), "it waits for a key"); eq(next(bindings), nil, "bound to nothing meanwhile")
 page.catch.scripts.OnKeyDown(page.catch, "LSHIFT")
 eq(Sell.Key(), "WHEEL", "Shift alone is not a key")
 alt = true; page.catch.scripts.OnKeyDown(page.catch, "F"); alt = false
