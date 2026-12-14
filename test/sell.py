@@ -535,6 +535,26 @@ eq(w[1].button, nil, "what only says something is not")
 check(rawget(ForeverArmourySellPost, "dressed") == true, "Post is drawn as a button")
 ''',
 
+"Cancel stands beside Post on the Sell page while an auction is undercut": r"""
+owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 180, qty = 50 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); advance(1)
+local page = ForeverArmourySellTabPage
+eq((FA.SellBar("sell")).also, nil, "nothing undercut that is known of: no Cancel button")
+check(rawget(page.bar.also, "shown") == false, "and none drawn")
+fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+eq(#Sell.Undercut(), 1, "undercut")
+local bar = FA.SellBar("sell")
+check(bar.also and bar.also:find("^Cancel "), "a Cancel button's words on the Sell page: " .. tostring(bar.also))
+check(bar.short and bar.short:find("1 to cancel", 1, true), "and the sum in fewer words for a narrow bar: " .. tostring(bar.short))
+FA.RefreshSell()
+local also = page.bar.also
+check(rawget(also, "shown") ~= false and rawget(also, "dressed") == true, "drawn as a button beside Post")
+also.scripts.OnClick(also, "LeftButton", false); advance(3)
+eq(#ah.cancels, 1, "a click of it takes the undercut auction down, from the Sell page")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

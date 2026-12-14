@@ -429,7 +429,9 @@ function FA.SellRuleLines()
 end
 
 --[[ What the bar along the bottom says and does on a page: { sum = words at its left, act = the button's words,
-     on = whether a click does anything, click }. ]]
+     on = whether a click does anything, click }. On the Sell page, with an undercut auction to take down, a second
+     button beside Post: also = its words, alsoOn, alsoClick; and short = the sum in fewer words, for when the two
+     buttons leave no room for all of it. ]]
 function FA.SellBar(v)
   v = IS_VIEW[v] and v or view()
   if v == "sell" then
@@ -441,11 +443,21 @@ function FA.SellBar(v)
     end
     if sum.held > 0 then words[#words + 1] = sum.held .. " held" end
     if sum.wait > 0 then words[#words + 1] = sum.wait .. " not checked" end
-    local beaten = 0
-    for _, row in ipairs(Sell.Undercut()) do if row.cancel then beaten = beaten + 1 end end
+    local beaten, under = 0, Sell.Undercut()
+    for _, row in ipairs(under) do if row.cancel then beaten = beaten + 1 end end
     if beaten > 0 then words[#words + 1] = beaten .. " undercut to cancel" end
     local act, on = Sell.NextText(rows)
-    return { sum = table.concat(words, ", "), act = act, on = on, click = Sell.Post }
+    local bar = { sum = table.concat(words, ", "), act = act, on = on, click = Sell.Post }
+    if beaten > 0 then   -- Cancel beside Post: the next undercut auction comes down without leaving the page
+      bar.also, bar.alsoOn = Sell.CancelText(under)
+      bar.alsoClick = Sell.Cancel
+      local short = {}
+      if sum.post > 0 then short[#short + 1] = sum.post .. " to post" end
+      if sum.held > 0 then short[#short + 1] = sum.held .. " held" end
+      short[#short + 1] = beaten .. " to cancel"
+      bar.short = table.concat(short, ", ")
+    end
+    return bar
   elseif v == "undercut" then
     local rows = Sell.Undercut()
     local n = 0
@@ -564,8 +576,16 @@ local function drawBar(v)
   if acting then
     setWord(bar.act, b.act, b.on)
     bar.act.go = b.click   -- a click always asks: what it may do is settled then, not by how the button was last drawn
-    bar.sum:SetWidth(math.max(40, (viewSize()) - bar.act.w - 24))
-  else bar.sum:SetWidth((viewSize())) end
+    local room = (viewSize()) - bar.act.w - 24
+    bar.also:SetShown(b.also ~= nil)
+    if b.also then
+      setWord(bar.also, b.also, b.alsoOn)
+      bar.also.go = b.alsoClick
+      room = room - bar.also.w - 8
+      if K.textW(bar.sum, b.sum, 6.4) > room then bar.sum:SetText(b.short) end   -- never cut short: said in fewer words
+    end
+    bar.sum:SetWidth(math.max(40, room))
+  else bar.also:Hide(); bar.sum:SetWidth((viewSize())) end
   local listing, ruling = v == "lists", v == "filters"
   bar.name:SetShown(listing); bar.addList:SetShown(listing); bar.nameHint:SetShown(listing and bar.name:GetText() == "")
   for _, x in ipairs({ bar.skipSay, bar.skipK, bar.skipOp, bar.skipVal, bar.skipAdd }) do x:SetShown(ruling) end
@@ -901,6 +921,17 @@ function FA.HookSellTab()
     end)
     K.dress(act)
     bar.act = act
+    -- Cancel, beside Post on the Sell page while an auction of the character's is undercut
+    local also = CreateFrame("Button", nil, bar)
+    also.label = K.text(also, "GameFontHighlight", C.mut)
+    also.label:SetPoint("LEFT")
+    if also.label.SetWordWrap then also.label:SetWordWrap(false) end
+    also:SetSize(60, 20)
+    also:SetPoint("RIGHT", act, "LEFT", -8, 0)
+    also:SetScript("OnClick", function(self) if p:IsShown() and self.go then self.go(); refresh() end end)
+    K.dress(also)
+    also:Hide()
+    bar.also = also
     -- The Cancel key's button: nothing to see, a name for the key (and a macro) to click. It takes down the next
     -- undercut auction from the Sell page as from the Undercut page.
     local undo = CreateFrame("Button", "ForeverArmourySellCancel", bar)
