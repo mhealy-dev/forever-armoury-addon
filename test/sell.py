@@ -357,7 +357,7 @@ for _ = 1, 5 do click("ForeverArmourySellPost"); advance(1) end
 eq(#ah.posts, 1, "however many clicks, no more go up")
 local said
 for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Furious Falchion" then said = r.cells end end
-eq(said[6][1], "1 up: your rule's limit", "the row says why"); eq(said[2][1], "-", "and posts none")
+eq(said[6][1], "1 up: limit 1", "the row says why"); eq(said[2][1], "-", "and posts none")
 check(said[3][2] == said[4][2] and said[4][2][1] == 1 and said[4][2][2] == 1 and said[4][2][3] == 1, "the lowest and your price in the same white")
 check(said[6][2] and math.abs(said[6][2][1] - 0.549) < 0.001 and math.abs(said[6][2][2] - 0.749) < 0.001, "in green, as a posted row: nothing to do for it")
 -- a fresh look at the house says the same: the auction is this character's
