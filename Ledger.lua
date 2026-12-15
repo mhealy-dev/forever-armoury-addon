@@ -595,6 +595,33 @@ local function lowestByVersion(count, get, suffix)
   end
   return lows
 end
+--[[ A search's answer read in the order the game gives it, which is the order the auctions sell in: for each of the
+     character's own auctions there (by its auction id), how many of other sellers' items stand ahead of it. A seller
+     at the same price who came later stands ahead. Of an item with versions only the same version counts; another
+     character of the account's is not counted. { [auctionID] = items ahead }. ]]
+local function aheadOf(count, get, suffix)
+  local ahead, by = {}, {}
+  for i = 1, count or 0 do
+    local r = get(i)
+    if r then
+      local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
+      ahead[s] = ahead[s] or 0
+      if r.containsOwnerItem then
+        if r.auctionID then by[r.auctionID] = ahead[s] end
+      elseif not r.containsAccountItem then
+        ahead[s] = ahead[s] + (tonumber(r.quantity) or 1)
+      end
+    end
+  end
+  return by
+end
+--[[ What a search found of where the character's auctions of an item stand: rec.ahead = other sellers' items that sell
+     before it, nil for an auction the answer didn't hold. ]]
+local function standings(itemID, by)
+  for _, rec in ipairs(data().auctions) do
+    if rec.id == itemID and not rec.out then rec.ahead = by[rec.a] end
+  end
+end
 local function lowestOther(count, get)
   local low
   for i = 1, count or 0 do
@@ -700,7 +727,9 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
     if AH and AH.GetNumCommoditySearchResults and a then
-      Ledger.Seen(a, lowestOther(AH.GetNumCommoditySearchResults(a), function(i) return AH.GetCommoditySearchResultInfo(a, i) end))
+      local get = function(i) return AH.GetCommoditySearchResultInfo(a, i) end
+      Ledger.Seen(a, lowestOther(AH.GetNumCommoditySearchResults(a), get))
+      standings(a, aheadOf(AH.GetNumCommoditySearchResults(a), get))
     end
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
@@ -709,6 +738,7 @@ function Ledger.OnEvent(event, a, b, c)
       local lows = lowestByVersion(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end, s)
       -- no level and no version: the Sell page's search (or the Ledger's own), every version of the item at once
       if s == 0 and (a.itemLevel or 0) == 0 then Ledger.SeenAll(a.itemID, lows) else Ledger.Seen(a.itemID, lows[s], s) end
+      standings(a.itemID, aheadOf(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end, s))
     end
   end
 end

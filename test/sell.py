@@ -808,6 +808,32 @@ for _, r in ipairs(FA.SellRows("sell")) do if r.undercut then n = n + 1 end end
 eq(n, 2, "both are in the Sell page's undercut list")
 """,
 
+"the search's own order says who sells first: other sellers' items ahead of an auction is undercut": r"""
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 },
+  { auctionID = 3, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 140, timeLeftSeconds = 40000 } }
+-- at the same price as each: ahead of the mageroyal (they came later), behind the peacebloom (they came first)
+market[2447] = { { price = 200, qty = 7 }, { price = 200, qty = 20, own = "me", auction = 1 }, { price = 250, qty = 50 } }
+market[765] = { { price = 300, qty = 5, own = "me", auction = 2 }, { price = 300, qty = 9 } }
+-- an alt of the account's ahead is nobody ahead
+market[2770] = { { price = 140, qty = 4, own = "acct" }, { price = 140, qty = 5, own = "me", auction = 3 }, { price = 150, qty = 9 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+FA.Ledger.CheckNow(); advance(6)
+local function of(id) for _, r in ipairs(Sell.Undercut()) do if r.rec.id == id then return r end end end
+local royal = of(2447)
+eq(royal.rec.ahead, 7, "seven of another seller's ahead of the mageroyal")
+check(royal.cancel == true and royal.why == "Matched by a later seller", "matched and behind in the order: undercut, at the first look")
+local bloom = of(765)
+eq(bloom.rec.ahead, 0, "nothing ahead of the peacebloom")
+check(bloom.cancel == false and bloom.why == "Matched: yours sells first", "matched and first in the order: left up, and says why")
+eq(of(2770), nil, "the ore: only an alt at its price, nobody under it")
+-- the other seller's sold: nothing ahead any more
+market[2447] = { { price = 200, qty = 20, own = "me", auction = 1 }, { price = 250, qty = 50 } }
+FA.Ledger.CheckNow(); advance(6)
+eq(of(2447), nil, "the mageroyal is the cheapest again")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

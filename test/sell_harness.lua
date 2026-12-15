@@ -153,12 +153,12 @@ C_AuctionHouse = {
   GetNumCommoditySearchResults = function(id) return #listed(id) end,
   GetCommoditySearchResultInfo = function(id, i)
     local r = listed(id)[i]
-    return r and { itemID = id, unitPrice = r.price, quantity = r.qty, containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct" }
+    return r and { itemID = id, unitPrice = r.price, quantity = r.qty, auctionID = r.auction, containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct" }
   end,
   GetNumItemSearchResults = function(key) return #listed(key.itemID, (key.itemSuffix or 0) ~= 0 and key.itemSuffix or nil) end,
   GetItemSearchResultInfo = function(key, i)
     local r = listed(key.itemID, (key.itemSuffix or 0) ~= 0 and key.itemSuffix or nil)[i]
-    return r and { buyoutAmount = r.price, quantity = r.qty, itemKey = { itemID = key.itemID, itemSuffix = r.suffix or 0 },
+    return r and { buyoutAmount = r.price, quantity = r.qty, auctionID = r.auction, itemKey = { itemID = key.itemID, itemSuffix = r.suffix or 0 },
       containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct" }
   end,
   CalculateCommodityDeposit = function(_, hours, qty) return qty * hours end,

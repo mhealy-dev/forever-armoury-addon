@@ -955,9 +955,13 @@ function Sell.Undercut()
       local row = { rec = rec, standing = standing, by = by, cancel = false }
       -- A seller at the same price who came after is sold before this auction: that is being undercut. They came
       -- after when the auction went up under everybody's price, or was once seen with nobody at its price.
-      local later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a))
+      -- The search's own order says who sells first (rec.ahead: other sellers' items ahead of this auction); where
+      -- the answer didn't hold the auction, the two signs above stand in.
+      local later
+      if rec.ahead ~= nil then later = standing == "matched" and rec.ahead > 0
+      else later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a)) end
       if later then row.standing, row.matched = "undercut", true end
-      if standing == "matched" and not later then row.why = "Matched by another seller"
+      if standing == "matched" and not later then row.why = rec.ahead == 0 and "Matched: yours sells first" or "Matched by another seller"
       elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Scan undercuts"
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
