@@ -135,8 +135,13 @@ local function scanWord()
     if not FA.PartOn("ledger") then FA.Print("The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on."); return end
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
     if FA.Ledger.CheckNow() == 0 then FA.Print("You have no auctions up to scan.") end
+    setView("undercut")   -- to the list of what is up, where each auction shows how it stands as its price comes in
     FA.RefreshSell()
   end, right = true, button = true }
+end
+--[[ Check prices: the price of everything in the bags is asked for now, and the page turns to the list of them. ]]
+local function checkWord()
+  return { "Check prices", true, function() setView("sell"); Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
 end
 
 function PAGE.sell(rows)
@@ -146,7 +151,7 @@ function PAGE.sell(rows)
   if running or left > 0 then words[#words + 1] = { "Checking prices: " .. (of - left) .. " of " .. of, false }
   else words[#words + 1] = { count(#plan, "item", "items") .. " to sell", false } end
   words[#words + 1] = keysWord()
-  words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
+  words[#words + 1] = checkWord()
   words[#words + 1] = scanWord()
   words[#words + 1] = skipsWord()
   rows[#rows + 1] = { kind = "words", words = words }
@@ -262,7 +267,7 @@ function PAGE.undercut(rows)
   local list, fine = Sell.Undercut(), Sell.Fine()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel, " .. #fine .. " not undercut", false }, keysWord(), scanWord(), skipsWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel, " .. #fine .. " not undercut", false }, keysWord(), checkWord(), scanWord(), skipsWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Checked" }, { "Why" } } }
   for _, row in ipairs(list) do

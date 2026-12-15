@@ -509,7 +509,7 @@ market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" 
 advance(5); eq(#Sell.Undercut(), 0, "not known yet")
 local scan = FA.SellRows("sell")[1].words[4]
 eq(scan[1], "Scan undercuts", "the button"); eq(scan.button, true, "drawn as one")
-eq(FA.SellRows("undercut")[1].words[3][1], "Scan undercuts", "on the Undercut page too")
+eq(FA.SellRows("undercut")[1].words[4][1], "Scan undercuts", "on the Undercut page too")
 local sentBefore, queried = #ah.sent, ah.queried
 scan[3]()
 eq(ah.queried, queried + 1, "the auctions are read afresh")
@@ -759,6 +759,24 @@ local page = ForeverArmourySellTabPage
 local drawn
 for _, fr in ipairs(page.rows) do if rawget(fr, "mark") then drawn = true end end
 check(drawn == true, "a mark is drawn")
+""",
+
+"Scan undercuts turns to the list of what is up, Check prices to the list of the bags": r"""
+give(0, 1, 2770, 20)
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 140, qty = 200 } }
+market[2447] = { { price = 180, qty = 50 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+eq(FA.db.sell.view, "sell", "the Sell page first")
+local function word(v, label) for _, w in ipairs(FA.SellRows(v)[1].words) do if w[1] == label then return w end end end
+word("sell", "Scan undercuts")[3](); advance(5)
+eq(FA.db.sell.view, "undercut", "Scan undercuts: the list of the auctions that are up")
+eq(#ah.sent, 1, "their prices asked for"); eq(#Sell.Undercut(), 1, "and the undercut one found")
+check(word("undercut", "Check prices") ~= nil, "Check prices is on that page too")
+word("undercut", "Check prices")[3](); advance(5)
+eq(FA.db.sell.view, "sell", "Check prices: back to the list of the bags")
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "with their prices checked")
 """,
 
 "Undercut: an auction the game won't cancel is passed over": r'''
