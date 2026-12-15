@@ -779,6 +779,35 @@ eq(FA.db.sell.view, "sell", "Check prices: back to the list of the bags")
 eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "with their prices checked")
 """,
 
+"a match by a seller who came later is undercut; one that may have been there first is not": r"""
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 },
+  { auctionID = 3, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 140, timeLeftSeconds = 40000 } }
+market[2447] = { { price = 250, qty = 50 } }
+market[765] = { { price = 300, qty = 5 } }
+market[2770] = { { price = 140, qty = 5 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+Sell.SetLead(3)   -- the ore went up under everybody else's price
+FA.Ledger.CheckNow(); advance(6)
+local function of(id) for _, r in ipairs(Sell.Undercut()) do if r.rec.id == id then return r end end end
+eq(of(2447), nil, "the mageroyal: nobody at its price")
+local bloom = of(765)
+check(bloom and bloom.cancel == false and bloom.why == "Matched by another seller", "matched at the first look: who was first is not known, so it is left")
+local ore = of(2770)
+check(ore and ore.cancel == true and ore.matched == true and ore.standing == "undercut", "matched, and it went up under everybody: the other came later, so it is undercut")
+eq(ore.why, "Matched by a later seller", "and says so"); eq(ore.price, 139, "to go up again a copper under")
+-- somebody now posts at the mageroyal's price: it was seen clear, so they came after
+market[2447] = { { price = 200, qty = 10 }, { price = 250, qty = 50 } }
+FA.Ledger.CheckNow(); advance(6)
+local royal = of(2447)
+check(royal and royal.cancel == true and royal.why == "Matched by a later seller", "matched after it was seen clear: undercut")
+check((FA.SellBar("undercut")).act:find("^Cancel "), "and Cancel offers it")
+local n = 0
+for _, r in ipairs(FA.SellRows("sell")) do if r.undercut then n = n + 1 end end
+eq(n, 2, "both are in the Sell page's undercut list")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

@@ -461,7 +461,8 @@ function Ledger.Seen(itemID, low, suffix)
     if rec.id == itemID and not rec.out and ((rec.k and rec.k[3]) or 0) == suffix then   -- "of the Eagle" is not "of the Monkey"
       rec.checks, rec.low, rec.ck = (rec.checks or 0) + 1, low, time()
       -- at the same price is counted with cheaper: a buyer has the other seller's to take as well as this one
-      if low and low > 0 and low <= rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time() end
+      if low and low > 0 and low <= rec.price then rec.under = (rec.under or 0) + 1; rec.ucAt = rec.ucAt or time()
+      else rec.clr = true end   -- seen with nobody at its price or under: whoever is there later came after it
     end
   end
 end

@@ -89,6 +89,9 @@ function Sell.Init()
   for field in pairs(s.rule) do if Sell.DEFAULT[field] == nil then s.rule[field] = nil end end
   if type(s.ask) ~= "number" or s.ask ~= s.ask then s.ask = 50 end
   s.ask = math.max(0, math.min(100, math.floor(s.ask + 0.5)))
+  -- auctions put up under everybody else's price, by auction id -> when: a seller at the same price came later
+  if type(s.lead) ~= "table" then s.lead = {} end
+  for a, t in pairs(s.lead) do if type(a) ~= "number" or type(t) ~= "number" or time() - t > 3 * 86400 then s.lead[a] = nil end end
   if type(s.lists) ~= "table" then s.lists = {} end
   for i = #s.lists, 1, -1 do
     local l = s.lists[i]
@@ -907,7 +910,8 @@ function Sell.Post()
   -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
   -- take for the player's own act: with no answer in time, the item is offered again and the player told.
   sentN = sentN + 1
-  sent = { key = e.key, name = e.name, price = row.price, qty = row.qty, n = sentN }
+  sent = { key = e.key, name = e.name, price = row.price, qty = row.qty, n = sentN,
+    lead = row.low == nil or row.price < row.low }   -- under everybody else's: whoever matches it comes after
   local mine = sentN
   C_Timer.After(Sell.WAIT + 0.1, function()
     if not (sent and sent.n == mine) then return end
@@ -949,7 +953,11 @@ function Sell.Undercut()
     local standing, by = Ledger.Standing(rec)
     if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
-      if standing == "matched" then row.why = "Matched by another seller"
+      -- A seller at the same price who came after is sold before this auction: that is being undercut. They came
+      -- after when the auction went up under everybody's price, or was once seen with nobody at its price.
+      local later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a))
+      if later then row.standing, row.matched = "undercut", true end
+      if standing == "matched" and not later then row.why = "Matched by another seller"
       elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Scan undercuts"
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
@@ -957,7 +965,7 @@ function Sell.Undercut()
         local vendor = tonumber((select(11, itemInfo(rec.id))))
         local p = Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
         if p.hold then row.why = "Left up: lowest under floor"
-        else row.cancel, row.why, row.price = true, "Undercut by " .. Sell.Money(by), p.price end
+        else row.cancel, row.why, row.price = true, later and "Matched by a later seller" or ("Undercut by " .. Sell.Money(by)), p.price end
       end
       if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped" end
       rows[#rows + 1] = row
@@ -973,6 +981,8 @@ end
 --[[ The character's auctions that are up and not in Sell.Undercut's list: { { rec, standing = "cheapest", "version" or
      nil (its price not checked yet), old = true when the check is long past }, ... }, by name. With that list they
      are every auction the character has up, each with how it stands. ]]
+function Sell.Lead(a) return a ~= nil and data().lead[a] ~= nil end
+function Sell.SetLead(a) if a then data().lead[a] = time() end end
 function Sell.Fine()
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
@@ -1104,6 +1114,7 @@ function Sell.OnEvent(event, a)
     if type(a) == "table" and a.itemID and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults then Sell.ItemResults(a) end
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
     waitTill = 0
+    if sent and sent.lead and type(a) == "number" then Sell.SetLead(a) end
     if sent then
       -- the auction just put up is the player's own lowest: what is left of the item matches it
       local scan = scans[sent.key]
