@@ -729,6 +729,11 @@ local function dress(b)
   return b
 end
 local GRID = { head = { 0.200, 0.176, 0.145 }, odd = { 0.118, 0.106, 0.092 }, even = { 0.086, 0.078, 0.068 }, line = { 0.255, 0.224, 0.184 }, pad = 6 }
+--[[ A row's mark, in a narrow column of its own at the table's left (r.marks: the table has the column; r.mark: this
+     row's): the game's own ready-check pictures and its alert sign. ]]
+local MARK_W = 24
+local MARKS = { ok = { atlas = "UI-LFG-ReadyMark" }, no = { atlas = "UI-LFG-DeclineMark" }, wait = { atlas = "UI-LFG-PendingMark" },
+  warn = { file = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" } }
 local BUTTON_PAD = 20   -- a button is this much wider than its words
 
 --[[ Whether the game has a picture of this name in its atlas: one it lacks is never asked for. ]]
@@ -774,6 +779,7 @@ local function drawRow(f, r, width)
   f.drawn = 0
   for i = 1, 7 do if f.dayBg[i] then f.dayBg[i]:Hide(); f.dayText[i]:Hide() end end
   f.arrow:Hide(); f.arrow:ClearAllPoints()
+  if rawget(f, "mark") then f.mark:Hide() end
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
@@ -781,6 +787,7 @@ local function drawRow(f, r, width)
   if grid then   -- a row last drawn as part of a grid: its ground, lines and bigger letters are taken off
     grid.ground:Hide(); grid.under:Hide(); grid.glow:Hide()
     for _, s in ipairs(grid.seps) do s:Hide() end
+    if grid.lead then grid.lead:Hide() end
     for _, cell in ipairs(f.cells) do if cell.SetFontObject then cell:SetFontObject("GameFontHighlightSmall") end end
   end
   for _, fs in ipairs({ f.left, f.right, f.big }) do fs:SetWidth(0) end   -- as wide as its words, unless this kind of row says otherwise
@@ -819,8 +826,17 @@ local function drawRow(f, r, width)
     return
   end
   if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
-    local x = 0
+    local lead = r.marks and MARK_W or 0   -- the marks' column, before the item
+    local cw = width - lead
+    local x = lead
     local g = r.grid == true
+    local m = r.marks and not r.header and MARKS[r.mark]
+    if m and (m.file or hasAtlas(m.atlas)) then
+      if not rawget(f, "mark") then f.mark = f:CreateTexture(nil, "ARTWORK"); f.mark:SetSize(14, 14) end
+      f.mark:ClearAllPoints(); f.mark:SetPoint("TOPLEFT", (MARK_W - 14) / 2, g and -5 or -4)
+      if m.file then f.mark:SetTexture(m.file) else pcall(f.mark.SetAtlas, f.mark, m.atlas) end
+      f.mark:Show()
+    end
     if g then
       --[[ A table drawn as a grid (r.grid): every other row on a lighter ground (r.odd), the heading on a band of
            its own, a line under each row and between the columns, bigger letters, and the words clear of the lines. ]]
@@ -834,9 +850,14 @@ local function drawRow(f, r, width)
       paint(grid.ground, r.header and GRID.head or r.odd and GRID.odd or GRID.even)
       paint(grid.under, GRID.line)
       grid.ground:Show(); grid.under:Show()
-      local sx = 0
+      local sx = lead
+      if lead > 0 then   -- the line between the marks and the items
+        if not grid.lead then grid.lead = f:CreateTexture(nil, "BORDER"); FA.Hair(grid.lead, "w") end
+        paint(grid.lead, GRID.line)
+        grid.lead:ClearAllPoints(); grid.lead:SetPoint("TOPLEFT", lead, 0); grid.lead:SetPoint("BOTTOMLEFT", lead, 0); grid.lead:Show()
+      elseif grid.lead then grid.lead:Hide() end
       for i = 1, #r.cells - 1 do
-        sx = sx + r.cols[i] * width
+        sx = sx + r.cols[i] * cw
         local s = grid.seps[i]
         if not s then s = f:CreateTexture(nil, "BORDER"); FA.Hair(s, "w"); grid.seps[i] = s end
         paint(s, GRID.line)
@@ -844,7 +865,7 @@ local function drawRow(f, r, width)
       end
     end
     for i, cell in ipairs(r.cells) do
-      local fs, w = f.cells[i], r.cols[i] * width
+      local fs, w = f.cells[i], r.cols[i] * cw
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
@@ -871,7 +892,7 @@ local function drawRow(f, r, width)
       fs:Show()
       x = x + w
     end
-    if r.icon then f.icon:SetPoint("TOPLEFT", g and GRID.pad or 0, g and -4 or -3); f.icon:SetTexture(r.icon); f.icon:Show() end
+    if r.icon then f.icon:SetPoint("TOPLEFT", lead + (g and GRID.pad or 0), g and -4 or -3); f.icon:SetTexture(r.icon); f.icon:Show() end
     if r.header then f.rule:SetPoint("BOTTOMLEFT", 0, 1); f.rule:SetPoint("BOTTOMRIGHT", 0, 1); f.rule:Show() end
     if r.bar then
       f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
@@ -1804,7 +1825,7 @@ FA.PlaceLedgerTab = placeTab
 
 --[[ What the Ledger tab is drawn with, for the addon's other tab in the auction house (SellUI.lua): the colours, the
      words that are controls, the rows and their layout, and the other tabs there are. ]]
-FA.TabKit = { GRID = GRID, dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
+FA.TabKit = { GRID = GRID, MARK_W = MARK_W, dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
   layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
   ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
 

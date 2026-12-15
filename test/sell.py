@@ -711,6 +711,56 @@ FA.ShowSellTab(false); advance(400)
 check(#ah.sent > was, "the tab left: the Ledger's own checks go on")
 """,
 
+"marks: each row says how its item stands, and the Undercut page lists every auction with when it was checked": r"""
+give(0, 1, 2770, 20); give(0, 2, 4306, 10); give(0, 3, 765, 5)
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 1210, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 2, buyoutAmount = 900, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 140, qty = 200 } }
+market[2447] = { { price = 180, qty = 50 } }
+market[1210] = { { price = 950, qty = 10 } }
+market[765] = { { price = 300, qty = 10 } }
+""" + START + r"""
+Sell.Set(nil, "suggest", false)
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+local function sellRow(name) for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == name then return r end end end
+local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == name then return r end end end
+eq(sellRow("Copper Ore").mark, "wait", "not checked yet: a question mark")
+-- the Undercut page before a scan: every auction, none checked
+local head
+for _, r in ipairs(FA.SellRows("undercut")) do if r.header then head = r end end
+eq(head.cells[5][1], "Checked", "a column for when the price was checked"); eq(#head.cells, 6, "six columns")
+local a = underRow(FA.SellRows("undercut")[3].cells[1][1])
+eq(a.mark, "wait", "not checked: a question mark"); eq(a.cells[5][1], "-", "never checked"); check(a.cells[6][1]:find("Not checked yet", 1, true), "and says so")
+-- Scan undercuts
+FA.Ledger.CheckNow(); advance(6)
+local under, fine
+for _, r in ipairs(Sell.Undercut()) do under = r.rec.name end
+for _, r in ipairs(Sell.Fine()) do fine = r.rec.name end
+check(under ~= nil and fine ~= nil, "one undercut, one fine")
+local u, f = underRow(under), underRow(fine)
+eq(u.mark, "no", "undercut: a cross"); eq(u.cells[5][1], "now", "checked just now")
+eq(f.mark, "ok", "nobody under it: a tick"); eq(f.fine, true, "fine"); check(f.cells[6][1]:find("nobody is under you", 1, true), "and says so: " .. f.cells[6][1])
+check(FA.SellRows("undercut")[1].words[1][1]:find("1 auction to cancel, 1 not undercut", 1, true), "the count of each: " .. FA.SellRows("undercut")[1].words[1][1])
+advance(200)
+eq(underRow(fine).cells[5][1], "3 min", "how long ago")
+-- the Sell page's marks
+Sell.Check(true); advance(6)
+eq(sellRow("Copper Ore").mark, nil, "ready to post: no mark")
+eq(sellRow("Silk Cloth").mark, "no", "held: a cross")
+Sell.SkipNext()
+eq(sellRow("Copper Ore").mark, "warn", "skipped: a warning")
+click("ForeverArmourySellPost")
+local sent
+for _, r in ipairs(FA.SellRows("sell")) do if r.state == "sent" then sent = r end end
+check(sent ~= nil and sent.mark == "ok", "just posted: a tick")
+-- drawn: the table has the column, and a marked row its picture's place
+FA.RefreshSell()
+local page = ForeverArmourySellTabPage
+local drawn
+for _, fr in ipairs(page.rows) do if rawget(fr, "mark") then drawn = true end end
+check(drawn == true, "a mark is drawn")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

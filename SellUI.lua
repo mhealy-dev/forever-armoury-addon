@@ -46,7 +46,7 @@ local function count(n, one, many) return n == 1 and ("1 " .. one) or (n .. " " 
 
 --[[ ---- the pages' rows ---- ]]
 local SELL_COLS = { 0.30, 0.08, 0.13, 0.14, 0.10, 0.25 }
-local UNDER_COLS = { 0.34, 0.08, 0.15, 0.15, 0.28 }
+local UNDER_COLS = { 0.30, 0.07, 0.13, 0.13, 0.10, 0.27 }
 local PAGE = {}
 
 local function itemMenu(e)
@@ -100,6 +100,10 @@ end
 --[[ The button that opens the Settings page, at the right end of the Sell and the Undercut page's top row: the
      game's own options gear, small, or the word Keys where the game has no such picture. ]]
 local WHITE = { 1, 1, 1 }   -- a price: white, with its coins' letters in their colours, whose ever it is
+--[[ A row's mark, by how its item stands: a tick for what is up (just posted, or as many up as its rule allows), a
+     cross for what is held back, a warning for what was skipped or asks first, a question mark for what has no
+     price yet; none for what is ready to post. ]]
+local MARK = { sent = "ok", full = "ok", hold = "no", skip = "warn", ask = "warn", wait = "wait" }
 local function keysWord()
   return { "Keys", true, function() setView("settings"); FA.RefreshSell() end, right = true, button = true,
     icon = "OptionsIcon-Brown", tip = "Post key and Cancel key" }
@@ -158,7 +162,7 @@ function PAGE.sell(rows)
     elseif row.state == "sent" then why, tone = "Posted", C.good
     elseif row.state == "hold" then why = row.hold
     elseif row.state == "ask" then why, tone = "Asks first: far under its usual price", C.bad end
-    rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = e.icon or false, item = e, state = row.state,
+    rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = e.icon or false, item = e, state = row.state, mark = MARK[row.state],
       cells = {
         { FA.Esc(e.name) .. (row.list and ("  (" .. FA.Esc(row.list) .. ")") or ""), qualityTone(e.quality) },
         { (row.state == "full" or row.state == "skip") and "-" or tostring(row.qty) },
@@ -188,7 +192,7 @@ function PAGE.sell(rows)
     for _, row in ipairs(beaten) do
       local rec = row.rec
       local _, icon, quality = itemName(rec.id)
-      rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = icon or false, undercut = rec,
+      rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = icon or false, undercut = rec, mark = row.skip and "warn" or "no",
         cells = {
           { FA.Esc(rec.name), qualityTone(quality) },
           { FA.Ledger.Left(rec) .. " up" },
@@ -242,25 +246,44 @@ function PAGE.undercut(rows)
     rows[#rows + 1] = { kind = "note", left = "The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on." }
     return
   end
-  local list = Sell.Undercut()
+  local list, fine = Sell.Undercut(), Sell.Fine()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, keysWord(), scanWord(), skipsWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel, " .. #fine .. " not undercut", false }, keysWord(), scanWord(), skipsWord() } }
   listWords(rows)
-  rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
+  rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Checked" }, { "Why" } } }
   for _, row in ipairs(list) do
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
     rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, cancel = row.cancel,
+      mark = row.skip and "warn" or row.old and "wait" or row.cancel and "no" or nil,   -- undercut and to come down: a cross
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },
         { tostring(FA.Ledger.Left(rec)) },
         { Sell.Money(rec.price), WHITE },
         { rec.low and Sell.Money(rec.low) or "-", row.cancel and C.bad or (rec.low and WHITE or C.mut) },
+        { Sell.Ago(rec.ck) },
         { row.why or "", row.cancel and C.bad or C.mut },
       } }
   end
-  if #list == 0 then rows[#rows + 1] = { kind = "note", left = "None of your auctions is undercut, as far as their prices have been checked." } end
+  -- the rest of what is up: fine as far as its price was checked (a tick), or not checked yet (a question mark)
+  for _, row in ipairs(fine) do
+    local rec = row.rec
+    local _, icon, quality = itemName(rec.id)
+    local good = row.standing ~= nil and not row.old
+    local why = row.standing == nil and "Not checked yet: Scan undercuts" or row.old and "Its price was checked long ago: Scan undercuts"
+      or row.standing == "version" and "The cheapest of its version (another version is cheaper)" or "The cheapest: nobody is under you"
+    rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = good and "ok" or "wait",
+      cells = {
+        { FA.Esc(rec.name), qualityTone(quality) },
+        { tostring(FA.Ledger.Left(rec)) },
+        { Sell.Money(rec.price), WHITE },
+        { rec.low and Sell.Money(rec.low) or (row.standing and "Nobody" or "-"), rec.low and WHITE or C.mut },
+        { Sell.Ago(rec.ck) },
+        { why, good and C.good or C.mut },
+      } }
+  end
+  if #list == 0 and #fine == 0 then rows[#rows + 1] = { kind = "note", left = "You have no auctions up." } end
 end
 
 function PAGE.lists(rows)
@@ -670,12 +693,12 @@ local function refresh(auto)
   local width, viewH = viewSize()
   if v == "sell" or v == "undercut" then
     if not ruler then ruler = K.text(page, "GameFontHighlight", C.tx); ruler:Hide() end   -- the table's font, to measure its words by
-    FA.SellFit(rows, width, function(words) ruler:SetText(words); return K.textW(ruler, words, 7) end)
+    FA.SellFit(rows, width - K.MARK_W, function(words) ruler:SetText(words); return K.textW(ruler, words, 7) end)
     -- the table as a grid: every other row on a lighter ground, lines between the rows and the columns
     local n = 0
     for _, r in ipairs(rows) do
       if r.kind == "cells" then
-        r.grid = true
+        r.grid, r.marks = true, true
         if r.header then n = 0 else n = n + 1; r.odd = n % 2 == 1 end
       end
     end

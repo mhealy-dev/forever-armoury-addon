@@ -970,6 +970,33 @@ function Sell.Undercut()
   end)
   return rows
 end
+--[[ The character's auctions that are up and not in Sell.Undercut's list: { { rec, standing = "cheapest", "version" or
+     nil (its price not checked yet), old = true when the check is long past }, ... }, by name. With that list they
+     are every auction the character has up, each with how it stands. ]]
+function Sell.Fine()
+  local rows = {}
+  if not FA.PartOn("ledger") then return rows end
+  local only = Sell.Only()
+  for _, rec in ipairs(Ledger.Live(char())) do
+    local standing = Ledger.Standing(rec)
+    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) then
+      rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
+    end
+  end
+  table.sort(rows, function(x, y)
+    if x.rec.name ~= y.rec.name then return x.rec.name < y.rec.name end
+    return (x.rec.a or 0) < (y.rec.a or 0)
+  end)
+  return rows
+end
+--[[ How long ago an auction's price was checked, in a few letters: "now", "4 min", "2 h"; "-" when it never was. ]]
+function Sell.Ago(t)
+  if not t then return "-" end
+  local s = math.max(0, time() - t)
+  if s < 60 then return "now" end
+  if s < 3600 then return math.floor(s / 60) .. " min" end
+  return math.floor(s / 3600) .. " h"
+end
 --[[ Skipping, for the session: an item is passed over by Post, an auction by Cancel, till the game is left or
      reloaded or the skips are dropped. Sell.SkipNext and Sell.SkipCancel skip what the next click would act on. ]]
 function Sell.Passed(key) return passed[key] == true end
