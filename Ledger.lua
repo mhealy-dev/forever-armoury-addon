@@ -491,12 +491,27 @@ end
      have gone by. The answers come back as the same events a search of the player's does. Off with Ledger.SetChecks(false). ]]
 Ledger.CHECK_GAP, Ledger.CHECK_EVERY = 3, 300
 function Ledger.ChecksOn() return data().checks ~= false end
+--[[ A weapon or a piece of armour. These don't sell in the order they were put up (a buyer picks the one he wants),
+     so where an auction of one stands says nothing: the undercut scan leaves them out, as Auctionator's does. ]]
+function Ledger.IsGear(id)
+  local class
+  local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+  if instant then local ok, _, _, _, _, _, c = pcall(instant, id); if ok then class = c end end
+  if class == nil then
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then local ok, c = pcall(function() return (select(12, info(id))) end); if ok then class = c end end
+  end
+  local W = Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2
+  local A = Enum and Enum.ItemClass and Enum.ItemClass.Armor or 4
+  return class == W or class == A
+end
 local function due()
   local list, ch, t, keys, had = data().auctions, Ledger.Char(), time(), {}, {}
   for i = #list, 1, -1 do
     local rec = list[i]
     local one = rec.k and (rec.id .. ":" .. (rec.k[3] or 0))
-    if rec.ch == ch and not rec.out and rec.k and not had[one] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY) then
+    if rec.ch == ch and not rec.out and rec.k and not had[one] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY)
+      and not (forced and Ledger.IsGear(rec.id)) then   -- the scan the player asked for: not weapons or armour
       had[one] = true
       keys[#keys + 1] = { itemID = rec.k[1], itemLevel = rec.k[2], itemSuffix = rec.k[3], battlePetSpeciesID = rec.k[4] }
     end

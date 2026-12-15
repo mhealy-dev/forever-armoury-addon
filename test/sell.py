@@ -834,6 +834,28 @@ FA.Ledger.CheckNow(); advance(6)
 eq(of(2447), nil, "the mageroyal is the cheapest again")
 """,
 
+"weapons and armour are left out of the undercut scan": r"""
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 2565, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 90000, timeLeftSeconds = 40000 } }
+market[2447] = { { price = 180, qty = 50 } }
+market[2565] = { { price = 50000, qty = 1 } }
+""" + START + r"""
+check(FA.Ledger.IsGear(2565), "a weapon is gear"); check(not FA.Ledger.IsGear(2447), "a herb is not")
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+eq(FA.Ledger.CheckNow(), 1, "one item to scan: the herb, not the weapon"); advance(6)
+eq(#ah.sent, 1, "one search"); eq(ah.sent[1].id, 2447, "for the herb")
+eq(#Sell.Undercut(), 1, "the herb undercut"); eq(Sell.Undercut()[1].rec.id, 2447, "only it")
+local rod
+for _, r in ipairs(Sell.Fine()) do if r.rec.id == 2565 then rod = r end end
+check(rod and rod.gear == true, "the weapon is listed with the rest, as gear")
+local row
+for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == "Rod of Molten Fire" then row = r end end
+eq(row.cells[6][1], "Gear: not scanned", "its row says so"); eq(row.mark, nil, "with no mark"); eq(row.cells[5][1], "-", "and no time checked")
+-- a price of it the Ledger learnt some other way still offers no cancel
+FA.Ledger.Seen(2565, 50000, 0)
+eq(#Sell.Undercut(), 1, "still only the herb"); check(not (FA.SellBar("undercut")).act:find("Rod", 1, true), "Cancel does not offer the weapon")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

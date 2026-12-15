@@ -951,7 +951,7 @@ function Sell.Undercut()
   local only = Sell.Only()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing, by = Ledger.Standing(rec)
-    if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
+    if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) and not Ledger.IsGear(rec.id) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
       -- A seller at the same price who came after is sold before this auction: that is being undercut. They came
       -- after when the auction went up under everybody's price, or was once seen with nobody at its price.
@@ -993,8 +993,10 @@ function Sell.Fine()
   local only = Sell.Only()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing = Ledger.Standing(rec)
-    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) then
-      rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
+    local gear = Ledger.IsGear(rec.id)   -- weapons and armour: listed, never scanned or offered for cancelling
+    if (gear or (standing ~= "undercut" and standing ~= "matched")) and not cancelled[rec.a] and shownIn(rec.id, only) then
+      rows[#rows + 1] = { rec = rec, standing = standing, gear = gear or nil,
+        old = not gear and standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
     end
   end
   table.sort(rows, function(x, y)

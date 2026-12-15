@@ -288,16 +288,16 @@ function PAGE.undercut(rows)
   for _, row in ipairs(fine) do
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
-    local good = row.standing ~= nil and not row.old
-    local why = row.standing == nil and "Not checked: Scan undercuts" or row.old and "Stale price: Scan undercuts"
+    local good = row.standing ~= nil and not row.old and not row.gear
+    local why = row.gear and "Gear: not scanned" or row.standing == nil and "Not checked: Scan undercuts" or row.old and "Stale price: Scan undercuts"
       or row.standing == "version" and "Cheapest of its version" or "Cheapest"
-    rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = good and "ok" or "wait",
+    rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = (not row.gear) and (good and "ok" or "wait") or nil,
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },
         { tostring(FA.Ledger.Left(rec)) },
         { Sell.Money(rec.price), WHITE },
-        { rec.low and Sell.Money(rec.low) or (row.standing and "Nobody" or "-"), rec.low and WHITE or C.mut },
-        { Sell.Ago(rec.ck) },
+        { row.gear and "-" or rec.low and Sell.Money(rec.low) or (row.standing and "Nobody" or "-"), (rec.low and not row.gear) and WHITE or C.mut },
+        { row.gear and "-" or Sell.Ago(rec.ck) },
         { why, good and C.good or C.mut },
       } }
   end
