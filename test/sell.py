@@ -545,7 +545,7 @@ openHouse(); FA.ShowSellTab(true); advance(1)
 local page = ForeverArmourySellTabPage
 eq((FA.SellBar("sell")).also, nil, "nothing undercut that is known of: no Cancel button")
 check(rawget(page.bar.also, "shown") == false, "and none drawn")
-fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+fire("OWNED_AUCTIONS_UPDATED"); advance(2); FA.Ledger.CheckNow(); advance(5)   -- Scan undercuts: on the Post tab prices are checked when asked
 eq(#Sell.Undercut(), 1, "undercut")
 local bar = FA.SellBar("sell")
 check(bar.also and bar.also:find("^Cancel "), "a Cancel button's words on the Sell page: " .. tostring(bar.also))
@@ -693,6 +693,22 @@ eq(row.why, "Nobody is selling this version: the item's usual price, any version
 Sell.Set(nil, "aloneUsual", 120)
 row = Sell.Plan()[1]
 eq(row.price, 36000, "a share of it, by the rule"); check(row.why:find("120% of the item's usual price, any version", 1, true), "said so: " .. row.why)
+""",
+
+"the Ledger's own checks wait while the Post tab is up, so Post is not dimmed by them": r"""
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2447] = { { price = 180, qty = 50 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(60)
+eq(#ah.sent, 0, "with the Post tab up the Ledger asks no price of its own")
+eq(#Sell.Undercut(), 0, "so nothing is known to be undercut yet")
+FA.Ledger.CheckNow(); advance(5)
+eq(#ah.sent, 1, "Scan undercuts still asks"); eq(#Sell.Undercut(), 1, "and finds it")
+local was = #ah.sent
+advance(700)
+eq(#ah.sent, was, "and nothing more is asked while the tab stays up")
+FA.ShowSellTab(false); advance(400)
+check(#ah.sent > was, "the tab left: the Ledger's own checks go on")
 """,
 
 "Undercut: an auction the game won't cancel is passed over": r'''

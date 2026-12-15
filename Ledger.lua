@@ -522,6 +522,12 @@ function Ledger.Quiet()
   end
   return true
 end
+--[[ The Post tab is up: the Ledger's own checks wait. The game takes no post or cancel while a search is out, so a
+     search every few seconds would have the Post button going dim under the player's hand; there the prices are
+     checked when the player asks (Scan undercuts), not otherwise. ]]
+local function posting()
+  return type(ForeverArmourySellTabPage) == "table" and ForeverArmourySellTabPage.IsShown and ForeverArmourySellTabPage:IsShown() == true
+end
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
   if not (open.auction and (Ledger.ChecksOn() or forced) and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
@@ -536,7 +542,7 @@ function Ledger.PlanChecks()
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
     local was = forced
     if #queue == 0 then forced = false end
-    if #queue > 0 and Ledger.Quiet() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+    if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
       if (key.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
         -- an item with versions: asked as the Sell page asks, every version at once, so a cheaper other one is seen
