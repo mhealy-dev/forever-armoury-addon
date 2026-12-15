@@ -327,6 +327,11 @@ local function auctionById(auctionID, ch)
     if list[i].a == auctionID and list[i].ch == ch then return list[i] end
   end
 end
+--[[ How one of the character's auctions ended ("sold", "expired", "cancelled"), nil while it is up or not known. ]]
+function Ledger.Ended(auctionID)
+  local rec = auctionID and auctionById(auctionID, Ledger.Char())
+  return rec and rec.out or nil
+end
 setDeposit = function(auctionID, amount)
   local rec = auctionById(auctionID, Ledger.Char())
   if rec then rec.dep = amount else lastDeposit = amount end

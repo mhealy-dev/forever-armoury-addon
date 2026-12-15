@@ -895,6 +895,28 @@ for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and r.fine ~
 check(fine and fine.click == nil, "a row that is fine does nothing when clicked")
 """,
 
+"an auction cancelled is no longer counted as up": r"""
+give(0, 1, 15215, 1); give(0, 2, 15215, 1); give(0, 3, 2770, 40)
+market[15215] = { { price = 50000, qty = 1 } }
+market[2770] = { { price = 140, qty = 200 }, { price = 139, qty = 20, own = "me" } }
+owned = { { auctionID = 5, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 139, timeLeftSeconds = 40000 } }
+""" + START + r"""
+Sell.AddList("Swords"); Sell.SetList(15215, 1); Sell.Set(1, "most", 1)
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2); Sell.Check(false); advance(4)
+Sell.SetOnly("Swords"); click("ForeverArmourySellPost"); advance(1)
+local sword = rowOf((Sell.Plan()), "Furious Falchion")
+eq(sword.up, 1, "one sword up"); eq(sword.state, "full", "the limit of one is met")
+-- it is cancelled: not up any more, whatever the last price check saw
+fire("AUCTION_CANCELED", 9000 + #ah.posts); advance(1)
+sword = rowOf((Sell.Plan()), "Furious Falchion")
+eq(sword.up, 0, "none up after the cancel"); check(sword.state ~= "full", "and it is offered again: " .. tostring(sword.state))
+-- a stack of ore cancelled comes off the row of its price
+Sell.SetOnly(nil)
+eq(rowOf((Sell.Plan()), "Copper Ore").up, 20, "twenty ore up")
+fire("AUCTION_CANCELED", 5); advance(1)
+eq(rowOf((Sell.Plan()), "Copper Ore").up, 0, "none after its cancel")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }

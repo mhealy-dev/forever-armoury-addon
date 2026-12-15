@@ -570,8 +570,13 @@ function Sell.Facts(e, rule)
   if scan then
     local need = math.max(1, rule.bait or 1)
     for _, r in ipairs(scan.rows) do
-      if r.own == "me" then up = up + (r.n or r.qty or 1) end
-      if r.own == "me" or (r.own == "acct" and rule.own) then
+      -- one of the player's own that has since come down (cancelled, sold, run out) is up no longer: it is not
+      -- counted, nor matched
+      local down = r.own == "me" and r.a ~= nil and (gone[r.a] or cancelled[r.a] or (FA.PartOn("ledger") and Ledger.Ended(r.a) ~= nil))
+      if down then
+      elseif r.own == "me" then up = up + (r.n or r.qty or 1) end
+      if down then
+      elseif r.own == "me" or (r.own == "acct" and rule.own) then
         if not mine or r.price < mine then mine = r.price end
       elseif not low then
         got, last = got + r.qty, r.price
@@ -813,7 +818,8 @@ function Sell.ItemResults(key)
       local suffix = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or key.itemSuffix or 0
       by[suffix] = by[suffix] or {}
       local own = ownOf(r)
-      by[suffix][#by[suffix] + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (r.quantity or 1) or nil }
+      by[suffix][#by[suffix] + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (r.quantity or 1) or nil,
+        a = own == "me" and r.auctionID or nil }   -- which auction: so it stops counting once it comes down
     end
   end
   for _, e in ipairs(have) do
@@ -1126,13 +1132,34 @@ function Sell.OnEvent(event, a)
     if sent then
       -- the auction just put up is the player's own lowest: what is left of the item matches it
       local scan = scans[sent.key]
-      if scan then scan.rows[#scan.rows + 1] = { price = sent.price, qty = sent.qty, own = "me", n = sent.qty, post = sent.n }; sortRows(scan.rows) end
+      if scan then scan.rows[#scan.rows + 1] = { price = sent.price, qty = sent.qty, own = "me", n = sent.qty, post = sent.n, a = type(a) == "number" and a or nil }; sortRows(scan.rows) end
       sent = nil
       redraw()
     end
   elseif event == "AUCTION_CANCELED" then
     waitTill = 0
-    if a then gone[a] = true end
+    if a then
+      gone[a] = true
+      -- A stackable item's auctions are one row a price, with no auction named: what was cancelled is taken off it.
+      local rec
+      for _, r in ipairs(FA.PartOn("ledger") and Ledger.Auctions(nil, char()) or {}) do if r.a == a then rec = r end end
+      if rec then
+        local n = Ledger.Left(rec)
+        for _, e in ipairs(have) do
+          local scan = e.commodity and e.id == rec.id and scans[e.key]
+          if scan then
+            for i = #scan.rows, 1, -1 do
+              local r = scan.rows[i]
+              if r.own == "me" and r.a == nil and r.price == rec.price then
+                r.n, r.qty = (r.n or r.qty or 0) - n, (r.qty or 0) - n
+                if r.qty <= 0 then table.remove(scan.rows, i) elseif r.n <= 0 then r.own, r.n = nil, nil end
+                break
+              end
+            end
+          end
+        end
+      end
+    end
   elseif event == "AUCTION_HOUSE_POST_ERROR" then
     waitTill, gameAsks, posted, sent = 0, nil, {}, nil
   end
