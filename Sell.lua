@@ -48,11 +48,12 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      floor: "none", "fixed" (floorFixed copper), "vendor" (the vendor's price and floorVendor hundredths more) or
      "usual" (floorUsual hundredths of the usual price). under, when the lowest is below the floor: "hold", "floor" or
      "usual". alone, when nobody else sells it: "usual" (aloneUsual hundredths of the usual price) or "fixed"
-     (aloneFixed copper). own: the account's other characters' auctions are matched, not undercut. bait: the first
+     (aloneFixed copper). suggest: with nobody selling it and no price history, it goes up at the price the game's own
+     Sell page suggests (Sell.Suggested) rather than being held. own: the account's other characters' auctions are matched, not undercut. bait: the first
      this many items for sale are passed over. hours: 1, 2 or 3 of Sell.HOURS. keep: this many stay in the bags.
      most: no more than this many are up at once, counting the character's auctions of it that are up already (0: no limit). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
-  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, own = true, bait = 1, hours = 3, keep = 0, most = 0 }
+  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, suggest = true, own = true, bait = 1, hours = 3, keep = 0, most = 0 }
 local CHOICE = {
   cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
@@ -65,7 +66,7 @@ local WHOLE = { cutAmount = true, floorFixed = true, aloneFixed = true, bait = t
      things or copper), true or false. ]]
 local function fit(field, value)
   if CHOICE[field] then return CHOICE[field][value] and value or nil end
-  if field == "own" then if type(value) == "boolean" then return value end return nil end
+  if field == "own" or field == "suggest" then if type(value) == "boolean" then return value end return nil end
   local lim = LIMIT[field]
   if not lim or type(value) ~= "number" or value ~= value then return nil end
   if WHOLE[field] then value = math.floor(value + 0.5) end
@@ -323,7 +324,7 @@ local function readRule(text)
   for field, v in text:gmatch("(%a+)=([^,]*)") do
     if Sell.DEFAULT[field] ~= nil then
       local value
-      if field == "own" then if v == "1" then value = true elseif v == "0" then value = false end
+      if field == "own" or field == "suggest" then if v == "1" then value = true elseif v == "0" then value = false end
       elseif CHOICE[field] then value = v
       else value = tonumber(v) end
       if value ~= nil then value = fit(field, value) end
@@ -463,6 +464,15 @@ local function pct(n) return (n == math.floor(n) and string.format("%d", n) or t
 --[[ The price an item goes up at. f: low = the lowest price of somebody else's that counts, mine = the lowest of the
      player's own that is up, vendor = what a vendor pays, usual = its usual price; any may be nil. Answers
      { price, why, ask = true when it is far under the usual price, floor } or { hold = why it is not posted, floor }. ]]
+--[[ The price the game's own Sell page fills in for an item it finds none of for sale: what a vendor pays and half as
+     much again, up to the next whole silver (AuctionHouseSellFrameMixin:GetDefaultPrice). Nil for an item no vendor
+     buys: the game then says a silver, which is no price for anything. ]]
+function Sell.Suggested(vendor)
+  if type(vendor) ~= "number" or vendor <= 0 then return nil end
+  local times = type(Constants) == "table" and type(Constants.AuctionConstants) == "table" and tonumber(Constants.AuctionConstants.DEFAULT_AUCTION_PRICE_MULTIPLIER) or 1.5
+  local price = math.floor(vendor * times)
+  return price + (100 - price % 100)
+end
 function Sell.Price(rule, f)
   local vendor = f.vendor and f.vendor > 0 and f.vendor or nil
   local usual = f.usual and f.usual > 0 and f.usual or nil
@@ -483,6 +493,8 @@ function Sell.Price(rule, f)
   elseif usual then
     price = math.max(1, math.ceil(usual * rule.aloneUsual / 100))
     why = "Nobody else is selling: " .. (rule.aloneUsual == 100 and "its usual price" or (pct(rule.aloneUsual) .. " of its usual price"))
+  elseif rule.suggest ~= false and Sell.Suggested(vendor) then
+    price, why = Sell.Suggested(vendor), "Nobody else is selling: the game's suggested price"
   else
     return { hold = "Held: nobody is selling it and it has no price history", floor = floor }
   end
@@ -520,6 +532,7 @@ local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
 local gone = {}   -- auctions the game has said are cancelled
+local passed, passedUp = {}, {}   -- items (by key) and auctions (by id) the player skipped: till the game is left or reloaded
 local waitTill, gameAsks = 0, nil
 local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
 local sentN = 0
@@ -538,7 +551,7 @@ local function redraw() if FA.RefreshSell then FA.RefreshSell(true) end end   --
 
 function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
-  gone = {}
+  gone, passed, passedUp = {}, {}, {}
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
 function Sell.Open() return houseOpen() end
@@ -677,7 +690,8 @@ function Sell.Plan()
     end
     if Sell.Out(e) or spare <= 0 or skipped(row) then out = out + 1
     else
-      if full then row.state = "full"
+      if passed[e.key] then row.state = "skip"
+      elseif full then row.state = "full"
       elseif posted[e.key] then row.state = "sent"
       elseif not row.checked then row.state = "wait"
       elseif row.hold then row.state = "hold"
@@ -934,6 +948,7 @@ function Sell.Undercut()
         if p.hold then row.why = "Left up: the lowest is under your floor"
         else row.cancel, row.why, row.price = true, "Undercut by " .. Sell.Money(by), p.price end
       end
+      if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped for this session" end
       rows[#rows + 1] = row
     end
   end
@@ -943,6 +958,33 @@ function Sell.Undercut()
     return (x.rec.a or 0) < (y.rec.a or 0)
   end)
   return rows
+end
+--[[ Skipping, for the session: an item is passed over by Post, an auction by Cancel, till the game is left or
+     reloaded or the skips are dropped. Sell.SkipNext and Sell.SkipCancel skip what the next click would act on. ]]
+function Sell.Passed(key) return passed[key] == true end
+function Sell.Pass(key, on) passed[key] = on and true or nil; redraw() end
+function Sell.PassCount()
+  local n = 0
+  for _ in pairs(passed) do n = n + 1 end
+  for _ in pairs(passedUp) do n = n + 1 end
+  return n
+end
+function Sell.DropSkips() passed, passedUp = {}, {}; redraw() end
+function Sell.SkipNext()
+  local n = Sell.Next()
+  if not n then return false end
+  passed[n.row.e.key] = true
+  gameAsks = nil
+  redraw()
+  return true
+end
+function Sell.SkipCancel()
+  local row
+  for _, r in ipairs(Sell.Undercut()) do if r.cancel then row = r; break end end
+  if not row then return false end
+  passedUp[row.rec.a] = true
+  redraw()
+  return true
 end
 function Sell.NextCancel(rows)
   for _, row in ipairs(rows or Sell.Undercut()) do if row.cancel then return row end end

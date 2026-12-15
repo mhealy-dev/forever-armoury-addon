@@ -53,12 +53,14 @@ local function itemMenu(e)
   local entries = {
     { "never", "Never sell", Sell.Never(e.id) == "account" },
     { "char", "Never sell on this character", Sell.Never(e.id) == "char" },
+    { "skip", "Skip for this session", Sell.Passed(e.key) },
   }
   local inList = Sell.ListOf(e.id)
   for i, l in ipairs(Sell.Lists()) do entries[#entries + 1] = { i, "List: " .. FA.Esc(l.name), inList == i } end
   if #Sell.Lists() > 0 then entries[#entries + 1] = { 0, "No list", inList == nil } end
   return entries, function(key)
-    if key == "never" then Sell.SetNever(e.id, "account")
+    if key == "skip" then Sell.Pass(e.key, not Sell.Passed(e.key))
+    elseif key == "never" then Sell.SetNever(e.id, "account")
     elseif key == "char" then Sell.SetNever(e.id, "char")
     else Sell.SetList(e.id, key ~= 0 and key or nil) end
   end
@@ -102,6 +104,12 @@ local function keysWord()
   return { "Keys", true, function() setView("settings"); FA.RefreshSell() end, right = true, button = true,
     icon = "OptionsIcon-Brown", tip = "Post key and Cancel key" }
 end
+--[[ What was skipped for the session offered again, while anything is. ]]
+local function skipsWord()
+  local n = Sell.PassCount()
+  if n == 0 then return nil end
+  return { "Stop skipping " .. n, true, function() Sell.DropSkips(); FA.RefreshSell() end, right = true, button = true }
+end
 local function postWord()
   return { state.capture == "post" and "Post key: press one (Esc leaves it as it is)" or ("Post key: " .. Sell.KeyName()),
     Sell.Key() ~= nil or state.capture == "post", function(anchor)
@@ -136,6 +144,7 @@ function PAGE.sell(rows)
   words[#words + 1] = keysWord()
   words[#words + 1] = { "Check prices", true, function() Sell.Check(true); FA.RefreshSell() end, right = true, button = true }
   words[#words + 1] = scanWord()
+  words[#words + 1] = skipsWord()
   rows[#rows + 1] = { kind = "words", words = words }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
@@ -143,7 +152,8 @@ function PAGE.sell(rows)
   for _, row in ipairs(plan) do
     local e = row.e
     local why, tone = row.why, C.mut
-    if row.state == "wait" then why = "Not checked yet"
+    if row.state == "skip" then why = "Skipped for this session"
+    elseif row.state == "wait" then why = "Not checked yet"
     elseif row.state == "full" then why, tone = row.up .. " up already: the most your rule allows", C.good   -- green, as Posted: nothing to do for it
     elseif row.state == "sent" then why, tone = "Posted", C.good
     elseif row.state == "hold" then why = row.hold
@@ -151,7 +161,7 @@ function PAGE.sell(rows)
     rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = e.icon or false, item = e, state = row.state,
       cells = {
         { FA.Esc(e.name) .. (row.list and ("  (" .. FA.Esc(row.list) .. ")") or ""), qualityTone(e.quality) },
-        { row.state == "full" and "-" or tostring(row.qty) },
+        { (row.state == "full" or row.state == "skip") and "-" or tostring(row.qty) },
         { row.checked and (row.low and Sell.Money(row.low) or "Nobody") or "-", row.checked and row.low and WHITE or C.mut },
         { row.price and Sell.Money(row.price) or "-", row.price and WHITE or C.mut },
         { row.dep and Sell.Money(row.dep) or "-" },
@@ -235,7 +245,7 @@ function PAGE.undercut(rows)
   local list = Sell.Undercut()
   local n = 0
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
-  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, keysWord(), scanWord() } }
+  rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel", false }, keysWord(), scanWord(), skipsWord() } }
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Why" } } }
   for _, row in ipairs(list) do
@@ -416,6 +426,7 @@ function FA.SellRuleLines()
     { label = "Lowest is under that", parts = { W("Hold it", "under", "hold"), W("Post at the floor", "under", "floor"), W("Post at its usual price", "under", "usual") } },
     { label = "Nobody else is selling", parts = { W("Of its usual price", "alone", "usual"), E("aloneUsual", false, { "alone", "usual" }), T("%"),
       W("A set price", "alone", "fixed"), E("aloneFixed", true, { "alone", "fixed" }) } },
+    { label = "And it has no price history", parts = { W("The game's suggested price", "suggest", true), W("Hold it", "suggest", false) } },
     { label = "Your other characters", parts = { W("Match their price", "own", true), W("Undercut them", "own", false) } },
     { label = "Pass over the first", parts = { E("bait"), T("for sale: a small auction can be bait (1: none)") } },
     { label = "Duration", parts = { W("2 hours", "hours", 1), W("8 hours", "hours", 2), W("24 hours", "hours", 3) } },
@@ -448,6 +459,7 @@ function FA.SellBar(v)
     if beaten > 0 then words[#words + 1] = beaten .. " undercut to cancel" end
     local act, on = Sell.NextText(rows)
     local bar = { sum = table.concat(words, ", "), act = act, on = on, click = Sell.Post }
+    if Sell.Next(rows) then bar.skip = Sell.SkipNext end   -- Skip: the item Post would act on is passed over for the session
     if beaten > 0 then   -- Cancel beside Post: the next undercut auction comes down without leaving the page
       bar.also, bar.alsoOn = Sell.CancelText(under)
       bar.alsoClick = Sell.Cancel
@@ -463,7 +475,8 @@ function FA.SellBar(v)
     local n = 0
     for _, row in ipairs(rows) do if row.cancel then n = n + 1 end end
     local act, on = Sell.CancelText(rows)
-    return { sum = n > 0 and (count(n, "auction", "auctions") .. " to cancel, then post again from the Sell page") or "", act = act, on = on, click = Sell.Cancel }
+    return { sum = n > 0 and (count(n, "auction", "auctions") .. " to cancel, then post again from the Sell page") or "", act = act, on = on, click = Sell.Cancel,
+      skip = n > 0 and Sell.SkipCancel or nil }
   end
   return { sum = "" }
 end
@@ -577,15 +590,20 @@ local function drawBar(v)
     setWord(bar.act, b.act, b.on)
     bar.act.go = b.click   -- a click always asks: what it may do is settled then, not by how the button was last drawn
     local room = (viewSize()) - bar.act.w - 24
+    bar.pass:SetShown(b.skip ~= nil)
+    bar.pass.go = b.skip
+    if b.skip then room = room - bar.pass.w - 8 end
     bar.also:SetShown(b.also ~= nil)
     if b.also then
       setWord(bar.also, b.also, b.alsoOn)
       bar.also.go = b.alsoClick
+      bar.also:ClearAllPoints()
+      bar.also:SetPoint("RIGHT", b.skip and bar.pass or bar.act, "LEFT", -8, 0)
       room = room - bar.also.w - 8
       if K.textW(bar.sum, b.sum, 6.4) > room then bar.sum:SetText(b.short) end   -- never cut short: said in fewer words
     end
     bar.sum:SetWidth(math.max(40, room))
-  else bar.also:Hide(); bar.sum:SetWidth((viewSize())) end
+  else bar.also:Hide(); bar.pass:Hide(); bar.sum:SetWidth((viewSize())) end
   local listing, ruling = v == "lists", v == "filters"
   bar.name:SetShown(listing); bar.addList:SetShown(listing); bar.nameHint:SetShown(listing and bar.name:GetText() == "")
   for _, x in ipairs({ bar.skipSay, bar.skipK, bar.skipOp, bar.skipVal, bar.skipAdd }) do x:SetShown(ruling) end
@@ -923,6 +941,16 @@ function FA.HookSellTab()
     end)
     K.dress(act)
     bar.act = act
+    -- Skip, beside Post (or Cancel on the Undercut page): what the next click would act on is passed over for the session
+    local pass = CreateFrame("Button", nil, bar)
+    pass.label = K.text(pass, "GameFontHighlight", C.mut)
+    pass.label:SetPoint("LEFT")
+    pass:SetPoint("RIGHT", act, "LEFT", -8, 0)
+    pass:SetScript("OnClick", function(self) if p:IsShown() and self.go then self.go(); refresh() end end)
+    K.dress(pass)
+    setWord(pass, "Skip", true)
+    pass:Hide()
+    bar.pass = pass
     -- Cancel, beside Post on the Sell page while an auction of the character's is undercut
     local also = CreateFrame("Button", nil, bar)
     also.label = K.text(also, "GameFontHighlight", C.mut)
