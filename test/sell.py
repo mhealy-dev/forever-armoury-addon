@@ -736,7 +736,7 @@ market[765] = { { price = 300, qty = 10 } }
 Sell.Set(nil, "suggest", false)
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
 local function sellRow(name) for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == name then return r end end end
-local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == name then return r end end end
+local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1]:find(name, 1, true) == 1 then return r end end end
 eq(sellRow("Copper Ore").mark, "wait", "not checked yet: a question mark")
 -- the Undercut page before a scan: every auction, none checked
 local head
@@ -864,7 +864,7 @@ eq(sword.rec.low, 80000, "by its own version's lowest, not another version's"); 
 
 "a click on a row posts that item, or cancels that undercut auction": r"""
 give(0, 1, 2770, 20); give(0, 2, 2447, 10)
-market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }; market[765] = { { price = 250, qty = 9 } }; market[4306] = { { price = 900, qty = 9 } }
+market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }; market[765] = { { price = 250, qty = 9 }, { price = 300, qty = 5, own = "me", auction = 7 } }; market[4306] = { { price = 900, qty = 9 }, { price = 1000, qty = 5, own = "me", auction = 8 } }
 owned = { { auctionID = 7, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 },
   { auctionID = 8, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 1000, timeLeftSeconds = 40000 } }
 """ + START + r"""
@@ -886,8 +886,13 @@ check(found, "its menu, with Never sell")
 -- the Undercut page: the second undercut auction's row
 local list = Sell.Undercut()
 eq(#list, 2, "two undercut"); check(list[1].cancel and list[2].cancel, "both to cancel")
-local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == name then return r end end end
+local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1]:find(name, 1, true) == 1 then return r end end end
 local second = list[2].rec
+local head
+for _, r in ipairs(FA.SellRows("undercut")) do if r.header then head = r end end
+eq(head.cells[2][1], "Ahead", "the column of other sellers' items ahead")
+eq(underRow(second.name).cells[2][1], tostring(second.ahead), "how many are ahead of it"); check(second.ahead > 0, "some are")
+check(underRow(second.name).cells[1][1]:find("x5", 1, true), "how many it holds after its name: " .. underRow(second.name).cells[1][1])
 underRow(second.name).click("RightButton")
 eq(#ah.cancels, 0, "a right-click cancels nothing")
 underRow(second.name).click("LeftButton")

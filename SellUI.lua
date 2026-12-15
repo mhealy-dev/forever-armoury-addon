@@ -264,6 +264,8 @@ function FA.SellFit(rows, width, measure)
   end
 end
 
+--[[ Ahead: how many of other sellers' items sell before the auction, as its last price check found ("-" where that
+     isn't known); how many of the item the auction holds stands after its name. ]]
 function PAGE.undercut(rows)
   if not FA.PartOn("ledger") then
     rows[#rows + 1] = { kind = "note", left = "The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on." }
@@ -274,15 +276,15 @@ function PAGE.undercut(rows)
   for _, row in ipairs(list) do if row.cancel then n = n + 1 end end
   rows[#rows + 1] = { kind = "words", words = { { count(n, "auction", "auctions") .. " to cancel, " .. #fine .. " not undercut", false }, keysWord(), checkWord(), scanWord(), skipsWord() } }
   listWords(rows)
-  rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Up" }, { "Your price" }, { "Lowest" }, { "Checked" }, { "Why" } } }
+  rows[#rows + 1] = { kind = "cells", header = true, cols = UNDER_COLS, cells = { { "Item" }, { "Ahead" }, { "Your price" }, { "Lowest" }, { "Checked" }, { "Why" } } }
   for _, row in ipairs(list) do
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
     rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, cancel = row.cancel,
       mark = row.skip and "warn" or row.old and "wait" or row.cancel and "no" or "dash",   -- undercut and to come down: a cross; left up: a dash
       cells = {
-        { FA.Esc(rec.name), qualityTone(quality) },
-        { tostring(FA.Ledger.Left(rec)) },
+        { FA.Esc(rec.name) .. (FA.Ledger.Left(rec) > 1 and ("  x" .. FA.Ledger.Left(rec)) or ""), qualityTone(quality) },
+        { rec.ahead ~= nil and tostring(rec.ahead) or "-", (rec.ahead or 0) > 0 and C.bad or C.mut },
         { Sell.Money(rec.price), WHITE },
         { rec.low and Sell.Money(rec.low) or "-", row.cancel and C.bad or (rec.low and WHITE or C.mut) },
         { Sell.Ago(rec.ck) },
@@ -301,8 +303,8 @@ function PAGE.undercut(rows)
       or row.standing == "version" and "Cheapest of its version" or "Cheapest"
     rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = good and "ok" or "wait",
       cells = {
-        { FA.Esc(rec.name), qualityTone(quality) },
-        { tostring(FA.Ledger.Left(rec)) },
+        { FA.Esc(rec.name) .. (FA.Ledger.Left(rec) > 1 and ("  x" .. FA.Ledger.Left(rec)) or ""), qualityTone(quality) },
+        { rec.ahead ~= nil and tostring(rec.ahead) or "-", (rec.ahead or 0) > 0 and C.bad or C.mut },
         { Sell.Money(rec.price), WHITE },
         { rec.low and Sell.Money(rec.low) or (row.standing and "Nobody" or "-"), rec.low and WHITE or C.mut },
         { Sell.Ago(rec.ck) },
