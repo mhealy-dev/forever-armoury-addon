@@ -441,16 +441,21 @@ end
 
 --[[ Somebody else's lowest price for an item was seen (nil: nobody else is selling it). It is the day's price for the
      trend if it is the lowest seen that day, and a check of each auction of the item that is up: undercut or not. ]]
+--[[ A price an item was seen for sale at, for its price history alone: the day's price if it is the lowest seen that
+     day. An item's history is the item's, whatever its version ("of the Champion", "of the Boar"). ]]
+function Ledger.Price(itemID, low)
+  if not itemID or not low or low <= 0 then return end
+  local db = data()
+  local day = dayOf(time())
+  db.prices[itemID] = db.prices[itemID] or {}
+  local was = db.prices[itemID][day]
+  if not was or low < was then db.prices[itemID][day] = low end
+end
 function Ledger.Seen(itemID, low, suffix)
   if not itemID then return end
   suffix = suffix or 0
   local db = data()
-  if low and low > 0 then
-    local day = dayOf(time())
-    db.prices[itemID] = db.prices[itemID] or {}
-    local was = db.prices[itemID][day]
-    if not was or low < was then db.prices[itemID][day] = low end
-  end
+  Ledger.Price(itemID, low)
   for i = #db.auctions, 1, -1 do
     local rec = db.auctions[i]
     if rec.id == itemID and not rec.out and ((rec.k and rec.k[3]) or 0) == suffix then   -- "of the Eagle" is not "of the Monkey"

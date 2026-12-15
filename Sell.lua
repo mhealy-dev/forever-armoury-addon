@@ -493,6 +493,8 @@ function Sell.Price(rule, f)
   elseif usual then
     price = math.max(1, math.ceil(usual * rule.aloneUsual / 100))
     why = "Nobody else is selling: " .. (rule.aloneUsual == 100 and "its usual price" or (pct(rule.aloneUsual) .. " of its usual price"))
+    -- one of an item's versions: the history is the base item's, every version's
+    if f.versioned then why = "Nobody is selling this version: " .. (rule.aloneUsual == 100 and "" or (pct(rule.aloneUsual) .. " of ")) .. "the item's usual price, any version" end
   elseif rule.suggest ~= false and Sell.Suggested(vendor) then
     price, why = Sell.Suggested(vendor), "Nobody else is selling: the game's suggested price"
   else
@@ -575,7 +577,9 @@ function Sell.Facts(e, rule)
     end
     low = low or last
   end
-  return { low = low, mine = mine, vendor = e.vendor, usual = e.usual, up = up }
+  -- the usual price as it is now: a check just made may have written the day's price
+  return { low = low, mine = mine, vendor = e.vendor, usual = Sell.Usual(e.id) or e.usual, up = up,
+    versioned = e.k ~= nil and (e.k.itemSuffix or 0) ~= 0 and not e.commodity }
 end
 
 local function location(bag, slot)
@@ -816,6 +820,13 @@ function Sell.ItemResults(key)
     end
   end
   if by[0] then feed(key.itemID, by[0]) end
+  -- The item's price history is the base item's: the lowest of any version that isn't the player's own goes into it,
+  -- so a version nobody is selling can go up at what the others go for.
+  local lowest
+  for _, rows in pairs(by) do
+    for _, r in ipairs(rows) do if not r.own and (not lowest or r.price < lowest) then lowest = r.price end end
+  end
+  Ledger.Price(key.itemID, lowest)
 end
 
 --[[ ---- posting ---- ]]

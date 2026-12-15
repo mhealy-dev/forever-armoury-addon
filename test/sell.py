@@ -677,6 +677,24 @@ found.scripts.OnClick()
 eq(rowOf((Sell.Plan()), "Copper Ore").state, "skip", "skipped from the menu")
 """,
 
+"a version nobody is selling goes up at the base item's price history": r"""
+give(0, 1, 15215, 1, { suffix = 845 })
+market[15215] = { { price = 30000, qty = 1, suffix = 200 }, { price = 42000, qty = 1, suffix = 311 } }
+""" + START + r"""
+FA.Ledger.SetChecks(false)
+openHouse(); FA.ShowSellTab(true); advance(1)
+eq(Sell.Usual(15215), nil, "no price history for the item yet")
+Sell.Check(true); advance(5)
+local row = Sell.Plan()[1]
+eq(row.low, nil, "nobody is selling this version")
+eq(Sell.Usual(15215), 30000, "the lowest of its other versions is the base item's price for the day")
+eq(row.state, "post", "so it is offered, not held"); eq(row.price, 30000, "at what the others go for")
+eq(row.why, "Nobody is selling this version: the item's usual price, any version", "and says where the price is from")
+Sell.Set(nil, "aloneUsual", 120)
+row = Sell.Plan()[1]
+eq(row.price, 36000, "a share of it, by the rule"); check(row.why:find("120% of the item's usual price, any version", 1, true), "said so: " .. row.why)
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }
