@@ -701,6 +701,22 @@ local function applyKey(anew)
   bound = both
 end
 
+--[[ A press of the Post or the Cancel key (act: what it does). One that does nothing says why in chat, so a key that
+     is heard is never taken for one that isn't; the same words not again within a few seconds of turning the wheel. ]]
+local saidWhy, saidAt
+local function pressKey(act, cancel)
+  if not act then return end
+  local did = act()
+  if did ~= false then return did end
+  local why = Sell.WhyNot(cancel)
+  local t = GetTime and GetTime() or 0
+  if why and (why ~= saidWhy or t - (saidAt or -60) >= 5) then
+    saidWhy, saidAt = why, t
+    FA.Print((cancel and "Nothing cancelled: " or "Nothing posted: ") .. why)
+  end
+  return did
+end
+
 local show
 --[[ auto: drawn again for news of the game's, not for the player's act: a menu the player has open stays open. ]]
 local function refresh(auto)
@@ -811,6 +827,8 @@ show = function(on)
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end   -- for Undercut: the auctions as they are now
     refresh()
     applyKey(true)   -- the Post key bound afresh each time the page comes up
+    -- and once more when the opening is over: for a key or a wheel used with nothing held
+    if C_Timer and C_Timer.After then C_Timer.After(0.5, function() if page:IsShown() == true then applyKey(true) end end) end
   else
     state.capture = nil
     applyKey()   -- the Post key is given back
@@ -879,11 +897,11 @@ function FA.HookSellTab()
       local v, key = view(), Sell.Key()
       local held = IsShiftKeyDown ~= nil and IsShiftKeyDown() == true
       if (v == "sell" or v == "undercut") and Sell.CancelKey() == "CWHEEL" and IsControlKeyDown ~= nil and IsControlKeyDown() == true then
-        Sell.Cancel(); refresh()
+        pressKey(Sell.Cancel, true); refresh()
         return
       end
       if (v == "sell" or v == "undercut") and ((key == "SWHEEL" and held) or (key == "WHEEL" and not held)) then
-        if p.bar.act.go then p.bar.act.go() end
+        pressKey(p.bar.act.go, v == "undercut")
         return
       end
       scroll = math.max(0, scroll - delta * 44)
@@ -984,7 +1002,7 @@ function FA.HookSellTab()
         if t - last < 0.15 then return end
         last = t
       end
-      if self.go then self.go() end
+      if button == "KEY" then pressKey(self.go, view() == "undercut") elseif self.go then self.go() end
     end)
     K.dress(act)
     bar.act = act
@@ -1027,7 +1045,8 @@ function FA.HookSellTab()
         if t - undoLast < 0.15 then return end
         undoLast = t
       end
-      Sell.Cancel(); refresh()
+      if button == "KEY" then pressKey(Sell.Cancel, true) else Sell.Cancel() end
+      refresh()
     end)
 
     bar.name = makeEdit(bar, 180)
@@ -1108,7 +1127,13 @@ function FA.HookSellTab()
     -- a fight over: the Post key, if it couldn't be bound or given back during it
     local ear = CreateFrame("Frame")
     ear:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ear:SetScript("OnEvent", function() applyKey(true) end)
+    -- Shift, Ctrl or Alt going down with the page up: its keys are bound afresh, just before the wheel or the key they
+    -- are held for. What was bound as the page came up doesn't always take in the game; bound again later, it does.
+    pcall(ear.RegisterEvent, ear, "MODIFIER_STATE_CHANGED")
+    ear:SetScript("OnEvent", function(_, event, _, down)
+      if event ~= "MODIFIER_STATE_CHANGED" then applyKey(true)
+      elseif down == 1 and p:IsShown() == true then applyKey(true) end
+    end)
     AuctionHouseFrame:HookScript("OnShow", function() placeTab(); if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end end)
     tab, page = made, p
     placeTab()

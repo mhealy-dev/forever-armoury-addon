@@ -543,6 +543,7 @@ local passed, passedUp = {}, {}   -- items (by key) and auctions (by id) the pla
 local waitTill, gameAsks = 0, nil
 local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
 local sentN = 0
+local actedAt = -60   -- when the last post or cancel was asked of the game
 local isOpen, frame, hooked = false, nil, false
 --[[ Whether the auction house is open: the game said so, or its window is up. The window is asked too because the
      first opening of a session is not heard: the game loads its auction house, and with it this part's ear, while it
@@ -558,7 +559,7 @@ local function redraw() if FA.RefreshSell then FA.RefreshSell(true) end end   --
 
 function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
-  gone, passed, passedUp = {}, {}, {}
+  gone, passed, passedUp, actedAt = {}, {}, {}, -60
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
 function Sell.Open() return houseOpen() end
@@ -953,12 +954,12 @@ function Sell.Post(key)
     else ok = pcall(AH.ConfirmPostItem, loc, hours, row.qty, nil, row.price) end
   elseif e.commodity then ok, need = pcall(AH.PostCommodity, loc, hours, row.qty, row.price)
   else ok, need = pcall(AH.PostItem, loc, hours, row.qty, nil, row.price) end
-  if not ok then FA.Print("The game didn't take the post of " .. FA.Esc(e.name) .. "."); return false end
+  if not ok then actedAt = now(); FA.Print("The game didn't take the post of " .. FA.Esc(e.name) .. "."); return false end
   if need == true then gameAsks = { key = e.key, price = row.price }; redraw(); return true end
   gameAsks = nil
   local at, had = now(), e.count
   posted[e.key] = at
-  waitTill = now() + Sell.WAIT
+  waitTill, actedAt = now() + Sell.WAIT, now()
   -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
   -- take for the player's own act: with no answer in time, the item is offered again and the player told.
   sentN = sentN + 1
@@ -1113,7 +1114,7 @@ function Sell.Cancel(only)
   if AH.CanCancelAuction then
     local ok, can = pcall(AH.CanCancelAuction, id)
     if ok and can == false then
-      cancelled[id] = now()
+      cancelled[id], actedAt = now(), now()
       FA.Print("The game won't cancel the auction of " .. FA.Esc(row.rec.name) .. " (it may have a bid, or be sold already).")
       redraw()
       return false
@@ -1122,7 +1123,7 @@ function Sell.Cancel(only)
   if not pcall(AH.CancelAuction, id) then return false end
   local at, name = now(), row.rec.name
   cancelled[id] = at
-  waitTill = now() + Sell.WAIT
+  waitTill, actedAt = now() + Sell.WAIT, now()
   -- The game drops a cancel without a word, as it does a post. One still up a while after, with no word of its
   -- cancelling, is offered again.
   if C_Timer and C_Timer.After then
@@ -1140,6 +1141,25 @@ function Sell.Cancel(only)
   end
   redraw()
   return true
+end
+
+--[[ Why a press of the Post key (cancel: of the Cancel key) did nothing, in words; nil while the answer to the last post
+     or cancel is awaited, or one was just made: the wheel turns faster than the game answers. ]]
+function Sell.WhyNot(cancel)
+  if not houseOpen() then return nil end
+  local scanning = Sell.Scanning()
+  if scanning == "prices" then return "prices are still being checked." end
+  if scanning then return "undercuts are still being scanned." end
+  if sent or now() < waitTill or now() - actedAt < 5 then return nil end
+  if cancel then
+    if not Sell.NextCancel() then return "no auction of yours is known to be undercut. Scan undercuts looks again." end
+  else
+    local rows = Sell.Plan()
+    if not Sell.Next(rows) then
+      return Sell.Sum(rows).wait > 0 and "click Check prices first." or "no item in the list is ready to post."
+    end
+  end
+  return "the auction house is busy. Try again in a moment."
 end
 
 --[[ ---- the game's events ---- ]]

@@ -1039,6 +1039,42 @@ eq(#ah.sent, 2, "Check prices asks again")
 click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
 ''',
 
+"the Post key is bound afresh as Shift goes down, and a notch that posts nothing says why": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+Sell.SetKey("SWHEEL")
+openHouse(); FA.ShowSellTab(true)
+local page, post = ForeverArmourySellTabPage, ForeverArmourySellPost
+local function said(words) local n = 0; for _, l in ipairs(chatLines()) do if l:find(words, 1, true) then n = n + 1 end end return n end
+-- what was bound as the page came up is lost on the game's side, though it still answers for it
+local ask = GetBindingAction
+GetBindingAction = function() return "CLICK ForeverArmourySellPost:KEY" end
+bindings = {}; advance(1)
+check(bindings["SHIFT-MOUSEWHEELUP"] ~= nil, "bound once more when the opening is over")
+bindings = {}; fire("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+eq(next(bindings), nil, "Shift let go: nothing")
+fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "Shift down: bound afresh")
+combat = true; bindings = {}; fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+eq(next(bindings), nil, "not in a fight"); combat = false
+GetBindingAction = ask
+-- nothing checked yet
+post.scripts.OnClick(post, "KEY", false)
+eq(#ah.posts, 0, "no price, no post"); eq(said("click Check prices first"), 1, "and it says so")
+post.scripts.OnClick(post, "KEY", false); eq(said("click Check prices first"), 1, "once for a turn of the wheel")
+advance(6); shift = true; page.scripts.OnMouseWheel(page, 1); shift = false
+eq(said("click Check prices first"), 2, "over the page as well")
+Sell.Check(true); post.scripts.OnClick(post, "KEY", false); eq(said("still being checked"), 1, "a scan running")
+advance(6)
+post.scripts.OnClick(post, "KEY", false); eq(#ah.posts, 1, "checked: it posts")
+local before = #chatLines()
+post.scripts.OnClick(post, "KEY", false); eq(#chatLines(), before, "a notch right after a post says nothing")
+advance(10); post.scripts.OnClick(post, "KEY", false); eq(said("no item in the list is ready"), 1, "nothing left")
+closeHouse(); fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+eq(next(bindings), nil, "the house shut: Shift binds nothing")
+''',
+
 "the Post key: the mouse wheel or a key clicks Post while its page is up, and is given back": r'''
 give(0, 1, 2770, 20); give(0, 2, 765, 20); give(0, 3, 4306, 10); give(0, 4, 1210, 5)
 market[2770] = { { price = 140, qty = 200 } }
