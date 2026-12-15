@@ -9,6 +9,7 @@
        trades  { { t, ch, who = the other player, money = copper (minus for given), gave = { { name, count, id }, ... }, got = { ... },
                    cast = { name = enchant, on = item, mine = true when it went on this character's item } or nil }, ... } oldest first
        chars   { ["Name-Realm"] = copper on hand when last seen }
+       sur     { ["Name-Realm"] = the character's surname }, for the names the mailbox gives
        auctions { { t = when first seen, ch, a = the game's auction id, id = item id, name, qty, price = copper each, dep = deposit or nil,
                     k = its item key for a search, ck = when its price was last asked, ends = when it runs out, out = nil while it is up, else "sold" | "expired" | "cancelled", done = when, got = copper from the
                     sale's letter, guess = true for an ending that was worked out, checks, under, ucAt = when first seen undercut, low }, ... }
@@ -21,7 +22,7 @@ local _, FA = ...
 local Ledger = {}
 FA.Ledger = Ledger
 
-Ledger.MAX = 5000          -- lines of gold kept; the oldest go first
+Ledger.MAX = 20000         -- lines of gold kept; the oldest go first
 Ledger.MAX_TRADES = 500
 Ledger.MAX_AUCTIONS = 3000 -- auctions kept; the oldest that have ended go first, one that is up never
 Ledger.DAY = 86400
@@ -49,6 +50,7 @@ function Ledger.CatName(key, amt) local c = CAT[key] or CAT.other; return amt an
 --[[ The game events the Ledger listens to; the addon's event frame registers them and hands them to Ledger.OnEvent. ]]
 Ledger.EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "TRAINER_SHOW", "TRAINER_CLOSED",
   "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "MAIL_SHOW", "MAIL_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+  "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "MAIL_SEND_SUCCESS", "MAIL_FAILED",
   "TRADE_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY",
   "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED",
   "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "GET_ITEM_INFO_RECEIVED" }
@@ -59,7 +61,7 @@ function Ledger.Hears(event) return IS_EVENT[event] == true end
 --[[ What is going on, for naming the next change of money: the windows that are open, and things that just happened,
      each good until a moment after (the game's clock, in seconds). ]]
 local open, soon, last, pending = {}, {}, nil, nil
-local lastDeposit, wantDeposit = nil, nil   -- a deposit just paid with no auction yet, or an auction just made with no deposit yet
+local deposits, wanting = {}, {}   -- deposits just paid with no auction yet, and auctions just made with no deposit yet, oldest first
 local setDeposit, paid, reposted
 local forced = false   -- a check of every auction's price asked for by the player: run once, whether the Ledger's own are on or off
 local queue, chain, running = {}, 0, false   -- the price checks waiting to be sent, and the timer chain sending them
@@ -68,21 +70,40 @@ local function now() return GetTime and GetTime() or 0 end
 local function mark(key, note, item) soon[key] = { till = now() + GRACE, note = note, item = item } end
 local function fresh(key) local s = soon[key]; if s and s.till >= now() then return s end soon[key] = nil end
 
-local sendMoney, sending = 0, nil   -- the gold put on the letter being written; the letter sent, while its gold is taken
--- the game asks first before gold goes to (or is taken from) a character it doesn't know: the letter waits for Accept
-local sendWait, takeWait = nil, nil
-function Ledger.Reset() sendMoney, sending, sendWait, takeWait = 0, nil, nil, nil; open, soon, last, pending, lastDeposit, wantDeposit = {}, {}, nil, nil, nil, nil; queue, chain, running = {}, chain + 1, false end
+--[[ What the game has said about gold, each thing in its turn: { cat, amt = copper with its sign (nil: not told), sign,
+     note, item, till, loose = stands for a change of another size too }. The game often says it only after the money has
+     changed, so the lines written without a why are kept a moment as well (unsure), to be put right when it does. ]]
+local told, unsure = {}, {}
+local PAIR = 10                          -- seconds a deposit and its auction wait for each other
+local ACCEPT = 300                       -- and gold of a known size for the game's Accept, which holds it until it is clicked
+local function live(list)
+  for i = #list, 1, -1 do if list[i].till < now() then table.remove(list, i) end end
+  return list
+end
 
---[[ Whether a name the mailbox gives ("Name", or "Name-Realm" from another realm) is one of the account's characters
-     the Ledger has seen; their names as kept ("Name-Realm"). ]]
+local sendMoney, letter = 0, nil   -- the gold put on the letter being written; the letter sent: { to, own, left = its gold }
+function Ledger.Reset() sendMoney, letter = 0, nil; told, unsure, deposits, wanting = {}, {}, {}, {}; open, soon, last, pending = {}, {}, nil, nil; queue, chain, running = {}, chain + 1, false end
+
+--[[ Whether a name the mailbox gives is one of the account's characters the Ledger has seen; their names as kept
+     ("Name-Realm", or "Name" where the game gives no realm). The mailbox writes "Name", "Name Surname" or "Name-Realm",
+     and a character is kept by its first name: a surname must be that character's, once the Ledger knows it. ]]
+local function nameParts(name)
+  local first, rest = name:lower():match("^%s*([^%s%-]+)(.*)$")
+  return first, rest and rest:gsub("[%s%-]", "") or ""
+end
 function Ledger.Own(name)
-  if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then return nil end
-  name = name:gsub("%s", "")
-  local realm = Ledger.Char():match("%-(.+)$")   -- none where the game gives no realm's name: then names are kept bare
-  if realm and not name:find("-", 1, true) then name = name .. "-" .. realm:gsub("%s", "") end
-  local chars = FA.db and type(FA.db.ledger) == "table" and type(FA.db.ledger.chars) == "table" and FA.db.ledger.chars or {}
-  for ch in pairs(chars) do
-    if type(ch) == "string" and ch:gsub("%s", ""):lower() == name:lower() then return ch end
+  if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" then return nil end
+  local first, rest = nameParts(name)
+  if not first then return nil end
+  local _, here = nameParts(Ledger.Char())
+  local db = FA.db and type(FA.db.ledger) == "table" and FA.db.ledger or {}
+  for ch in pairs(type(db.chars) == "table" and db.chars or {}) do
+    local f, realm = nameParts(tostring(ch))
+    if f == first then
+      local sur = type(db.sur) == "table" and type(db.sur[ch]) == "string" and db.sur[ch]:lower():gsub("[%s%-]", "") or nil
+      if rest == "" then if realm == here then return ch end
+      elseif (realm ~= "" and rest == realm) or (sur and (rest == sur or rest == sur .. realm)) or (not sur and realm == "") then return ch end
+    end
   end
 end
 
@@ -148,6 +169,7 @@ function Ledger.Init()
       end
     end
   end
+  if not db.ledger.moved3 then db.ledger.moved3 = true; Ledger.PutRight(db.ledger) end
   -- gold paid at the auction house that wasn't a deposit was an item bought: kept apart from the deposits since
   if not db.ledger.buys then
     db.ledger.buys = true
@@ -163,6 +185,87 @@ function Ledger.Init()
   return db.ledger
 end
 local function data() return FA.db.ledger or Ledger.Init() end
+
+--[[ Gold taken from the mailbox, and the line of gold another character mailed that it is: the newest before it, the 30c
+     a thing sent apart (a line of 3s 60c or less may be nothing but postage). Only lines that don't say who they were to or from are matched. ]]
+local function letterOf(gold, i)
+  local inn = gold[i]
+  if inn.cat ~= "mail" or inn.note or inn.amt < 100 then return nil end
+  for j = i - 1, 1, -1 do
+    local out = gold[j]
+    if inn.t - out.t > 30 * Ledger.DAY then return nil end
+    local postage = out.cat == "mail" and not out.note and out.amt < -360 and out.ch ~= inn.ch and -out.amt - inn.amt
+    if postage and postage >= 30 and postage <= 360 and postage % 30 == 0 then return j, postage end
+  end
+end
+local function pairLetter(gold, i)
+  local j, postage = letterOf(gold, i)
+  if not j then return false end
+  local inn, out = gold[i], gold[j]
+  inn.cat, inn.note = "transfer", out.ch
+  out.cat, out.amt, out.note = "transfer", -inn.amt, inn.ch
+  table.insert(gold, j + 1, { t = out.t, ch = out.ch, cat = "mail", amt = -postage, note = "Postage" })
+  return true
+end
+
+--[[ What earlier builds wrote down wrongly, put right once. They took the mailbox for open long after it was shut, so
+     coins looted went down as mail; knew none of the account's characters by the surname the mailbox gives; and when
+     several quests, sales or deposits came at once, named only one. ]]
+function Ledger.PutRight(db)
+  local gold = db.gold
+  -- a few coppers were taken for a letter between characters
+  for _, e in ipairs(gold) do
+    if e.cat == "transfer" and math.abs(e.amt) < 100 then e.cat, e.note = "mail", e.amt < 0 and "Postage" or nil end
+  end
+  local i = 1
+  while i <= #gold do if pairLetter(gold, i) then i = i + 1 end i = i + 1 end
+  -- deposits named purchases: each beside the auction of that character's that came up in the same moment
+  local used = {}
+  for _, e in ipairs(gold) do
+    if e.cat == "ahbuy" or (e.cat == "auctions" and e.amt < 0 and e.note == "Paid at the auction house") then
+      for _, rec in ipairs(db.auctions) do
+        if not rec.dep and not used[rec] and rec.ch == e.ch and rec.t >= e.t and rec.t - e.t <= 3 then
+          used[rec] = true
+          e.cat, e.note, rec.dep = "auctions", "Deposit", -e.amt
+          break
+        end
+      end
+    end
+  end
+  -- gold in from the mailbox with nothing said of it
+  local function near(i, secs, test)
+    local e, n = gold[i], 0
+    for step = -1, 1, 2 do
+      local j = i + step
+      while gold[j] and math.abs(gold[j].t - e.t) <= secs do
+        if gold[j].ch == e.ch and test(gold[j], e) then n = n + 1 end
+        j = j + step
+      end
+    end
+    return n
+  end
+  local is = {}
+  for i, e in ipairs(gold) do
+    if e.amt > 0 and not e.note and (e.cat == "mail" or e.cat == "other") then
+      if near(i, 3, function(o, e) return o.cat == "quests" and o.amt == e.amt end) > 0 then is[e] = "quests"
+      elseif e.cat == "other" then is[e] = "loot"
+      elseif near(i, 5, function(o) return o.cat == "auctions" and o.note == "Sold" end) > 0 then is[e] = "auctions"
+      elseif e.amt < 20000 and (e.amt < 200 or near(i, 2, function(o) return o.cat == "mail" and o.amt > 0 end) < 3) then is[e] = "loot" end
+    end
+  end
+  -- the coins looted are one line a day for each character, at the day's last of them
+  local day, list = {}, {}
+  for i = #gold, 1, -1 do
+    local e = gold[i]
+    if is[e] then e.cat = is[e]; if e.cat == "auctions" then e.note = "Sold" end end
+    if e.cat == "loot" and e.amt > 0 then
+      local key = e.ch .. math.floor(e.t / Ledger.DAY)
+      if day[key] then day[key].amt = day[key].amt + e.amt else day[key] = e; table.insert(list, e) end
+    else table.insert(list, e) end
+  end
+  local n = #list
+  for i = 1, math.max(n, #gold) do gold[i] = list[n + 1 - i] end
+end
 
 --[[ Money as the Ledger writes it: "1,840g", "43g 40s", "95s", "8c". The sign is the caller's to add. ]]
 function Ledger.Money(copper)
@@ -184,7 +287,7 @@ function Ledger.Add(cat, amt, note, item)
   if not amt or amt == 0 then return end
   local gold, t, ch = data().gold, time(), Ledger.Char()
   if cat == "loot" then
-    for i = #gold, math.max(1, #gold - 50), -1 do
+    for i = #gold, 1, -1 do
       local e = gold[i]
       if dayOf(e.t) ~= dayOf(t) then break end
       if e.cat == "loot" and e.ch == ch and (e.amt > 0) == (amt > 0) then
@@ -200,37 +303,145 @@ function Ledger.Add(cat, amt, note, item)
   return e
 end
 
---[[ Why the money changed by this much, from what is going on: the category, a note and an item's name. ]]
-function Ledger.Why(delta)
-  local s = fresh("quest")
-  if s and delta > 0 then soon.quest = nil; return "quests" end
-  s = fresh("trade")
-  if s then soon.trade = nil; return "trades", s.note end
-  s = fresh("repair")
-  if s and delta < 0 then soon.repair = nil; return "repair" end
-  if open.merchant then return "vendor" end
-  if open.trainer and delta < 0 then return "training" end
-  if (open.taxi or fresh("taxi")) and delta < 0 then return "flights" end
-  if open.auction then
-    s = fresh("post")
-    if s and delta < 0 then
-      soon.post = nil
-      if wantDeposit and wantDeposit.till >= now() then setDeposit(wantDeposit.a, -delta) else lastDeposit = -delta end
-      wantDeposit = nil
-      return "auctions", "Deposit"
+--[[ Whether a window of the game's is open. Its closing isn't always told, so where the game can be asked whether the
+     character is at one, and has once said so of this kind, its word is taken. ]]
+local TYPES = { merchant = "Merchant", trainer = "Trainer", taxi = "TaxiNode", mail = "MailInfo", auction = "Auctioneer" }
+local asks = {}
+local function isOpen(key)
+  if not open[key] then return false end
+  local M, kind = C_PlayerInteractionManager, Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType[TYPES[key]]
+  if M and M.IsInteractingWithNpcOfType and kind then
+    local ok, at = pcall(M.IsInteractingWithNpcOfType, kind)
+    if ok and at == true then asks[key] = true
+    elseif ok and at == false and asks[key] then open[key] = nil; return false end
+  end
+  return true
+end
+local function opened(key) open = { [key] = true }; isOpen(key) end   -- one at a time: the one before it has shut
+local function anyOpen() for key in pairs(TYPES) do if isOpen(key) then return true end end return false end
+
+local function indexOf(e)
+  local gold = data().gold
+  for i = #gold, math.max(1, #gold - 200), -1 do if gold[i] == e then return i end end
+end
+
+--[[ The game says what some gold is. A line just written without a why is put right; otherwise it waits for its money. ]]
+local function tell(t)
+  t.till = t.till or now() + GRACE
+  if t.late then
+    for pass = 1, 2 do   -- one of that size first; then one that came together with others
+      for i = #live(unsure), 1, -1 do
+        local u = unsure[i]
+        local e = u.e
+        local fits = (e.amt > 0) == (t.sign > 0) and (t.late[e.cat] or false)
+        if fits and pass == 1 then fits = t.amt == nil or e.amt == t.amt
+        elseif fits then fits = e.cat == "other" and t.amt and t.amt > 0 and t.amt < e.amt end
+        local at = fits and indexOf(e)
+        if at then
+          local amt = pass == 1 and e.amt or t.amt
+          if pass == 1 then table.remove(unsure, i) else e.amt = e.amt - amt end
+          if t.cat == "loot" or pass == 2 then
+            if pass == 1 then table.remove(data().gold, at) end
+            Ledger.Add(t.cat, amt, t.note, t.item)
+          else e.cat, e.note, e.item = t.cat, t.note, t.item end
+          return e
+        end
+      end
     end
-    if delta < 0 then return "ahbuy", "Paid at the auction house" end
-    return "auctions"
   end
-  if open.mail then
-    s = fresh("invoice")
-    if s then soon.invoice = nil; return "auctions", s.note, s.item end
-    s = fresh("transfer")
-    if s and delta > 0 then soon.transfer = nil; return "transfer", s.note end
-    return "mail"   -- out: postage, gold sent or a C.O.D. paid; the game doesn't say which
+  told[#told + 1] = t
+end
+
+--[[ The lines a change of money makes: what was told of it, one thing or several that came together; then what is going
+     on. { { cat, amt, note, item, sure = false when it is only the window that names it }, ... } ]]
+local function linesOf(delta)
+  -- the letter sent: its gold, then the postage (30c for each thing sent)
+  if letter and (letter.till or now()) >= now() and delta < 0 then
+    local postage = -delta - letter.left
+    if postage >= 0 and postage <= 360 and postage % 30 == 0 and (letter.left > 0 or isOpen("mail")) then
+      local lines = {}
+      if letter.left > 0 then
+        lines[1] = letter.own and { cat = "transfer", amt = -letter.left, note = letter.own } or { cat = "mail", amt = -letter.left, note = "Sent to " .. letter.to }
+      end
+      if postage > 0 then lines[#lines + 1] = { cat = "mail", amt = -postage, note = "Postage" } end
+      letter = nil
+      return lines
+    end
   end
-  if fresh("loot") and delta > 0 then return "loot" end
-  return "other"
+  local sign = delta > 0 and 1 or -1
+  live(told)
+  for i, t in ipairs(told) do
+    if t.amt == delta then table.remove(told, i); return { { cat = t.cat, amt = delta, note = t.note, item = t.item, deposit = t.deposit } } end
+  end
+  -- several letters, quests or coins in one change: the first ones told of that come to it
+  local sum, parts = 0, {}
+  for i, t in ipairs(told) do
+    if t.amt and t.sign == sign and math.abs(sum + t.amt) <= math.abs(delta) then
+      sum = sum + t.amt; parts[#parts + 1] = i
+      if sum == delta then
+        local lines = {}
+        for _, at in ipairs(parts) do local p = told[at]; lines[#lines + 1] = { cat = p.cat, amt = p.amt, note = p.note, item = p.item } end
+        for k = #parts, 1, -1 do table.remove(told, parts[k]) end
+        return lines
+      end
+    end
+  end
+  for i, t in ipairs(told) do
+    if t.sign == sign and (t.amt == nil or t.loose) and not (t.alone and anyOpen()) then
+      table.remove(told, i)
+      return { { cat = t.cat, amt = delta, note = t.note, item = t.item, deposit = t.deposit } }
+    end
+  end
+  local function one(cat, note, sure, deposit) return { { cat = cat, amt = delta, note = note, sure = sure, deposit = deposit } } end
+  local s = fresh("trade")
+  if s then soon.trade = nil; return one("trades", s.note) end
+  s = fresh("repair")
+  if s and delta < 0 then soon.repair = nil; return one("repair") end
+  if isOpen("merchant") then return one("vendor") end
+  if isOpen("trainer") and delta < 0 then return one("training") end
+  if (isOpen("taxi") or fresh("taxi")) and delta < 0 then return one("flights") end
+  if isOpen("auction") then
+    if delta > 0 then return one("auctions") end
+    if #live(wanting) > 0 then return one("auctions", "Deposit", nil, true) end
+    return one("ahbuy", "Paid at the auction house", false)
+  end
+  if isOpen("mail") then return one("mail", nil, false) end
+  return one("other", nil, false)
+end
+
+--[[ A character the Ledger sees for the first time: the gold others mailed it, or had from it, was moved after all. ]]
+local function claim()
+  for _, e in ipairs(data().gold) do
+    local who = e.cat == "mail" and type(e.note) == "string" and (e.amt < 0 and e.note:match("^Sent to (.+)$") or e.note:match("^From (.+)$"))
+    local own = who and Ledger.Own(who)
+    if own and own ~= e.ch then e.cat, e.note = "transfer", own end
+  end
+end
+
+--[[ A change of money, written down. ]]
+local function changed(delta)
+  for _, l in ipairs(linesOf(delta)) do
+    local e = Ledger.Add(l.cat, l.amt, l.note, l.item)
+    if l.deposit then
+      local want = table.remove(live(wanting), 1)
+      if want then setDeposit(want.a, -l.amt) else deposits[#deposits + 1] = { amt = -l.amt, till = now() + PAIR } end
+    end
+    if l.sure == false and e and not (l.cat == "mail" and pairLetter(data().gold, #data().gold)) then unsure[#unsure + 1] = { e = e, till = now() + GRACE } end
+  end
+end
+
+--[[ What a message of coins looted comes to, in copper; nil when it can't be read (another language's, or kept secret). ]]
+local function coins(text)
+  if (issecretvalue and issecretvalue(text)) or type(text) ~= "string" then return nil end
+  local sum
+  for _, c in ipairs({ { GOLD_AMOUNT or "%d Gold", 10000 }, { SILVER_AMOUNT or "%d Silver", 100 }, { COPPER_AMOUNT or "%d Copper", 1 } }) do
+    if c[1]:find("|", 1, true) then return nil end   -- a word with its plural worked in by the game
+    local word = c[1]:gsub("%%[%d%$]*[ds]", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "([%%d%%.,]+)")
+    local n = text:match(word)
+    n = n and tonumber((n:gsub("[%.,]", "")))
+    if n then sum = (sum or 0) + n * c[2] end
+  end
+  return sum
 end
 
 --[[ The trade as it stands, read while its window is still up: both sides' six items, the enchant slot and the money. ]]
@@ -269,48 +480,51 @@ function Ledger.TradeDone()
   return trade
 end
 
---[[ Money about to be taken from a letter: an auction's invoice names the sale, so the gold is written as that item sold. ]]
+--[[ Money about to be taken from a letter: an auction's invoice names the sale, so the gold is written as that item sold;
+     another of the account's characters' gold was moved, not earned; anybody else's is written with their name. ]]
+local function subjectIs(subject, form)
+  if type(form) ~= "string" or type(subject) ~= "string" then return false end
+  local head = form:match("^(.-)%%")
+  return head and #head > 3 and subject:sub(1, #head) == head or false
+end
 function Ledger.MailTaken(index)
-  takeWait = nil
-  if not GetInboxInvoiceInfo then return end
-  local kind, item = GetInboxInvoiceInfo(index)
+  -- one whose gold's size the game didn't give doesn't wait past the next letter
+  for i = #told, 1, -1 do if told[i].mail and not told[i].amt then table.remove(told, i) end end
+  local kind, item, bid, deposit, cut, _
+  if GetInboxInvoiceInfo then kind, item, _, bid, _, deposit, cut = GetInboxInvoiceInfo(index) end
   if kind == "seller" and item then
-    mark("invoice", "Sold", item)
-    local _, _, _, bid, _, deposit, cut = GetInboxInvoiceInfo(index)
     bid, cut = tonumber(bid) or 0, tonumber(cut) or 0
+    local got = bid + (tonumber(deposit) or 0) - cut
     -- the house's cut as the letter states it, kept for the character: the share of the sale price it takes
     if bid >= 100 then data().cuts = data().cuts or {}; data().cuts[Ledger.Char()] = cut / bid end
-    paid(item, bid + (tonumber(deposit) or 0) - cut, bid)
+    paid(item, got, bid)
+    tell({ cat = "auctions", sign = 1, amt = got > 0 and got or nil, note = "Sold", item = item, loose = true, till = now() + PAIR })
     return
   end   -- a "buyer" invoice is an item bought: its letter has the item and no gold
-  -- gold another of the account's characters sent: moved, not earned
   if not GetInboxHeaderInfo then return end
-  local _, _, sender = GetInboxHeaderInfo(index)   -- its gold may read 0 already: the gain that follows says how much
+  local _, _, sender, subject, money, cod = GetInboxHeaderInfo(index)   -- its gold may read 0 already: the gain that follows says how much
+  if issecretvalue and (issecretvalue(sender) or issecretvalue(subject) or issecretvalue(money) or issecretvalue(cod)) then return end
+  if type(sender) ~= "string" or sender == "" then sender = nil end
   local own = Ledger.Own(sender)
-  takeWait = own
-  if own then mark("transfer", own) end
-end
---[[ The game's Accept for a letter's gold, after its warning about a sender or a recipient it doesn't know: the gold
-     moves now, however long the warning was up. ]]
-function Ledger.TakeAccepted()
-  local own = takeWait
-  if not own and C_SecureTransfer and C_SecureTransfer.GetMailReceiveInfo then
-    local ok, info = pcall(C_SecureTransfer.GetMailReceiveInfo)
-    own = ok and type(info) == "table" and Ledger.Own(info.sender) or nil
+  cod, money = tonumber(cod) or 0, tonumber(money) or 0
+  if cod > 0 then
+    tell({ cat = own and "transfer" or "mail", sign = -1, amt = -cod, note = own or ("C.O.D." .. (sender and (" to " .. sender) or "")), mail = true, till = now() + PAIR })
+    return
   end
-  if own then mark("transfer", own) end
-end
-function Ledger.SendAccepted()
-  if sendWait then sending = { to = sendWait.to, left = sendWait.left, till = now() + GRACE } end
+  local cat, note = "mail", sender and ("From " .. sender) or nil
+  if own then cat, note = "transfer", own
+  elseif subjectIs(subject, AUCTION_SOLD_MAIL_SUBJECT) then cat, note = "auctions", "Sold"
+  elseif subjectIs(subject, AUCTION_OUTBID_MAIL_SUBJECT) then cat, note = "ahbuy", "Given back: outbid" end
+  if money <= 0 and not own then return end
+  tell({ cat = cat, sign = 1, amt = money > 0 and money or nil, note = note, mail = true, till = now() + ACCEPT })
 end
 
---[[ A letter sent: the gold put on it (SetSendMailMoney comes just before SendMail), when it goes to one of the
-     account's characters, is the next gold out, less the postage. ]]
+--[[ A letter sent: the gold put on it (SetSendMailMoney comes just before SendMail) is the gold out that comes to it and
+     its postage. The game may ask first, so it waits until the game says it went, or that it didn't. ]]
 function Ledger.SetSendMoney(copper) sendMoney = tonumber(copper) or 0 end
 function Ledger.MailSent(to)
-  local own = sendMoney > 0 and Ledger.Own(to)
-  sending = own and { to = own, left = sendMoney, till = now() + GRACE } or nil
-  sendWait = own and { to = own, left = sendMoney } or nil
+  if (issecretvalue and issecretvalue(to)) or type(to) ~= "string" or to == "" then to = "?" end
+  letter = { to = to, own = Ledger.Own(to), left = sendMoney, till = now() + ACCEPT }
   sendMoney = 0
 end
 
@@ -334,7 +548,16 @@ function Ledger.Ended(auctionID)
 end
 setDeposit = function(auctionID, amount)
   local rec = auctionById(auctionID, Ledger.Char())
-  if rec then rec.dep = amount else lastDeposit = amount end
+  if rec then rec.dep = amount else deposits[#deposits + 1] = { a = auctionID, amt = amount, till = now() + 60 } end   -- until the list shows it
+end
+--[[ The deposit of an auction the list shows for the first time: its own, or else the oldest that names none. ]]
+local function depositOf(auctionID)
+  local any
+  for i, d in ipairs(live(deposits)) do
+    if d.a == auctionID then return table.remove(deposits, i).amt end
+    if not d.a and not any then any = i end
+  end
+  return any and table.remove(deposits, any).amt or nil
 end
 local cancelAsked = {}   -- auction ids the player asked the game to cancel
 function Ledger.CancelAsked(auctionID) if auctionID then cancelAsked[auctionID] = true end end
@@ -414,7 +637,7 @@ function Ledger.ReadOwned()
         local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id)
         if not name then name = "Item " .. tostring(id); if id then unnamed[id] = true end end   -- until the game has loaded the item
         rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
-        if lastDeposit then rec.dep = lastDeposit; lastDeposit = nil end
+        rec.dep = depositOf(o.auctionID)
         list[#list + 1] = rec
         -- put up again: the one of this item that has just gone was cancelled for it, not sold
         for j = #list - 1, 1, -1 do
@@ -675,9 +898,14 @@ paid = function(item, got, bid)
   end
 end
 
+local function shutBy(kind)
+  local types = Enum and Enum.PlayerInteractionType or {}
+  for key, name in pairs(TYPES) do if types[name] ~= nil and types[name] == kind and key ~= "taxi" then open[key] = nil end end   -- the flight map's own event marks the fare
+end
 function Ledger.OnEvent(event, a, b, c)
   if FA.PartOn and not FA.PartOn("ledger") then   -- off: nothing is written, and what it missed is not made up after
     last = nil
+    if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then shutBy(a); return end
     -- the windows are still followed, so that switched on again the Ledger knows what is open and what has closed
     local window, shut = event:match("^(%u+)_SHOW$") or event:match("^(%u+)_OPENED$"), event:match("^(%u+)_CLOSED$")
     local key = { MERCHANT = "merchant", TRAINER = "trainer", TAXIMAP = "taxi", MAIL = "mail", AUCTION_HOUSE = "auction" }
@@ -688,32 +916,32 @@ function Ledger.OnEvent(event, a, b, c)
   end
   if event == "PLAYER_MONEY" or event == "PLAYER_ENTERING_WORLD" then
     local have = GetMoney()
+    if event == "PLAYER_ENTERING_WORLD" then
+      open, asks = {}, {}   -- no window lasts through a loading screen
+      local _, sur = (UnitNameUnmodified or UnitName)("player")
+      if type(sur) == "string" and sur ~= "" and not (issecretvalue and issecretvalue(sur)) then data().sur = data().sur or {}; data().sur[Ledger.Char()] = sur end
+    end
     if event == "PLAYER_MONEY" and last and have ~= last then
       local delta = have - last
-      if delta < 0 and sending and sending.till >= now() then   -- gold mailed to another character, apart from the postage
-        local part, to = math.min(sending.left, -delta), sending.to
-        sending.left = sending.left - part
-        if sending.left <= 0 then sending, sendWait = nil, nil end
-        Ledger.Add("transfer", -part, to)
-        delta = delta + part
-      end
-      if delta ~= 0 then
-        local cat, note, item = Ledger.Why(delta)
-        Ledger.Add(cat, delta, note, item)
-      end
+      changed(delta)
       if FA.RefreshLedger then FA.RefreshLedger() end
     end
     last = have
+    local new = data().chars[Ledger.Char()] == nil
     data().chars[Ledger.Char()] = have
-  elseif event == "MERCHANT_SHOW" then open.merchant = true
+    if new then claim() end
+  elseif event == "MERCHANT_SHOW" then opened("merchant")
   elseif event == "MERCHANT_CLOSED" then open.merchant = nil
-  elseif event == "TRAINER_SHOW" then open.trainer = true
+  elseif event == "TRAINER_SHOW" then opened("trainer")
   elseif event == "TRAINER_CLOSED" then open.trainer = nil
-  elseif event == "TAXIMAP_OPENED" then open.taxi = true
+  elseif event == "TAXIMAP_OPENED" then opened("taxi")
   elseif event == "TAXIMAP_CLOSED" then open.taxi = nil; mark("taxi")   -- the fare is taken as the map closes
-  elseif event == "MAIL_SHOW" then open.mail = true
+  elseif event == "MAIL_SHOW" then opened("mail")
   elseif event == "MAIL_CLOSED" then open.mail = nil
-  elseif event == "AUCTION_HOUSE_SHOW" then open.auction = true; Ledger.NameAuctions(); Ledger.PlanChecks()
+  elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then shutBy(a)
+  elseif event == "MAIL_SEND_SUCCESS" then if letter then letter.till = now() + GRACE end
+  elseif event == "MAIL_FAILED" then letter = nil
+  elseif event == "AUCTION_HOUSE_SHOW" then opened("auction"); Ledger.NameAuctions(); Ledger.PlanChecks()
     if FA.HookAuctionHouse then FA.HookAuctionHouse() end   -- the Ledger tab, if the window wasn't there to hook before
   elseif event == "AUCTION_HOUSE_CLOSED" then open.auction = nil
   elseif event == "TRADE_SHOW" then pending = nil
@@ -722,8 +950,8 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "UI_INFO_MESSAGE" then
     if b == TRADE_DONE and Ledger.TradeDone() and FA.RefreshLedger then FA.RefreshLedger() end
   elseif event == "QUEST_TURNED_IN" then
-    if (tonumber(c) or 0) > 0 then mark("quest") end
-  elseif event == "CHAT_MSG_MONEY" then mark("loot")
+    if (tonumber(c) or 0) > 0 then tell({ cat = "quests", sign = 1, amt = tonumber(c), loose = true, alone = true, late = { other = true, mail = true } }) end
+  elseif event == "CHAT_MSG_MONEY" then tell({ cat = "loot", sign = 1, amt = coins(a), loose = true, alone = true, late = { other = true, mail = true } })
   elseif event == "GET_ITEM_INFO_RECEIVED" then   -- sent for every item the game loads: only one that is waited for is looked at
     if a and unnamed[a] then
       unnamed[a] = nil
@@ -734,11 +962,14 @@ function Ledger.OnEvent(event, a, b, c)
     Ledger.PlanChecks()
     if FA.RefreshLedger then FA.RefreshLedger() end
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
-    if lastDeposit then
-      local dep = lastDeposit
-      lastDeposit = nil
-      setDeposit(a, dep)
-    else wantDeposit = { a = a, till = now() + GRACE } end   -- its deposit is the next gold out, if it comes at once
+    local paidFor
+    for i, d in ipairs(live(deposits)) do if not d.a then paidFor = table.remove(deposits, i); break end end
+    if paidFor then setDeposit(a, paidFor.amt)
+    else   -- paid as if for an item bought, a moment before; or its deposit is the next gold out, if it comes at once
+      local e
+      for i, u in ipairs(live(unsure)) do if u.e.cat == "ahbuy" then e = table.remove(unsure, i).e; break end end
+      if e then e.cat, e.note = "auctions", "Deposit"; setDeposit(a, -e.amt) else wanting[#wanting + 1] = { a = a, till = now() + GRACE } end
+    end
   elseif event == "AUCTION_CANCELED" or event == "AUCTION_HOUSE_AUCTIONS_EXPIRED" then
     local rec = auctionById(a, Ledger.Char())
     if rec and (not rec.out or rec.guess) then finish(rec, event == "AUCTION_CANCELED" and "cancelled" or "expired") end
@@ -769,13 +1000,23 @@ function Ledger.Hook()
   if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", Ledger.MailTaken) end
   if SetSendMailMoney then hooksecurefunc("SetSendMailMoney", Ledger.SetSendMoney) end
   if SendMail then hooksecurefunc("SendMail", Ledger.MailSent) end
-  if type(C_SecureTransfer) == "table" then
-    if C_SecureTransfer.SendMail then hooksecurefunc(C_SecureTransfer, "SendMail", Ledger.SendAccepted) end
-    if C_SecureTransfer.TakeMailMoney then hooksecurefunc(C_SecureTransfer, "TakeMailMoney", Ledger.TakeAccepted) end
+  if TakeInboxItem then   -- an item sent C.O.D. is paid for as it is taken
+    hooksecurefunc("TakeInboxItem", function(index)
+      local cod = GetInboxHeaderInfo and select(6, GetInboxHeaderInfo(index))
+      if not (issecretvalue and issecretvalue(cod)) and (tonumber(cod) or 0) > 0 then Ledger.MailTaken(index) end
+    end)
   end
   if C_AuctionHouse and C_AuctionHouse.CancelAuction then hooksecurefunc(C_AuctionHouse, "CancelAuction", Ledger.CancelAsked) end
   for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity" }) do   -- the deposit is the next gold out
-    if C_AuctionHouse and C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() mark("post") end) end
+    if C_AuctionHouse and C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() tell({ cat = "auctions", note = "Deposit", sign = -1, deposit = true }) end) end
+  end
+  if C_AuctionHouse and C_AuctionHouse.PlaceBid then
+    hooksecurefunc(C_AuctionHouse, "PlaceBid", function(_, amount)
+      if tonumber(amount) then tell({ cat = "ahbuy", note = "Paid at the auction house", sign = -1, amt = -tonumber(amount) }) end
+    end)
+  end
+  if C_AuctionHouse and C_AuctionHouse.ConfirmCommoditiesPurchase then   -- told with no price: in its turn among the deposits
+    hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function() tell({ cat = "ahbuy", note = "Paid at the auction house", sign = -1 }) end)
   end
 end
 
