@@ -582,9 +582,9 @@ function Ledger.CheckNow()
   if not open.auction then return 0 end
   local list, ch = data().auctions, Ledger.Char()
   for _, rec in ipairs(list) do if rec.ch == ch and not rec.out then rec.ck = nil end end
+  forced = true   -- before the count: the scan asked for leaves weapons and armour out
   local n = #due()
-  if n == 0 then return 0 end
-  forced = true
+  if n == 0 then forced = false; return 0 end
   if running then chain = chain + 1; running = false end   -- begun anew, at the quicker pace
   Ledger.PlanChecks()
   return n
