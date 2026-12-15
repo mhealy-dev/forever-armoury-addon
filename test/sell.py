@@ -745,7 +745,7 @@ advance(200)
 eq(underRow(fine).cells[5][1], "3 min", "how long ago")
 -- the Sell page's marks
 Sell.Check(true); advance(6)
-eq(sellRow("Copper Ore").mark, nil, "ready to post: no mark")
+eq(sellRow("Copper Ore").mark, "dash", "checked and ready, nothing done yet: a dash")
 eq(sellRow("Silk Cloth").mark, "no", "held: a cross")
 Sell.SkipNext()
 eq(sellRow("Copper Ore").mark, "warn", "skipped: a warning")
@@ -850,7 +850,7 @@ for _, r in ipairs(Sell.Fine()) do if r.rec.id == 2565 then rod = r end end
 check(rod and rod.gear == true, "the weapon is listed with the rest, as gear")
 local row
 for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == "Rod of Molten Fire" then row = r end end
-eq(row.cells[6][1], "Gear: not scanned", "its row says so"); eq(row.mark, nil, "with no mark"); eq(row.cells[5][1], "-", "and no time checked")
+eq(row.cells[6][1], "Gear: not scanned", "its row says so"); eq(row.mark, "dash", "with a dash"); eq(row.cells[5][1], "-", "and no time checked")
 -- a price of it the Ledger learnt some other way still offers no cancel
 FA.Ledger.Seen(2565, 50000, 0)
 eq(#Sell.Undercut(), 1, "still only the herb"); check(not (FA.SellBar("undercut")).act:find("Rod", 1, true), "Cancel does not offer the weapon")

@@ -103,7 +103,9 @@ local WHITE = { 1, 1, 1 }   -- a price: white, with its coins' letters in their 
 --[[ A row's mark, by how its item stands: a tick for what is up (just posted, or as many up as its rule allows), a
      cross for what is held back, a warning for what was skipped or asks first, a question mark for what has no
      price yet; none for what is ready to post. ]]
-local MARK = { sent = "ok", full = "ok", hold = "no", skip = "warn", ask = "warn", wait = "wait" }
+-- every row starts at a question mark (no price checked yet) and changes with what is found or done; a dash for one
+-- that was looked at and stands as it was: ready and not posted yet, or left alone
+local MARK = { sent = "ok", full = "ok", hold = "no", skip = "warn", ask = "warn", wait = "wait", post = "dash" }
 local function keysWord()
   return { "Keys", true, function() setView("settings"); FA.RefreshSell() end, right = true, button = true,
     icon = "OptionsIcon-Brown", tip = "Post key and Cancel key" }
@@ -199,7 +201,7 @@ function PAGE.sell(rows)
     for _, row in ipairs(beaten) do
       local rec = row.rec
       local _, icon, quality = itemName(rec.id)
-      rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = icon or false, undercut = rec, mark = row.skip and "warn" or "no",
+      rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = icon or false, undercut = rec, mark = row.skip and "warn" or row.old and "wait" or row.cancel and "no" or "dash",
         cells = {
           { FA.Esc(rec.name), qualityTone(quality) },
           { FA.Ledger.Left(rec) .. " up" },
@@ -277,7 +279,7 @@ function PAGE.undercut(rows)
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
     rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, cancel = row.cancel,
-      mark = row.skip and "warn" or row.old and "wait" or row.cancel and "no" or nil,   -- undercut and to come down: a cross
+      mark = row.skip and "warn" or row.old and "wait" or row.cancel and "no" or "dash",   -- undercut and to come down: a cross; left up: a dash
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },
         { tostring(FA.Ledger.Left(rec)) },
@@ -297,7 +299,7 @@ function PAGE.undercut(rows)
     local good = row.standing ~= nil and not row.old and not row.gear
     local why = row.gear and "Gear: not scanned" or row.standing == nil and "Not checked: Scan undercuts" or row.old and "Stale price: Scan undercuts"
       or row.standing == "version" and "Cheapest of its version" or "Cheapest"
-    rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = (not row.gear) and (good and "ok" or "wait") or nil,
+    rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = row.gear and "dash" or (good and "ok" or "wait"),
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },
         { tostring(FA.Ledger.Left(rec)) },

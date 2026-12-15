@@ -733,7 +733,8 @@ local GRID = { head = { 0.200, 0.176, 0.145 }, odd = { 0.118, 0.106, 0.092 }, ev
      row's): the game's own ready-check pictures and its alert sign. ]]
 local MARK_W = 24
 local MARKS = { ok = { atlas = "UI-LFG-ReadyMark" }, no = { atlas = "UI-LFG-DeclineMark" }, wait = { atlas = "UI-LFG-PendingMark" },
-  warn = { file = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" } }
+  warn = { file = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" },
+  dash = { dash = true } }   -- a short grey line: looked at, and nothing to do or done
 local BUTTON_PAD = 20   -- a button is this much wider than its words
 
 --[[ Whether the game has a picture of this name in its atlas: one it lacks is never asked for. ]]
@@ -831,10 +832,17 @@ local function drawRow(f, r, width)
     local x = lead
     local g = r.grid == true
     local m = r.marks and not r.header and MARKS[r.mark]
-    if m and (m.file or hasAtlas(m.atlas)) then
-      if not rawget(f, "mark") then f.mark = f:CreateTexture(nil, "ARTWORK"); f.mark:SetSize(14, 14) end
-      f.mark:ClearAllPoints(); f.mark:SetPoint("TOPLEFT", (MARK_W - 14) / 2, g and -5 or -4)
-      if m.file then f.mark:SetTexture(m.file) else pcall(f.mark.SetAtlas, f.mark, m.atlas) end
+    if m and (m.dash or m.file or hasAtlas(m.atlas)) then
+      if not rawget(f, "mark") then f.mark = f:CreateTexture(nil, "ARTWORK") end
+      f.mark:ClearAllPoints()
+      if m.dash then
+        f.mark:SetSize(8, 2); f.mark:SetPoint("TOPLEFT", (MARK_W - 8) / 2, g and -11 or -10)
+        f.mark:SetColorTexture(C.mut[1], C.mut[2], C.mut[3], 1)
+      else
+        f.mark:SetSize(14, 14); f.mark:SetPoint("TOPLEFT", (MARK_W - 14) / 2, g and -5 or -4)
+        if f.mark.SetTexCoord then f.mark:SetTexCoord(0, 1, 0, 1) end
+        if m.file then f.mark:SetTexture(m.file) else pcall(f.mark.SetAtlas, f.mark, m.atlas) end
+      end
       f.mark:Show()
     end
     if g then
