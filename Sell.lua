@@ -863,6 +863,21 @@ local function waiting()
   end
   return wait
 end
+--[[ A scan is under way: the prices of what is in the bags are being asked for ("prices"), or those of the character's
+     auctions at the player's asking ("undercuts"); nil with neither. Nothing is posted or cancelled till it is done:
+     the game takes no post while it answers a search, so the buttons would only flash on and off. ]]
+function Sell.Scanning()
+  local what = ((#queue > 0 or running) and "prices") or (FA.PartOn("ledger") and Ledger.CheckLeft() > 0 and "undercuts") or nil
+  if what and not watching and C_Timer and C_Timer.After then   -- looked at again till it is over
+    watching = true
+    C_Timer.After(0.25, function()
+      watching = false
+      if houseOpen() and FA.PartOn("sell") then redraw() end
+    end)
+  end
+  return what
+end
+local SCANNING = { prices = "Checking prices...", undercuts = "Scanning undercuts..." }
 --[[ What the next click of Post does: { row, step = "ask" (say yes to a price far under the usual), "confirm" (the game
      asked again) or "post" }, or nil with nothing to post. ]]
 function Sell.Next(rows, key)   -- key: that item only (its row clicked), whatever comes before it
@@ -878,6 +893,8 @@ end
 --[[ The words on the Post button, and whether a click does anything. ]]
 function Sell.NextText(rows)
   rows = rows or (Sell.Plan())
+  local scanning = Sell.Scanning()
+  if scanning then return SCANNING[scanning], false end
   local n = Sell.Next(rows)
   if not n then
     local sum = Sell.Sum(rows)
@@ -894,7 +911,7 @@ end
 --[[ A click of Post, or of an item's row (key: that item's). True when something was asked of the game or settled. ]]
 function Sell.Post(key)
   local AH = C_AuctionHouse
-  if not (houseOpen() and FA.PartOn("sell") and AH) then return false end
+  if not (houseOpen() and FA.PartOn("sell") and AH) or Sell.Scanning() then return false end
   local n = Sell.Next(nil, type(key) == "string" and key or nil)
   if not n then return false end
   local row, e = n.row, n.row.e
@@ -1051,6 +1068,8 @@ function Sell.NextCancel(rows, id)   -- id: that auction only (its row clicked)
   for _, row in ipairs(rows or Sell.Undercut()) do if row.cancel and (id == nil or row.rec.a == id) then return row end end
 end
 function Sell.CancelText(rows)
+  local scanning = Sell.Scanning()
+  if scanning then return SCANNING[scanning], false end
   local row = Sell.NextCancel(rows)
   if not row then return "Nothing to cancel", false end
   local rec = row.rec
@@ -1061,7 +1080,7 @@ end
      auction id): that one is. ]]
 function Sell.Cancel(only)
   local AH = C_AuctionHouse
-  if not (houseOpen() and FA.PartOn("sell") and AH and AH.CancelAuction) or waiting() then return false end
+  if not (houseOpen() and FA.PartOn("sell") and AH and AH.CancelAuction) or Sell.Scanning() or waiting() then return false end
   local row = Sell.NextCancel(nil, type(only) == "number" and only or nil)
   if not row then return false end
   local id = row.rec.a

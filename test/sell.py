@@ -537,24 +537,37 @@ eq(w[1].button, nil, "what only says something is not")
 check(rawget(ForeverArmourySellPost, "dressed") == true, "Post is drawn as a button")
 ''',
 
-"Cancel stands beside Post on the Sell page while an auction is undercut": r"""
-owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
-market[2770] = { { price = 180, qty = 50 } }
+"Post and Cancel are held for the whole of a scan, and the Sell page has Post alone": r"""
+give(0, 1, 2770, 20); give(0, 2, 4306, 10); give(0, 3, 765, 10)
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 1210, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 900, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 140, qty = 50 } }; market[4306] = { { price = 900, qty = 50 } }; market[765] = { { price = 300, qty = 50 } }
+market[2447] = { { price = 180, qty = 50 } }; market[1210] = { { price = 800, qty = 5 } }
 """ + START + r"""
-openHouse(); FA.ShowSellTab(true); advance(1)
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
 local page = ForeverArmourySellTabPage
-eq((FA.SellBar("sell")).also, nil, "nothing undercut that is known of: no Cancel button")
-check(rawget(page.bar.also, "shown") == false, "and none drawn")
-fire("OWNED_AUCTIONS_UPDATED"); advance(2); FA.Ledger.CheckNow(); advance(5)   -- Scan undercuts: on the Post tab prices are checked when asked
-eq(#Sell.Undercut(), 1, "undercut")
+-- the bags' prices being checked: the first is in, the rest are not
+Sell.Check(true); advance(1.5)
+eq(Sell.Scanning(), "prices", "a check of prices under way")
 local bar = FA.SellBar("sell")
-check(bar.also and bar.also:find("^Cancel "), "a Cancel button's words on the Sell page: " .. tostring(bar.also))
-check(bar.short and bar.short:find("1 to cancel", 1, true), "and the sum in fewer words for a narrow bar: " .. tostring(bar.short))
-FA.RefreshSell()
-local also = page.bar.also
-check(rawget(also, "shown") ~= false and rawget(also, "dressed") == true, "drawn as a button beside Post")
-also.scripts.OnClick(also, "LeftButton", false); advance(3)
-eq(#ah.cancels, 1, "a click of it takes the undercut auction down, from the Sell page")
+eq(bar.act, "Checking prices...", "the button says so"); eq(bar.on, false, "and is dead"); eq(bar.skip, nil, "no Skip either")
+check(not Sell.Post(), "a click posts nothing"); eq(#ah.posts, 0, "nothing asked of the game")
+advance(8)
+eq(Sell.Scanning(), nil, "over"); check((FA.SellBar("sell")).on, "the button lives again")
+-- the undercut scan: the same for Cancel
+FA.Ledger.CheckNow(); advance(1.2)
+eq(Sell.Scanning(), "undercuts", "an undercut scan under way")
+bar = FA.SellBar("undercut")
+eq(bar.act, "Scanning undercuts...", "the Cancel button says so"); eq(bar.on, false, "and is dead")
+check(not Sell.Cancel(), "a click cancels nothing"); eq(#ah.cancels, 0, "nothing asked of the game")
+eq((FA.SellBar("sell")).on, false, "Post is held too")
+advance(8)
+eq(Sell.Scanning(), nil, "over"); eq(#Sell.Undercut(), 2, "two undercut")
+check((FA.SellBar("undercut")).on, "Cancel lives again")
+-- the Sell page has Post alone, whatever is undercut
+bar = FA.SellBar("sell")
+eq(bar.also, nil, "no Cancel button on the Sell page"); check(bar.sum:find("2 undercut to cancel", 1, true), "its sum still says what is undercut: " .. bar.sum)
+FA.RefreshSell(); check(rawget(page.bar.also, "shown") == false, "and none drawn")
 """,
 
 "review: old prices are not acted on, and a click, a key, an alt, a dropped cancel and a menu behave": r"""

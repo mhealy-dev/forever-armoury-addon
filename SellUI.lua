@@ -508,16 +508,8 @@ function FA.SellBar(v)
     if beaten > 0 then words[#words + 1] = beaten .. " undercut to cancel" end
     local act, on = Sell.NextText(rows)
     local bar = { sum = table.concat(words, ", "), act = act, on = on, click = Sell.Post }
-    if Sell.Next(rows) then bar.skip = Sell.SkipNext end   -- Skip: the item Post would act on is passed over for the session
-    if beaten > 0 then   -- Cancel beside Post: the next undercut auction comes down without leaving the page
-      bar.also, bar.alsoOn = Sell.CancelText(under)
-      bar.alsoClick = Sell.Cancel
-      local short = {}
-      if sum.post > 0 then short[#short + 1] = sum.post .. " to post" end
-      if sum.held > 0 then short[#short + 1] = sum.held .. " held" end
-      short[#short + 1] = beaten .. " to cancel"
-      bar.short = table.concat(short, ", ")
-    end
+    if Sell.Next(rows) and not Sell.Scanning() then bar.skip = Sell.SkipNext end   -- Skip: the item Post would act on is passed over for the session
+    -- Cancel is the Undercut page's button: this page has Post alone
     return bar
   elseif v == "undercut" then
     local rows = Sell.Undercut()
@@ -525,7 +517,7 @@ function FA.SellBar(v)
     for _, row in ipairs(rows) do if row.cancel then n = n + 1 end end
     local act, on = Sell.CancelText(rows)
     return { sum = n > 0 and (count(n, "auction", "auctions") .. " to cancel, then post again from the Sell page") or "", act = act, on = on, click = Sell.Cancel,
-      skip = n > 0 and Sell.SkipCancel or nil }
+      skip = n > 0 and not Sell.Scanning() and Sell.SkipCancel or nil }
   end
   return { sum = "" }
 end
