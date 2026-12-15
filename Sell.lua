@@ -482,30 +482,30 @@ function Sell.Price(rule, f)
   elseif rule.floor == "usual" then floor = usual and math.ceil(usual * rule.floorUsual / 100) end
   local price, why
   if f.mine and (not f.low or f.mine <= f.low) then
-    price, why = f.mine, "Matches your own auction"
+    price, why = f.mine, "Matches yours"
   elseif f.low then
-    if rule.cut == "amount" then price, why = f.low - rule.cutAmount, Sell.Money(rule.cutAmount) .. " under the lowest"
-    elseif rule.cut == "pct" then price, why = math.floor(f.low * (1 - rule.cutPct / 100)), pct(rule.cutPct) .. " under the lowest"
-    else price, why = f.low - 1, "1c under the lowest" end
-    if price < 1 then return { hold = "Held: your cut is more than the lowest price", floor = floor } end
+    if rule.cut == "amount" then price, why = f.low - rule.cutAmount, Sell.Money(rule.cutAmount) .. " under lowest"
+    elseif rule.cut == "pct" then price, why = math.floor(f.low * (1 - rule.cutPct / 100)), pct(rule.cutPct) .. " under lowest"
+    else price, why = f.low - 1, "1c under lowest" end
+    if price < 1 then return { hold = "Held: cut exceeds the lowest", floor = floor } end
   elseif rule.alone == "fixed" and rule.aloneFixed > 0 then
-    price, why = rule.aloneFixed, "Nobody else is selling: your set price"
+    price, why = rule.aloneFixed, "No sellers: your set price"
   elseif usual then
     price = math.max(1, math.ceil(usual * rule.aloneUsual / 100))
-    why = "Nobody else is selling: " .. (rule.aloneUsual == 100 and "its usual price" or (pct(rule.aloneUsual) .. " of its usual price"))
+    why = "No sellers: " .. (rule.aloneUsual == 100 and "usual price" or (pct(rule.aloneUsual) .. " of usual"))
     -- one of an item's versions: the history is the base item's, every version's
-    if f.versioned then why = "Nobody is selling this version: " .. (rule.aloneUsual == 100 and "" or (pct(rule.aloneUsual) .. " of ")) .. "the item's usual price, any version" end
+    if f.versioned then why = why .. ", any version" end
   elseif rule.suggest ~= false and Sell.Suggested(vendor) then
-    price, why = Sell.Suggested(vendor), "Nobody else is selling: the game's suggested price"
+    price, why = Sell.Suggested(vendor), "No sellers: game's suggested price"
   else
-    return { hold = "Held: nobody is selling it and it has no price history", floor = floor }
+    return { hold = "Held: no sellers, no price history", floor = floor }
   end
   if floor and price < floor then
-    if rule.under == "floor" then price, why = floor, "At your floor: the lowest is under it"
-    elseif rule.under == "usual" and usual and usual >= floor then price, why = usual, "At its usual price: the lowest is under your floor"
-    else return { hold = "Held: the lowest is under your floor", floor = floor } end
+    if rule.under == "floor" then price, why = floor, "At your floor"
+    elseif rule.under == "usual" and usual and usual >= floor then price, why = usual, "At usual price: lowest under floor"
+    else return { hold = "Held: lowest under your floor", floor = floor } end
   end
-  if vendor and price <= vendor then return { hold = "Held: a vendor pays as much", floor = floor } end
+  if vendor and price <= vendor then return { hold = "Held: vendor pays as much", floor = floor } end
   local ask = usual ~= nil and (rule.ask or 0) > 0 and price * 100 < usual * rule.ask
   return { price = price, why = why, ask = ask or nil, floor = floor }
 end
@@ -949,17 +949,17 @@ function Sell.Undercut()
     local standing, by = Ledger.Standing(rec)
     if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
-      if standing == "matched" then row.why = "Matched: another seller asks the same"
-      elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Its price was checked long ago: Scan undercuts"
-      elseif Sell.Never(rec.id) then row.why = "Left up: on your Never sell list"
+      if standing == "matched" then row.why = "Matched by another seller"
+      elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Scan undercuts"
+      elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
         local rule = Sell.Rule(rec.id)
         local vendor = tonumber((select(11, itemInfo(rec.id))))
         local p = Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
-        if p.hold then row.why = "Left up: the lowest is under your floor"
+        if p.hold then row.why = "Left up: lowest under floor"
         else row.cancel, row.why, row.price = true, "Undercut by " .. Sell.Money(by), p.price end
       end
-      if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped for this session" end
+      if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped" end
       rows[#rows + 1] = row
     end
   end

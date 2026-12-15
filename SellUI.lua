@@ -156,12 +156,12 @@ function PAGE.sell(rows)
   for _, row in ipairs(plan) do
     local e = row.e
     local why, tone = row.why, C.mut
-    if row.state == "skip" then why = "Skipped for this session"
+    if row.state == "skip" then why = "Skipped"
     elseif row.state == "wait" then why = "Not checked yet"
-    elseif row.state == "full" then why, tone = row.up .. " up already: the most your rule allows", C.good   -- green, as Posted: nothing to do for it
+    elseif row.state == "full" then why, tone = row.up .. " up: your rule's limit", C.good   -- green, as Posted: nothing to do for it
     elseif row.state == "sent" then why, tone = "Posted", C.good
     elseif row.state == "hold" then why = row.hold
-    elseif row.state == "ask" then why, tone = "Asks first: far under its usual price", C.bad end
+    elseif row.state == "ask" then why, tone = "Asks first: far under usual", C.bad end
     rows[#rows + 1] = { kind = "cells", cols = SELL_COLS, icon = e.icon or false, item = e, state = row.state, mark = MARK[row.state],
       cells = {
         { FA.Esc(e.name) .. (row.list and ("  (" .. FA.Esc(row.list) .. ")") or ""), qualityTone(e.quality) },
@@ -210,6 +210,15 @@ end
      at least half of what they share, and a row whose words are still too long for its column stands taller, with
      those words on two lines. measure(words) is their width as drawn. ]]
 local GAP, ICON = 24, 38   -- between the Why column and the one before it; the icon and the space after the item's name
+--[[ How many lines words take in a column this wide, broken between words as the game breaks them. ]]
+local function linesOf(words, wide, measure)
+  local lines, cur = 1, nil
+  for w in tostring(words):gmatch("%S+") do
+    local try = cur and (cur .. " " .. w) or w
+    if cur and measure(try) > wide then lines, cur = lines + 1, w else cur = try end
+  end
+  return lines
+end
 function FA.SellFit(rows, width, measure)
   local n, base, need, name = nil, nil, 0, 0
   for _, r in ipairs(rows) do
@@ -234,7 +243,11 @@ function FA.SellFit(rows, width, measure)
         for _, i in ipairs({ 1, n }) do
           local has = i == 1 and (room - why) or why
           local wants = measure(r.cells[i][1]) + (i == 1 and ICON or GAP)
-          if wants > has then r.cells[i].wrap, r.tall = true, true end
+          if wants > has then
+            r.cells[i].wrap, r.tall = true, true
+            -- as tall as its longest words need: two lines, or three and more
+            r.lines = math.max(r.lines or 2, linesOf(r.cells[i][1], math.max(20, has - (i == 1 and ICON or 10)), measure))
+          end
         end
       end
     end
@@ -271,8 +284,8 @@ function PAGE.undercut(rows)
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
     local good = row.standing ~= nil and not row.old
-    local why = row.standing == nil and "Not checked yet: Scan undercuts" or row.old and "Its price was checked long ago: Scan undercuts"
-      or row.standing == "version" and "The cheapest of its version (another version is cheaper)" or "The cheapest: nobody is under you"
+    local why = row.standing == nil and "Not checked: Scan undercuts" or row.old and "Stale price: Scan undercuts"
+      or row.standing == "version" and "Cheapest of its version" or "Cheapest"
     rows[#rows + 1] = { kind = "cells", cols = UNDER_COLS, icon = icon, fine = good, mark = good and "ok" or "wait",
       cells = {
         { FA.Esc(rec.name), qualityTone(quality) },

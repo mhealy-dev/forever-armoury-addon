@@ -637,7 +637,7 @@ end
 
 local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74, week = 29 }
 local function rowHeight(r)   -- tall: a table row with a cell on two lines
-  return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) + ((r.kind == "cells" and r.tall) and 12 or 0)
+  return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) + ((r.kind == "cells" and r.tall) and (12 + 14 * math.max(0, (r.lines or 2) - 2)) or 0)
 end
 
 local function makeRow(parent)

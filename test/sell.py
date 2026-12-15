@@ -40,25 +40,25 @@ RULE = function(over) local r = {}; for k, v in pairs(Sell.DEFAULT) do r[k] = v 
 SCENARIOS = {
 "the price rule: under the lowest by a copper, an amount, a share": START + r'''
 local p = Sell.Price(RULE(), { low = 1000, vendor = 5 })
-eq(p.price, 999, "a copper under"); eq(p.why, "1c under the lowest", "why")
+eq(p.price, 999, "a copper under"); eq(p.why, "1c under lowest", "why")
 eq(Sell.Price(RULE({ cut = "amount", cutAmount = 50 }), { low = 1000, vendor = 5 }).price, 950, "an amount under")
 eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).price, 950, "a share under")
-eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).why, "5% under the lowest", "its words")
+eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).why, "5% under lowest", "its words")
 eq(Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 }).price, nil, "a cut larger than the lowest: no price")
 ''',
 
 "the price rule: the floor holds, or posts at the floor or the usual price": START + r'''
 -- vendor 100, floor vendor + 10% = 110
 local p = Sell.Price(RULE(), { low = 105, vendor = 100 })
-eq(p.hold, "Held: the lowest is under your floor", "held"); eq(p.floor, 110, "the floor")
+eq(p.hold, "Held: lowest under your floor", "held"); eq(p.floor, 110, "the floor")
 eq(Sell.Price(RULE({ under = "floor" }), { low = 105, vendor = 100 }).price, 110, "at the floor")
 eq(Sell.Price(RULE({ under = "usual" }), { low = 105, vendor = 100, usual = 400 }).price, 400, "at the usual price")
-eq(Sell.Price(RULE({ under = "usual" }), { low = 105, vendor = 100 }).hold, "Held: the lowest is under your floor", "no usual price: held")
-eq(Sell.Price(RULE({ floor = "fixed", floorFixed = 500 }), { low = 400, vendor = 100 }).hold, "Held: the lowest is under your floor", "a set floor")
-eq(Sell.Price(RULE({ floor = "usual", floorUsual = 60 }), { low = 500, vendor = 100, usual = 1000 }).hold, "Held: the lowest is under your floor", "a share of the usual")
+eq(Sell.Price(RULE({ under = "usual" }), { low = 105, vendor = 100 }).hold, "Held: lowest under your floor", "no usual price: held")
+eq(Sell.Price(RULE({ floor = "fixed", floorFixed = 500 }), { low = 400, vendor = 100 }).hold, "Held: lowest under your floor", "a set floor")
+eq(Sell.Price(RULE({ floor = "usual", floorUsual = 60 }), { low = 500, vendor = 100, usual = 1000 }).hold, "Held: lowest under your floor", "a share of the usual")
 eq(Sell.Price(RULE({ floor = "usual", floorUsual = 60 }), { low = 700, vendor = 100, usual = 1000 }).price, 699, "over it")
 -- no floor at all: still never at or under what a vendor pays
-eq(Sell.Price(RULE({ floor = "none" }), { low = 100, vendor = 100 }).hold, "Held: a vendor pays as much", "vendor price")
+eq(Sell.Price(RULE({ floor = "none" }), { low = 100, vendor = 100 }).hold, "Held: vendor pays as much", "vendor price")
 eq(Sell.Price(RULE({ floor = "none" }), { low = 102, vendor = 100 }).price, 101, "just over the vendor")
 ''',
 
@@ -69,7 +69,7 @@ eq(Sell.Price(RULE({ alone = "fixed", aloneFixed = 5000 }), { vendor = 5 }).pric
 check(Sell.Price(RULE({ suggest = false }), { vendor = 5 }).hold:find("no price history", 1, true), "alone with no history, the game's suggestion not wanted: held")
 eq(Sell.Price(RULE(), { vendor = 5 }).price, 100, "alone with no history: the game's suggested price")
 local p = Sell.Price(RULE(), { low = 1000, mine = 900, vendor = 5 })
-eq(p.price, 900, "its own auction is matched"); eq(p.why, "Matches your own auction", "why")
+eq(p.price, 900, "its own auction is matched"); eq(p.why, "Matches yours", "why")
 eq(Sell.Price(RULE(), { low = 800, mine = 900, vendor = 5 }).price, 799, "its own auction undercut: under the lowest")
 eq(Sell.Price(RULE(), { mine = 900, vendor = 5 }).price, 900, "only its own up")
 eq(Sell.Price(RULE(), { low = 400, vendor = 5, usual = 1000 }).ask, true, "under half the usual: asks")
@@ -149,9 +149,9 @@ local plan = Sell.Plan()
 local ore = rowOf(plan, "Copper Ore")
 eq(ore.price, 139, "a copper under the lowest"); eq(ore.state, "post", "to post"); eq(ore.dep, 20 * 3, "its deposit, 24 hours: the third duration")
 eq(rowOf(plan, "Peacebloom").state, "hold", "peacebloom: the lowest (11c) is at the floor, vendor + 10%")
-eq(rowOf(plan, "Peacebloom").hold, "Held: the lowest is under your floor", "so a copper under it is held")
-eq(rowOf(plan, "Silk Cloth").why, "Nobody else is selling: the game's suggested price", "silk: nobody selling, no history"); eq(rowOf(plan, "Silk Cloth").price, 300, "150 at a vendor: 3 silver")
-eq(rowOf(plan, "Shadowgem").price, 900, "another character's auction is matched"); eq(rowOf(plan, "Shadowgem").why, "Matches your own auction", "why")
+eq(rowOf(plan, "Peacebloom").hold, "Held: lowest under your floor", "so a copper under it is held")
+eq(rowOf(plan, "Silk Cloth").why, "No sellers: game's suggested price", "silk: nobody selling, no history"); eq(rowOf(plan, "Silk Cloth").price, 300, "150 at a vendor: 3 silver")
+eq(rowOf(plan, "Shadowgem").price, 900, "another character's auction is matched"); eq(rowOf(plan, "Shadowgem").why, "Matches yours", "why")
 Sell.Set(nil, "own", false)
 eq(rowOf((Sell.Plan()), "Shadowgem").price, 899, "or undercut, when the rule says so")
 local sum = Sell.Sum(Sell.Plan())
@@ -357,7 +357,7 @@ for _ = 1, 5 do click("ForeverArmourySellPost"); advance(1) end
 eq(#ah.posts, 1, "however many clicks, no more go up")
 local said
 for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Furious Falchion" then said = r.cells end end
-eq(said[6][1], "1 up already: the most your rule allows", "the row says why"); eq(said[2][1], "-", "and posts none")
+eq(said[6][1], "1 up: your rule's limit", "the row says why"); eq(said[2][1], "-", "and posts none")
 check(said[3][2] == said[4][2] and said[4][2][1] == 1 and said[4][2][2] == 1 and said[4][2][3] == 1, "the lowest and your price in the same white")
 check(said[6][2] and math.abs(said[6][2][1] - 0.549) < 0.001 and math.abs(said[6][2][2] - 0.749) < 0.001, "in green, as a posted row: nothing to do for it")
 -- a fresh look at the house says the same: the auction is this character's
@@ -385,7 +385,7 @@ click("ForeverArmourySellPost"); advance(0.5)
 eq(ah.posts[1].qty, 5, "five up, fifteen kept")
 Sell.Set(nil, "keep", 10)
 local row = rowOf((Sell.Plan()), "Copper Ore")
-eq(row.qty, 5, "five more next"); eq(row.price, 139, "at the same price as its own auction"); eq(row.why, "Matches your own auction", "why")
+eq(row.qty, 5, "five more next"); eq(row.price, 139, "at the same price as its own auction"); eq(row.why, "Matches yours", "why")
 ''',
 
 "an item with versions is asked every version at once and priced against its own": r'''
@@ -415,8 +415,8 @@ eq(#rows, 3, "the cheapest one is not listed")
 eq(rows[1].rec.name, "Copper Ore", "the one to cancel first"); eq(rows[1].cancel, true, "to cancel"); eq(rows[1].why, "Undercut by 20c", "why")
 local bloom, gem
 for _, r in ipairs(rows) do if r.rec.id == 2447 then bloom = r elseif r.rec.id == 1210 then gem = r end end
-eq(bloom.cancel, false, "peacebloom stays up"); eq(bloom.why, "Left up: the lowest is under your floor", "why")
-eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: another seller asks the same", "why")
+eq(bloom.cancel, false, "peacebloom stays up"); eq(bloom.why, "Left up: lowest under floor", "why")
+eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched by another seller", "why")
 FA.ShowSellTab(true); Sell.Check(false)
 eq((FA.SellBar("undercut")).act, "Cancel 20 Copper Ore at 2s", "the button")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
@@ -567,7 +567,7 @@ market[765] = { { price = 250, qty = 5, own = "acct" }, { price = 400, qty = 5 }
 """ + START + r"""
 -- a cut larger than the lowest price holds the item: it is never put up for a copper
 local p = Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 })
-eq(p.price, nil, "no price"); check(p.hold and p.hold:find("more than the lowest", 1, true), "held, and why: " .. tostring(p.hold))
+eq(p.price, nil, "no price"); check(p.hold and p.hold:find("cut exceeds the lowest", 1, true), "held, and why: " .. tostring(p.hold))
 openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
 -- another character of the account's, cheaper, is no undercutter
 local under = Sell.Undercut()
@@ -628,7 +628,7 @@ FA.ShowSellTab(true); Sell.Check(false); advance(5)
 local page = ForeverArmourySellTabPage
 local silk = rowOf((Sell.Plan()), "Silk Cloth")
 eq(silk.state, "post", "silk, with nobody selling and no history, is offered"); eq(silk.price, 300, "at the game's suggested price")
-eq(silk.why, "Nobody else is selling: the game's suggested price", "and says so")
+eq(silk.why, "No sellers: game's suggested price", "and says so")
 local line
 for _, l in ipairs(FA.SellRuleLines()) do if l.label == "And it has no price history" then line = l end end
 check(line and line.parts[1].on == true and line.parts[2].label == "Hold it", "the rule's choice for it, the suggestion on at first")
@@ -648,7 +648,7 @@ bar = FA.SellBar("sell")
 check(bar.act:find("Silk Cloth", 1, true), "Post moves on to the next item: " .. bar.act)
 local said
 for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Copper Ore" then said = r.cells end end
-eq(said[6][1], "Skipped for this session", "its row says so"); eq(said[2][1], "-", "and posts none")
+eq(said[6][1], "Skipped", "its row says so"); eq(said[2][1], "-", "and posts none")
 click("ForeverArmourySellPost"); advance(8)
 eq(#ah.posts, 1, "one post"); eq(ah.posts[1].id or ah.posts[1].price, ah.posts[1].id or 300, "the silk's")
 closeHouse(); openHouse(); advance(1); Sell.Check(true); advance(5)
@@ -658,7 +658,7 @@ eq(#Sell.Undercut(), 1, "an auction undercut"); check(Sell.Undercut()[1].cancel,
 check((FA.SellBar("undercut")).skip ~= nil, "Skip beside Cancel on the Undercut page")
 check(Sell.SkipCancel(), "skipped")
 local u = Sell.Undercut()[1]
-check(u.cancel == false and u.skip == true and u.why == "Skipped for this session", "listed, not offered")
+check(u.cancel == false and u.skip == true and u.why == "Skipped", "listed, not offered")
 check(not Sell.Cancel(), "Cancel passes it over"); eq(#ah.cancels, 0, "nothing asked of the game")
 eq((FA.SellBar("sell")).also, nil, "no Cancel beside Post for it")
 -- what was skipped, offered again
@@ -689,10 +689,10 @@ local row = Sell.Plan()[1]
 eq(row.low, nil, "nobody is selling this version")
 eq(Sell.Usual(15215), 30000, "the lowest of its other versions is the base item's price for the day")
 eq(row.state, "post", "so it is offered, not held"); eq(row.price, 30000, "at what the others go for")
-eq(row.why, "Nobody is selling this version: the item's usual price, any version", "and says where the price is from")
+eq(row.why, "No sellers: usual price, any version", "and says where the price is from")
 Sell.Set(nil, "aloneUsual", 120)
 row = Sell.Plan()[1]
-eq(row.price, 36000, "a share of it, by the rule"); check(row.why:find("120% of the item's usual price, any version", 1, true), "said so: " .. row.why)
+eq(row.price, 36000, "a share of it, by the rule"); check(row.why:find("120% of usual, any version", 1, true), "said so: " .. row.why)
 """,
 
 "the Ledger's own checks wait while the Post tab is up, so Post is not dimmed by them": r"""
@@ -730,7 +730,7 @@ local head
 for _, r in ipairs(FA.SellRows("undercut")) do if r.header then head = r end end
 eq(head.cells[5][1], "Checked", "a column for when the price was checked"); eq(#head.cells, 6, "six columns")
 local a = underRow(FA.SellRows("undercut")[3].cells[1][1])
-eq(a.mark, "wait", "not checked: a question mark"); eq(a.cells[5][1], "-", "never checked"); check(a.cells[6][1]:find("Not checked yet", 1, true), "and says so")
+eq(a.mark, "wait", "not checked: a question mark"); eq(a.cells[5][1], "-", "never checked"); check(a.cells[6][1]:find("Not checked", 1, true), "and says so")
 -- Scan undercuts
 FA.Ledger.CheckNow(); advance(6)
 local under, fine
@@ -739,7 +739,7 @@ for _, r in ipairs(Sell.Fine()) do fine = r.rec.name end
 check(under ~= nil and fine ~= nil, "one undercut, one fine")
 local u, f = underRow(under), underRow(fine)
 eq(u.mark, "no", "undercut: a cross"); eq(u.cells[5][1], "now", "checked just now")
-eq(f.mark, "ok", "nobody under it: a tick"); eq(f.fine, true, "fine"); check(f.cells[6][1]:find("nobody is under you", 1, true), "and says so: " .. f.cells[6][1])
+eq(f.mark, "ok", "nobody under it: a tick"); eq(f.fine, true, "fine"); check(f.cells[6][1]:find("Cheapest", 1, true), "and says so: " .. f.cells[6][1])
 check(FA.SellRows("undercut")[1].words[1][1]:find("1 auction to cancel, 1 not undercut", 1, true), "the count of each: " .. FA.SellRows("undercut")[1].words[1][1])
 advance(200)
 eq(underRow(fine).cells[5][1], "3 min", "how long ago")
@@ -785,7 +785,7 @@ eq(ForeverArmourySellTabPage:IsShown(), true, "up")
 local rows = FA.SellRows("sell")
 eq(rows[1].words[3][1], "Check prices", "Check prices at the right"); eq(rows[2].header, true, "the headings")
 eq(rows[3].cells[1][1], "Copper Ore", "the item"); eq(rows[3].cells[2][1], "20", "how many"); eq(rows[3].cells[3][1], "1s 40c", "the lowest")
-eq(rows[3].cells[4][1], "1s 39c", "its price"); eq(rows[3].cells[6][1], "1c under the lowest", "why")
+eq(rows[3].cells[4][1], "1s 39c", "its price"); eq(rows[3].cells[6][1], "1c under lowest", "why")
 check(rows[#rows].left:find("1 item is left out", 1, true), "what the filters left out: " .. rows[#rows].left)
 rows[3].click("RightButton")
 eq(Sell.Never(2770), "account", "a right-click: never sell")
@@ -965,13 +965,22 @@ check(math.abs(r.cols[6] * 700 - 0.55 * 700 / 2) < 1e-6, "half of what they shar
 eq(r.tall, true, "the row stands taller"); eq(r.cells[6].wrap, true, "its reason on two lines"); eq(r.cells[1].wrap, true, "and its name")
 eq(rows[4].tall, nil, "a short row as it was"); eq(rows[2].tall, nil, "and the heading")
 local placed = FA.TabKit.layout(rows, 700)
-eq(placed[3].h, placed[4].h + 12, "a line taller")
+eq(placed[3].h, placed[4].h + 12 + 14 * ((r.lines or 2) - 2), "taller by the lines its longest words need: " .. tostring(r.lines))
+-- words that need three lines and more: the row as tall as they need, never run into the next
+local long3 = "Nobody is selling this version: 115% of the item's usual price, any version, and more words besides to be sure"
+local rows3 = table_(long3, "Copper Ore")
+FA.SellFit(rows3, 420, m)
+local r3 = rows3[3]
+check(r3.tall == true and (r3.lines or 0) >= 3, "three lines or more are counted: " .. tostring(r3.lines))
+local placed3 = FA.TabKit.layout(rows3, 420)
+eq(placed3[3].h, placed3[4].h + 12 + 14 * (r3.lines - 2), "and the row is that much taller")
+eq(placed3[4].y, placed3[3].y + placed3[3].h, "the next row starts under it")
 -- on the page itself
 Sell.Set(nil, "suggest", false)
 openHouse(); FA.ShowSellTab(true); Sell.Check(false); advance(3)
 local shown = ForeverArmourySellTabPage.rows
 local said, row
-for _, f in ipairs(shown) do for _, c in ipairs(f.cells) do local t = rawget(c, "text"); if type(t) == "string" and t:find("Held: nobody is selling", 1, true) then said, row = c, f end end end
+for _, f in ipairs(shown) do for _, c in ipairs(f.cells) do local t = rawget(c, "text"); if type(t) == "string" and t:find("Held: no sellers", 1, true) then said, row = c, f end end end
 check(said ~= nil, "the reason is on the page")
 check(said.w >= #said.text * 6 or row.h == 36, "in a column that holds all of it, or on two lines of a taller row: " .. tostring(said.w) .. ", " .. tostring(row.h))
 ''',
