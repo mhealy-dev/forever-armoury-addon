@@ -609,6 +609,8 @@ check(page.catch.shown == false, "and the keyboard is the player's again")
 ah.dropCancel = true
 check(Sell.Cancel(), "asked"); eq(#Sell.Undercut(), 0, "not offered while the answer is awaited")
 advance(7)
+check(not allSaid():find("did not cancel", 1, true), "one look at the list is not enough to say so")
+advance(6)
 eq(#Sell.Undercut(), 1, "still up with no word of it: offered again")
 check(allSaid():find("did not cancel", 1, true), "and the player is told")
 ah.dropCancel = false
@@ -1037,6 +1039,43 @@ local rows = FA.SellRows("sell")
 rows[1].words[3][3](); advance(2)
 eq(#ah.sent, 2, "Check prices asks again")
 click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
+''',
+
+"a cancel that went through is never reported as failed, though the game doesn't say it did": r'''
+market[765] = { { price = 9000, qty = 50 }, { price = 9900, qty = 5, own = "me" } }
+market[2770] = { { price = 9000, qty = 50 }, { price = 9900, qty = 5, own = "me" } }
+market[2447] = { { price = 9000, qty = 50 }, { price = 9900, qty = 5, own = "me" } }
+market[4306] = { { price = 9000, qty = 50 }, { price = 9900, qty = 5, own = "me" } }
+for i, id in ipairs({ 765, 2770, 2447, 4306 }) do
+  owned[i] = { auctionID = i, itemKey = { itemID = id, itemLevel = 1, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 9900, timeLeftSeconds = 40000 }
+end
+''' + START + r'''
+local function said() local n = 0; for _, l in ipairs(chatLines()) do if l:find("did not cancel", 1, true) then n = n + 1 end end return n end
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+FA.Ledger.CheckNow(); advance(10)
+eq(#Sell.Undercut(), 4, "four undercut")
+-- down, with no word of it: the game's list, asked for, settles it
+ah.muteCancel = true
+local asked = ah.queried
+check(Sell.Cancel(), "cancelled"); advance(8)
+check(ah.queried > asked, "the list is asked for"); eq(said(), 0, "not said to have failed")
+eq(#Sell.Undercut(), 3, "nor offered again"); eq(#FA.Ledger.Live(FA.Ledger.Char()), 3, "and the Ledger has it down")
+advance(30); eq(said(), 0, "nor later")
+-- announced with no auction named
+ah.muteCancel = false; ah.zeroCancel = true
+check(Sell.Cancel(), "the next"); advance(1)
+eq(#FA.Ledger.Live(FA.Ledger.Char()), 2, "the list is asked for at once"); advance(30); eq(said(), 0, "and nothing is said")
+-- the house shut right after
+ah.zeroCancel = false; ah.muteCancel = true
+check(Sell.Cancel(), "one more"); closeHouse(); advance(40); eq(said(), 0, "the house shut: nothing is said")
+openHouse(); FA.ShowSellTab(true); advance(2)
+eq(#FA.Ledger.Live(FA.Ledger.Char()), 1, "the next visit's list has it down"); eq(said(), 0, "quietly")
+-- one the game did drop, the house shut before it was known: offered again at the next visit, with nothing said
+ah.muteCancel = false; ah.dropCancel = true
+FA.Ledger.CheckNow(); advance(5)
+check(Sell.Cancel(), "dropped"); closeHouse(); advance(20)
+openHouse(); FA.ShowSellTab(true); advance(2)
+eq(#Sell.Undercut(), 1, "offered again"); eq(said(), 0, "quietly")
 ''',
 
 "the Post key is bound afresh as Shift goes down, and a notch that posts nothing says why": r'''

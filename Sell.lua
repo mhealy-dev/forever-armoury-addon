@@ -539,6 +539,7 @@ local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
 local gone = {}   -- auctions the game has said are cancelled
+local asks = {}   -- cancels the game has yet to answer: auction id -> { at, name, seen = when its list still had it, quiet }
 local passed, passedUp = {}, {}   -- items (by key) and auctions (by id) the player skipped: till the game is left or reloaded
 local waitTill, gameAsks = 0, nil
 local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
@@ -559,7 +560,7 @@ local function redraw() if FA.RefreshSell then FA.RefreshSell(true) end end   --
 
 function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
-  gone, passed, passedUp, actedAt = {}, {}, {}, -60
+  gone, asks, passed, passedUp, actedAt = {}, {}, {}, {}, -60
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
 function Sell.Open() return houseOpen() end
@@ -1103,6 +1104,70 @@ function Sell.CancelText(rows)
   local left = Ledger.Left(rec)
   return "Cancel " .. (left > 1 and (left .. " ") or "") .. rec.name .. " at " .. Sell.Money(rec.price), not waiting()
 end
+--[[ One of the character's auctions is down by the player's own cancelling. ]]
+local function takenDown(id)
+  asks[id] = nil
+  if gone[id] then return end
+  gone[id] = true
+  -- A stackable item's auctions are one row a price, with no auction named: what was cancelled is taken off it.
+  local rec
+  for _, r in ipairs(FA.PartOn("ledger") and Ledger.Auctions(nil, char()) or {}) do if r.a == id then rec = r end end
+  if rec then
+    local n = Ledger.Left(rec)
+    for _, e in ipairs(have) do
+      local scan = e.commodity and e.id == rec.id and scans[e.key]
+      if scan then
+        for i = #scan.rows, 1, -1 do
+          local r = scan.rows[i]
+          if r.own == "me" and r.a == nil and r.price == rec.price then
+            r.n, r.qty = (r.n or r.qty or 0) - n, (r.qty or 0) - n
+            if r.qty <= 0 then table.remove(scan.rows, i) elseif r.n <= 0 then r.own, r.n = nil, nil end
+            break
+          end
+        end
+      end
+    end
+  end
+end
+--[[ A cancel is over when the game says so (AUCTION_CANCELED), or when its list of the character's auctions, asked for
+     anew, has the auction no longer. The event doesn't always come, and what was written of the auction before is no
+     proof that it is still up: only the game's own list is. ]]
+local function askList() if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end end
+local function watchCancel(id, at, left)
+  if not (C_Timer and C_Timer.After) then return end
+  C_Timer.After(Sell.STAY, function()
+    if not asks[id] or asks[id].at ~= at or not houseOpen() then return end
+    askList()
+    if left > 1 then watchCancel(id, at, left - 1) end
+  end)
+end
+--[[ The game's list has come. A cancelled auction that is gone from it is down. One the list still has a good while
+     after, and again at a second look, was not cancelled: it is offered again, and the player told (not of a cancel
+     from before the auction house was last shut). ]]
+local function settleCancels()
+  local AH = C_AuctionHouse
+  if next(asks) == nil or not (houseOpen() and AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then return end
+  local up = {}
+  for i = 1, AH.GetNumOwnedAuctions() or 0 do
+    local o = AH.GetOwnedAuctionInfo(i)
+    if o and o.auctionID and o.status ~= 1 then up[o.auctionID] = true end
+  end
+  local full = not AH.HasFullOwnedAuctionResults or AH.HasFullOwnedAuctionResults() == true
+  local over, t = {}, now()
+  for id, ask in pairs(asks) do
+    if not up[id] then
+      if full then over[#over + 1] = id end
+    elseif t - ask.at >= Sell.STAY then
+      if not ask.seen and not ask.quiet then ask.seen = t
+      elseif ask.quiet or t - ask.seen >= Sell.STAY - 1 then
+        asks[id], cancelled[id] = nil, nil
+        if not ask.quiet then FA.Print("The game did not cancel the auction of " .. FA.Esc(ask.name) .. ": it is offered again.") end
+      end
+    end
+  end
+  for _, id in ipairs(over) do takenDown(id) end
+end
+
 --[[ A click of Cancel: the next undercut auction is taken down. A click of an undercut auction's row (only: its
      auction id): that one is. ]]
 function Sell.Cancel(only)
@@ -1124,21 +1189,8 @@ function Sell.Cancel(only)
   local at, name = now(), row.rec.name
   cancelled[id] = at
   waitTill, actedAt = now() + Sell.WAIT, now()
-  -- The game drops a cancel without a word, as it does a post. One still up a while after, with no word of its
-  -- cancelling, is offered again.
-  if C_Timer and C_Timer.After then
-    C_Timer.After(Sell.STAY, function()
-      if cancelled[id] ~= at or gone[id] then return end
-      for _, rec in ipairs(Ledger.Live(char())) do
-        if rec.a == id then
-          cancelled[id] = nil
-          FA.Print("The game did not cancel the auction of " .. FA.Esc(name) .. ": it is offered again.")
-          redraw()
-          return
-        end
-      end
-    end)
-  end
+  asks[id] = { at = at, name = name }
+  watchCancel(id, at, 5)
   redraw()
   return true
 end
@@ -1178,6 +1230,7 @@ function Sell.OnEvent(event, a)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     isOpen = false
     queue, total, running, chain, gameAsks = {}, 0, false, chain + 1, nil
+    for _, ask in pairs(asks) do ask.quiet, ask.seen = true, nil end
     scans = {}   -- the prices found are the visit's: the next visit checks again
   elseif event == "BAG_UPDATE_DELAYED" then
     if not houseOpen() then return end
@@ -1203,28 +1256,13 @@ function Sell.OnEvent(event, a)
     end
   elseif event == "AUCTION_CANCELED" then
     waitTill = 0
-    if a then
-      gone[a] = true
-      -- A stackable item's auctions are one row a price, with no auction named: what was cancelled is taken off it.
-      local rec
-      for _, r in ipairs(FA.PartOn("ledger") and Ledger.Auctions(nil, char()) or {}) do if r.a == a then rec = r end end
-      if rec then
-        local n = Ledger.Left(rec)
-        for _, e in ipairs(have) do
-          local scan = e.commodity and e.id == rec.id and scans[e.key]
-          if scan then
-            for i = #scan.rows, 1, -1 do
-              local r = scan.rows[i]
-              if r.own == "me" and r.a == nil and r.price == rec.price then
-                r.n, r.qty = (r.n or r.qty or 0) - n, (r.qty or 0) - n
-                if r.qty <= 0 then table.remove(scan.rows, i) elseif r.n <= 0 then r.own, r.n = nil, nil end
-                break
-              end
-            end
-          end
-        end
-      end
+    if a and (asks[a] or next(asks) == nil) then takenDown(a)
+    elseif next(asks) ~= nil then   -- another auction named than the one asked for: the list says which are still up
+      if a then takenDown(a) end
+      askList()
     end
+  elseif event == "OWNED_AUCTIONS_UPDATED" then
+    settleCancels()
   elseif event == "AUCTION_HOUSE_POST_ERROR" then
     waitTill, gameAsks, posted, sent = 0, nil, {}, nil
   end

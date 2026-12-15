@@ -178,6 +178,8 @@ C_AuctionHouse = {
     ah.cancels[#ah.cancels + 1] = id
     if ah.dropCancel then return end   -- the game drops it without a word
     for i, o in ipairs(owned) do if o.auctionID == id then table.remove(owned, i); break end end
+    if ah.muteCancel then return end   -- it is down, and the game says nothing of it
+    if ah.zeroCancel then C_Timer.After(0.1, function() fire("AUCTION_CANCELED", 0) end); return end   -- or names no auction
     C_Timer.After(0.1, function() fire("AUCTION_CANCELED", id); fire("OWNED_AUCTIONS_UPDATED") end)
   end,
   QueryOwnedAuctions = function() ah.queried = ah.queried + 1; C_Timer.After(0.1, function() fire("OWNED_AUCTIONS_UPDATED") end) end,
