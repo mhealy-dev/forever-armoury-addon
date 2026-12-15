@@ -6,7 +6,10 @@ strings = {}
 function shown(text) for _, t in ipairs(strings) do if type(t.text) == 'string' and t.text:find(text, 1, true) then return t.text end end end
 combat, channel = false, nil
 cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
-          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1" }
+          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1",
+          -- the sound settings the splash changes; Sound_EnablePetSounds is missing on purpose: a setting this game lacks
+          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1",
+          Sound_EnableEmoteSounds = "1", Sound_SFXVolume = "0.5", Sound_MasterVolume = "0.1" }
 binding = nil
 buffList = {}          -- { name=, expires=, tip= }
 lureOnPole = false
@@ -36,6 +39,7 @@ local function obj(name)
   local methods = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
+    HookScript = function(self, n, f) local old = self.scripts[n]; self.scripts[n] = function(...) if old then old(...) end; f(...) end end,
     Show = function(self) self.shown = true end,
     Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
     IsShown = function(self) return self.shown end,
@@ -150,6 +154,11 @@ function LootSlot() end
 function IsFishingLoot() return fishingLoot end
 function GetLootSourceInfo() return "GameObject-0-1" end
 function GetCoinTextureString(c) return c .. "c" end
+function GetItemIcon(id) return "icon" .. id end
+-- a frame by the text on it, colour codes left out (the window's buttons have no names)
+function plain(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function speakerButton() for _, f in ipairs(frames) do if rawget(f, "waves") then return f end end end
+function button(prefix) for _, f in ipairs(frames) do if f.scripts.OnClick and plain(f.text):sub(1, #prefix) == prefix then return f end end end
 prices = { [6358] = 500 }
 Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) return prices[tonumber(link:match("item:(%d+)"))] end } } }
 SlashCmdList = {}
@@ -179,3 +188,40 @@ function equipFromBag(id, slot)       -- the player doing it by hand
   error("not in bags: " .. id)
 end
 function swapEvents() advance(4) end
+
+-- the calendar and where you are: CLOCK is the day's start (a Saturday at noon UTC), moved on by the game's clock
+CLOCK = 1765627200
+function time() return CLOCK + math.floor(now) end
+function date(fmt, t) return os.date("!" .. (fmt or "%c"), t or time()) end
+ZONE, SUBZONE = "Azshara", "Bay of Storms"
+function GetRealZoneText() return ZONE end
+function GetZoneText() return ZONE end
+function GetSubZoneText() return SUBZONE end
+
+-- the Legacy trees: perkRank[node] the account's rank; each perk's tooltip says its chance at a rank (perkPer[node] a rank)
+perkRank, perkPer = { [110289] = 5, [110293] = 2 }, { [110289] = 6, [110293] = 25 }
+C_Traits = {
+  GetConfigIDByTreeID = function(tree) if tree == 1187 then return 77 end end,
+  GetNodeInfo = function(config, node) if config ~= 77 or not perkRank[node] then return nil end
+    return { ranksPurchased = perkRank[node], maxRanks = node == 110289 and 5 or 2, entryIDs = { node * 10 } } end,
+}
+C_TooltipInfo.GetTraitEntry = function(entry, rank)
+  local node = math.floor(entry / 10)
+  return { lines = { { leftText = "Perk" }, { leftText = ("A %d%% chance to do it."):format(perkPer[node] * rank) } } }
+end
+-- the Cooking window: cookbook = { { recipe, name, learned, out, outN, reagents = { { id, n }, ... } }, ... }
+cookbook, tradeSkill = {}, nil
+C_TradeSkillUI = {
+  GetBaseProfessionInfo = function() return tradeSkill and { professionID = tradeSkill } end,
+  GetAllRecipeIDs = function() local t = {}; for i, r in ipairs(cookbook) do t[i] = r.recipe end; return t end,
+  GetRecipeInfo = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then return { name = r.name, learned = r.learned } end end end,
+  GetRecipeSchematic = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then
+    local slots = {}
+    for i, g in ipairs(r.reagents) do slots[i] = { reagents = { { itemID = g[1] } }, quantityRequired = g[2], required = true, reagentType = 1 } end
+    return { outputItemID = r.out, quantityMin = r.outN or 1, reagentSlotSchematics = slots } end end end,
+}
+
+-- spells' cast times (castTimes[id] ms) and the cast now going (casting = { from, to } ms)
+castTimes, casting = {}, nil
+C_Spell.GetSpellInfo = function(id) if castTimes[id] then return { castTime = castTimes[id] } end end
+function UnitCastingInfo() if casting then return "Cook", "", 0, casting[1], casting[2] end end

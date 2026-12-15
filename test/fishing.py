@@ -191,15 +191,15 @@ inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }; items[7971] = { "Black Pearl", "", 0, 0, {} }
 prices[7973], prices[7971] = 300, 2000
-items[5523] = { "Small Barnacled Clam", "", 0, 0, {} }
-bags[0][1], bags[0][2] = 7973, 5523
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
+bags[0][1], bags[0][2] = 7973, 6291
 ''' + START + r'''
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
 loot = { { 7973, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
 loot = { { 6358, 3 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 advance(1)
 check(shown("Total caught |cffffffff4|r"), "total: 3 fish and a clam: " .. tostring(shown("Total caught")))
-check(shown("Value 1500c"), "an unopened clam is worth nothing: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "1500c", "an unopened clam is worth nothing: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(shown("(1 to open)"), "the unopened clam is noted")
 fishingLoot = false
 C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -207,7 +207,7 @@ check(DB.session.fish["Black Pearl"] and DB.session.fish["Black Pearl"].n == 1, 
 check(DB.session.fish["Big-mouth Clam"] == nil, "the opened clam is off the count")
 check(DB.session.catches == 2, "opening is not a catch")
 advance(1)
-check(shown("Value 3500c"), "the pearl counts once the clam is opened: " .. tostring(shown("Value")))
+check(ForeverArmouryFishingWindow.value.text == "3500c", "the pearl counts once the clam is opened: " .. tostring(ForeverArmouryFishingWindow.value.text))
 check(not shown("to open"), "nothing left to open")
 check(shown("Total caught |cffffffff4|r"), "the opened clam still counts as caught, the pearl doesn't: " .. tostring(shown("Total caught")))
 function GetLootSourceInfo() return "Item-0-1" end
@@ -284,6 +284,169 @@ slash("gear"); check(lastSaid():find("is idle", 1, true), "a command says so too
 ForeverArmouryFishingDB.session.casts = 9      -- the other addon carried on
 """,
 
+"the standalone addon loaded again later: the copy keeps what only this part has": r"""
+inv[16] = 900
+standalone = true
+ForeverArmouryFishingDB = { key = "ALT-CTRL-SHIFT-F12", session = { state = "paused", elapsed = 60, casts = 4, catches = 3, away = 1, total = 5, fish = {} } }
+ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", imported = true, splash = false, splashVolume = 40, mini = true,
+  miniPos = { "CENTER", 10, 20 }, log = { { d = "2026-12-10", zone = "Azshara", sub = "Bay of Storms", skill = 460, casts = 9, away = 1 } },
+  logShown = true, lureLast = 6533, foodLast = 13933 } }
+""" + START.replace('ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }', '') + r"""
+check(DB.key == "ALT-CTRL-SHIFT-F12" and DB.session.casts == 4, "the other addon's settings and session copied")
+check(DB.splash == false and DB.splashVolume == 40, "the splash choice kept")
+check(DB.mini == true and DB.miniPos[2] == 10 and DB.logShown == true, "Mini, its place and the log panel kept")
+check(#DB.log == 1 and DB.log[1].casts == 9, "the fishing log kept")
+check(DB.lureLast == 6533 and DB.foodLast == 13933, "the lure and food last chosen kept")
+""",
+
+"splash: a setting put back while the pole is on is made the splash's again at the next cast": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+""" + START + r"""
+check(cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableSoundWhenGameIsInBG == "1", "the splash is on with the pole")
+local kept = DB.savedSound.Sound_EnableAmbience
+cvars.Sound_EnableAmbience = "1"; cvars.Sound_EnableSoundWhenGameIsInBG = "0"     -- put back behind the part's back
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableSoundWhenGameIsInBG == "1", "the cast puts the splash back")
+check(DB.savedSound.Sound_EnableAmbience == kept, "yours as kept at the start, not the put-back value")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+setSplashOff = true; slash("splash off"); cvars.Sound_EnableAmbience = "1"
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "1", "with the splash off a cast changes nothing")
+""",
+
+"splash: with a pole on the bobber is heard in the background and other sounds go quiet; yours come back": r"""
+inv[16] = 100
+bags[0][1] = 900
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1", "nothing changed without a pole")
+check(DB.savedSound == nil, "nothing kept without a pole")
+equipFromBag(900, 16); swapEvents()
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "heard in the background")
+check(cvars.Sound_EnableMusic == "0" and cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableDialog == "0"
+      and cvars.Sound_EnableEmoteSounds == "0", "other sounds quiet")
+check(cvars.Sound_SFXVolume == "1", "effects full")
+check(cvars.Sound_MasterVolume == "0.1", "master volume left alone without a volume chosen")
+check(cvars.Sound_EnablePetSounds == nil, "a setting the game lacks is not made up")
+check(DB.savedSound and DB.savedSound.Sound_EnableMusic == "1" and DB.savedSound.Sound_SFXVolume == "0.5", "yours kept")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+check(cvars.Sound_EnableAmbience == "0", "still quiet between casts")
+equipFromBag(100, 16); swapEvents()
+check(inv[16] == 100, "pole off")
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableAmbience == "1"
+      and cvars.Sound_EnableDialog == "1" and cvars.Sound_EnableEmoteSounds == "1" and cvars.Sound_SFXVolume == "0.5", "yours back")
+check(DB.savedSound == nil, "and forgotten")
+""",
+
+"splash: a volume, off and on again, and logout": r"""
+inv[16] = 900
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "a pole on at login: splash on")
+slash("splash volume 45")
+check(cvars.Sound_MasterVolume == "0.45", "master volume chosen: " .. tostring(cvars.Sound_MasterVolume))
+slash("splash volume loud"); check(lastSaid():find("0-100", 1, true), "a wrong volume is explained")
+slash("splash")
+check(lastSaid():find("volume 45%", 1, true), "/fa fishing splash says how it stands: " .. lastSaid())
+slash("splash volume off")
+check(cvars.Sound_MasterVolume == "0.1" and DB.splashVolume == nil, "volume off: master back")
+slash("splash volume 45")
+slash("splash off")
+check(cvars.Sound_MasterVolume == "0.1" and cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableSoundWhenGameIsInBG == "0", "off: all back")
+check(DB.savedSound == nil, "nothing kept")
+slash("splash on")
+check(cvars.Sound_EnableMusic == "0" and cvars.Sound_MasterVolume == "0.45", "on again with the pole on")
+fire("PLAYER_LOGOUT")
+check(cvars.Sound_EnableMusic == "1" and cvars.Sound_MasterVolume == "0.1", "logout: the game saves yours")
+local speaker = speakerButton()
+check(speaker and speaker.waves.shown, "the speaker shows waves with the splash on")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == false and not speaker.waves.shown and cvars.Sound_EnableMusic == "1", "click: splash off, yours back")
+speaker.scripts.OnClick(speaker)
+check(DB.splash == true and speaker.waves.shown and cvars.Sound_EnableMusic == "0", "click again: splash on with the pole on")
+""",
+
+"splash: settings a crash left changed are put back even with the part off": r"""
+cvars.Sound_EnableSoundWhenGameIsInBG, cvars.Sound_EnableMusic = "1", "0"
+ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedSound = { Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1" } } }
+""" + START + r"""
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1", "put back")
+check(DB.savedSound == nil, "and forgotten")
+""",
+
+"window: Lure and Food buttons take a step in or out of the key": r"""
+inv[16] = 900
+bags[0][1], bags[0][2] = 6532, 13930
+""" + START + r"""
+advance(1)
+check(binding == "ForeverArmouryFishingLure", "the lure first: " .. tostring(binding))
+local lure = button("Lure")
+check(lure and plain(lure.text) == "Lure none on", "the Lure button says none is on: " .. tostring(lure and lure.text))
+lure.scripts.OnClick(lure); advance(1)
+check(DB.lure == "off" and plain(lure.text) == "Lure off", "Lure off: " .. tostring(lure.text))
+check(binding == "ForeverArmouryFishingFood", "the key goes on to the food: " .. tostring(binding))
+local food = button("Food")
+food.scripts.OnClick(food); advance(1)
+check(DB.food == "off" and binding == "ForeverArmouryFishingCast", "food off too: the key casts: " .. tostring(binding))
+lure.scripts.OnClick(lure); advance(1)
+check(DB.lure == "auto" and binding == "ForeverArmouryFishingLure", "lure back on as it was: " .. tostring(binding))
+slash("lure 6532"); lure.scripts.OnClick(lure); lure.scripts.OnClick(lure)
+check(DB.lure == 6532, "a chosen lure is kept through off and on: " .. tostring(DB.lure))
+""",
+
+"window: each kind of catch shows its price": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }
+items[13918] = { "Reinforced Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+items[13875] = { "Ironbound Locked Chest", "", 0, 0, { "Locked", "<Right Click to Open>" } }
+prices[13875] = 900
+items[13874] = { "Heavy Crate", "", 0, 0, {} }      -- its tooltip not loaded yet: known by its id
+""" + START + r"""
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620)
+loot = { { 13918, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13875, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 13874, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6358, 3 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 7973, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+loot = { { 6291, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+advance(1)
+check(shown("Oily Blackmouth  |cffffffffx3|r"), "the line")
+local line = 0
+for i, t in ipairs(strings) do if rawget(t, "text") == "|T134400:14|t Oily Blackmouth  |cffffffffx3|r" then line = i end end
+check(line > 0 and rawget(strings[line + 1], "text") == "1500c", "the line's price is all three: " .. tostring(line > 0 and rawget(strings[line + 1], "text")))
+check(shown("|cff999999to open|r"), "a clam is to open")
+check(shown("|cff99999925c|r"), "no auction price: the vendor's, in grey")
+check(shown("|cff999999locked|r"), "a locked chest with no auction price is locked")
+check(shown("(1 locked)"), "and noted")
+check(shown("(2 to open)"), "a crate whose tooltip isn't there yet is to open too: " .. tostring(shown("to open)")))
+check(shown("900c"), "a locked chest with an auction price is worth it")
+check(ForeverArmouryFishingWindow.value.text == "2425c", "the value: " .. tostring(ForeverArmouryFishingWindow.value.text))
+""",
+
+"mini: one icon shows what the key does next": r"""
+inv[16] = 900
+bags[0][1], bags[0][2] = 6532, 13930
+""" + START + r"""
+local mini = ForeverArmouryFishingMini
+check(mini and not mini.shown, "no mini until asked")
+slash("mini"); advance(1)
+check(DB.mini == true and mini.shown and not ForeverArmouryFishingWindow.shown, "mini instead of the window")
+check(mini.icon.texture == "icon6532" or mini.label.text == "Lure", "the lure is next: " .. tostring(mini.label.text))
+check(mini.label.text == "Lure" and mini.key.text == "F", "labelled Lure, key F")
+DB.lure = "off"; slash("lure off"); advance(1)
+check(mini.label.text == "Food", "then the food: " .. tostring(mini.label.text))
+slash("food off"); advance(1)
+check(mini.label.text == "Cast", "then cast: " .. tostring(mini.label.text))
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(1)
+check(mini.label.text == "Bobber", "line out: the bobber: " .. tostring(mini.label.text))
+mini.scripts.OnMouseUp(mini, "RightButton"); advance(1)
+check(DB.mini == false and ForeverArmouryFishingWindow.shown and not mini.shown, "right-click: the window again")
+slash("mini on"); slash("hide")
+check(not mini.shown and not ForeverArmouryFishingWindow.shown, "hide hides the mini too")
+""",
+
 "settings a session left changed are put back even with the part off": r"""
 cvars.SoftTargetInteract, cvars.SoftTargetInteractRange = "3", "30"
 ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedCVars = { SoftTargetInteract = "0", SoftTargetInteractRange = "10.000000" } } }
@@ -291,6 +454,164 @@ ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", savedCV
 check(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "10.000000", "put back")
 check(DB.savedCVars == nil, "and forgotten")
 check(ForeverArmouryFishingWindow == nil, "without starting the part")
+""",
+})
+
+
+SCENARIOS.update({
+"the fishing log: a line a day, place and skill, kept through Reset": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[6291] = { "Raw Brilliant Smallfish", "", 0, 0, {} }; items[13888] = { "Darkclaw Lobster", "", 0, 0, {} }
+items[7973] = { "Big-mouth Clam", "", 0, 0, { "<Right Click to Open>" } }
+prices[6291] = nil
+""" + START + r"""
+local function castAndCatch(id, n)
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+  if id then loot = { { id, n or 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED") end
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
+end
+local function escape()
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+  UIErrorsFrame:AddMessage("Your fish got away!")
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1.5)
+end
+-- your own auction prices (the Ledger part's) come first, then Auctionator's, then the vendor's
+local today = math.floor(time() / 86400)
+ForeverArmouryDB.ledger = { prices = { [13888] = { [today] = 1000, [today - 1] = 1400, [today - 2] = 1200, [today - 30] = 1 } } }
+prices[13888] = 5      -- Auctionator's: not used, there is an own price
+castAndCatch(13888, 2); castAndCatch(6291); escape(); castAndCatch(7973)
+check(#DB.log == 1, "one line: " .. #DB.log)
+local l = DB.log[1]
+check(l.d == date("%Y-%m-%d") and l.zone == "Azshara" and l.sub == "Bay of Storms", "dated and placed: " .. l.d .. " " .. l.zone .. "/" .. l.sub)
+check(l.casts == 4 and l.away == 1 and l.caught == 3 and l.items == 4, ("counted: %d casts, %d away, %d caught, %d items"):format(l.casts, l.away, l.caught, l.items))
+check(l.lure == 75 and l.base == 300 and l.skill == 300 + l.gear + 75 + l.buffs, "skill with its parts: " .. l.skill)
+check(l.value == 2 * 1200 + 25, "lobster at the 14 days' middle of own prices, smallfish at the vendor's, the clam nothing: " .. l.value)
+check(l.noPrice["Raw Brilliant Smallfish"] and not l.noPrice["Darkclaw Lobster"], "the item with no auction price is named")
+-- the session window priced the same way
+advance(31)
+check(ForeverArmouryFishingWindow.value.text == "2425c", "the window's value from own prices: " .. tostring(ForeverArmouryFishingWindow.value.text))
+check(shown("(1 no AH price)"), "the window says how many had no auction price")
+-- the lure runs out: the same day and place, apart by skill
+lureOnPole = false; advance(2)
+castAndCatch(13888)
+check(#DB.log == 2 and DB.log[2].lure == 0 and DB.log[2].skill == l.skill - 75 and DB.log[2].casts == 1, "a new line at the lower skill")
+-- the clam opened later counts on the line it is opened on
+fishingLoot = false; function GetLootSourceInfo() return "Item-0-1" end
+items[7971] = { "Black Pearl", "", 0, 0, {} }; prices[7971] = 2000
+bags[0][1] = 7973; C_Container.UseContainerItem(0, 1); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+check(DB.log[2].value == 1200 + 2000 and DB.log[2].items == 1, "the pearl's worth on the line it was opened on: " .. DB.log[2].value)
+function GetLootSourceInfo() return "GameObject-0-1" end
+-- Reset clears the session, not the log
+button("Reset").scripts.OnClick(button("Reset"))
+check(#DB.log == 2 and DB.log[1].casts == 4, "the log outlives Reset")
+-- another place, then another day
+SUBZONE = "Ruins of Eldarath"; castAndCatch(13888)
+check(#DB.log == 3 and DB.log[3].sub == "Ruins of Eldarath", "a new line for a new place")
+SUBZONE = "Bay of Storms"; CLOCK = CLOCK + 86400; castAndCatch(13888)
+check(#DB.log == 4 and DB.log[4].d ~= DB.log[2].d, "a new line for a new day")
+-- the panel and the chat command
+check(not ForeverArmouryFishingLog, "no log panel until asked")
+button("Log").scripts.OnClick(button("Log")); advance(1)
+check(ForeverArmouryFishingLog and ForeverArmouryFishingLog:IsShown(), "the Log button shows the panel")
+check(shown("Ruins of Eldarath") and shown("1 (25.0%)"), "the panel's lines: place and got-away share")
+slash("log 4")
+check(allSaid():find("Bay of Storms, skill " .. l.skill .. " = 300 +", 1, true), "/fa fishing log says the skill and its parts")
+check(allSaid():find("got away 1 (25.0%)", 1, true) and allSaid():find("no auction price: Raw Brilliant Smallfish", 1, true), "and the got-aways and unpriced items")
+button("Log").scripts.OnClick(button("Log")); advance(1)
+check(not ForeverArmouryFishingLog:IsShown(), "the Log button hides it again")
+""",
+})
+
+
+SCENARIOS.update({
+"cooking: Master Chef from the Legacy tree, recipes from the Cooking window, the catch's worth cooked": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+items[13888] = { "Darkclaw Lobster", "", 0, 0, {} }; items[13933] = { "Lobster Stew", "", 0, 0, {} }
+items[13422] = { "Stonescale Eel", "", 0, 0, {} }; items[4603] = { "Raw Spotted Yellowtail", "", 0, 0, {} }
+items[6887] = { "Spotted Yellowtail", "", 0, 0, {} }; items[2678] = { "Mild Spices", "", 0, 0, {} }
+prices[13888], prices[13933], prices[4603], prices[6887], prices[2678], prices[13422] = 100000, 200000, 50000, 30000, 1000, 80000
+""" + START + r"""
+check(not ForeverArmouryFishingCooking, "no Cooking panel until asked")
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+check(ForeverArmouryFishingCooking and ForeverArmouryFishingCooking:IsShown(), "the Cook button shows the panel")
+check(shown("Master Chef 5/5: 30% extra"), "Master Chef's rank and chance: " .. tostring(shown("Master Chef")))
+check(shown("Open your Cooking window once to read your recipes."), "asks for the Cooking window before it knows the recipes")
+-- the Cooking window: lobster stew (1 lobster), yellowtail (1 + a spice), a recipe not learned, the eel has none
+cookbook = {
+  { recipe = 1, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 } } },
+  { recipe = 2, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 }, { 2678, 1 } } },
+  { recipe = 3, name = "Unlearned", learned = false, out = 99, reagents = { { 13422, 1 } } },
+}
+castTimes[1] = 3000
+tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(1)
+check(DB.cookbook and #DB.cookbook == 2, "the learned recipes are read: " .. tostring(DB.cookbook and #DB.cookbook))
+tradeSkill = 164; cookbook = {}; fire("TRADE_SKILL_SHOW"); advance(1)
+check(#DB.cookbook == 2, "another profession's window leaves them be")
+-- a catch: 4 lobster, 2 yellowtail, 1 eel
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 4 }, { 4603, 2 }, { 13422, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(31)
+check(shown("x5") and shown("x3"), "the dishes to expect: 4 x 1.3 and 2 x 1.3")
+-- lobster: 4 x 1.3 x 2000 = 10400 (raw 4000); yellowtail: 2 x 1.3 x 300 - 2 x 10 = 760 (raw 1000); eel raw 800
+check(shown("|cff40ff40104g|r"), "cooking the lobster pays, in green, short gold: " .. tostring(shown("|cff40ff40")))
+check(shown("|cffff60607.6g|r"), "cooking the yellowtail doesn't, in red")
+check(not ForeverArmouryFishingCooking.rows[3]:IsShown(), "the eel has no recipe of yours: no line")
+local foot = ForeverArmouryFishingCooking.foot
+check(foot.total:GetText() == "~122g", "cooking what pays, the yellowtail sold raw: " .. tostring(foot.total:GetText()))
+check(ForeverArmouryFishingCooking.foot.data.raw == 580000, "all raw in the total's tooltip")
+-- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
+check(foot.time:GetText() == "0:00:12", "4 cooks of 3 seconds without gear: " .. tostring(foot.time:GetText()))
+items[11111] = { "Test Stirring Rod", "", 2, 0, { "Equip: Increases cooking speed by 25%." } }; bags[0][3] = 11111
+advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+local g = ForeverArmouryFishingCooking.foot.data.gear
+check(foot.time:GetText() == "0:00:09" and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(foot.time:GetText()))
+-- a real cook times it: 2.4 s with the rod not worn
+casting = { 1000, 3400 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
+check(DB.cookTimes[1].measured and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the real cook's time kept: " .. tostring(DB.cookTimes[1].base))
+tradeSkill = 185; cookbook = { { recipe = 1, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 } } },
+  { recipe = 2, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 }, { 2678, 1 } } } }
+fire("TRADE_SKILL_SHOW"); advance(1)
+check(#DB.cookbook == 2 and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the game's cast time doesn't replace a timed one")
+fire("SKILL_LINES_CHANGED"); advance(1)
+check(foot.time:GetText() == "0:00:07", "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(foot.time:GetText()))
+check(foot.data.hour and not shown("an hour"), "per hour with the cooking time, in the tooltip only")
+-- Luremaster: 2/2 at 25% a rank, and as seen
+check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
+check(shown("seen |cffffffff100%|r |cff999999of 1|r"), "the one catch with a lure brought in more than one: " .. tostring(shown("Luremaster")))
+lureOnPole = false
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 2 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 1, "a catch without a lure isn't Luremaster's")
+lureOnPole = true
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 2 and DB.session.lureExtra == 1, "one fish with a lure: no extra")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
+loot = { { 13888, 1 }, { 13888, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1)
+check(DB.session.lureCatches == 3 and DB.session.lureExtra == 2, "the extra fish in a slot of its own counts too")
+check(shown("seen |cffffffff67%|r |cff999999of 3|r"), "seen 67% of 3: " .. tostring(shown("Luremaster")))
+-- a perk not bought, and a game that won't say
+perkRank[110289] = 0; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("Master Chef 0/5: 0% extra"), "no Master Chef: no extra dish: " .. tostring(shown("Master Chef")))
+C_Traits.GetConfigIDByTreeID = function() return nil end; advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
+check(shown("Master Chef: not read yet"), "the tree not given yet")
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+check(not ForeverArmouryFishingCooking:IsShown(), "the Cook button hides it again")
+-- its own window: moved, the place is kept; its X closes it; it goes when the Fishing window does
+button("Cook").scripts.OnClick(button("Cook")); advance(1)
+local cf = ForeverArmouryFishingCooking
+cf.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 50, -60 end
+cf.scripts.OnDragStart(cf); cf.scripts.OnDragStop(cf)
+check(DB.cookPos and DB.cookPos[1] == "TOPLEFT" and DB.cookPos[3] == 50 and DB.cookPos[4] == -60, "the place it is dragged to is kept")
+ForeverArmouryFishingWindow:Hide()
+check(not cf:IsShown(), "it goes with the Fishing window")
+ForeverArmouryFishingWindow:Show(); fire("SKILL_LINES_CHANGED"); advance(1)
+check(cf:IsShown(), "and comes back with it")
 """,
 })
 

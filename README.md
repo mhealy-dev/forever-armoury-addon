@@ -153,12 +153,23 @@ Every action takes a key press of your own; the part only decides what the next 
 **The window** shows with a fishing pole on (`/fa fishing` brings it up without one):
 
 - The session's timer with Stop and Reset. The first cast starts it.
-- Lure and food buff countdowns, and a sound when a lure or a meal starts and another when it is done.
+- **Lure** and **Food** buttons with the lure's and the food buff's countdowns: click one to take that step out of the key (grey, "off") or back in. A lure or food you chose is kept through off and on. A sound plays when a lure or a meal starts and another when it is done.
 - Your Fishing skill with what gear, the lure, and food and buffs add.
-- Casts, Caught, Got away and Per hour.
-- The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
+- Caught, Got away and Per hour.
+- The session's value and value per hour (priced as under **Value** below).
 - Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
-- One icon per kind of catch with the session's count, and a list of totals.
+- One icon per kind of catch with the session's count, and a list of totals with what all of each kind fetch on the right (the auction price; grey: the vendor's; "to open" for a clam or crate). A locked chest is worth its auction price if it has one; otherwise it says "locked", adds nothing and is noted on the Total caught line, since it has to be unlocked, often on another character.
+- Every line has its width: text that doesn't fit ends in "..." instead of running past the edge.
+
+**Log.** Every cast goes into the fishing log: one line a day, place (zone and subzone) and Fishing skill, with its casts, the fish that got away and what the catch was worth. The skill is what you fished at: your own plus the pole and gear, the lure, and food or buffs, so when a lure runs out mid-day the casts after it are a line of their own. Reset clears the session, never the log; a year of it is kept. The window's **Log** button shows the last 16 lines beside the window (hover a line for the skill's parts and the items with no auction price, marked *); `/fa fishing log [n]` says the last n in the chat. A change on the server shows as a step between two days at the same place and skill.
+
+**Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
+
+**Cooking.** The window's **Cook** button opens the Cooking window (first beside the Fishing window; drag it anywhere and it stays there, close it with its X). It is slim: your Master Chef rank and its chance of an extra dish (from the Legacy tree and the perk's own tooltip), then one line for each kind of fish you can cook: its icon, the dishes to expect (Master Chef's extras counted at its chance) and what they fetch, in short gold (56.5g). Green: cooking pays; red: it sells for more raw; grey: the dish has no auction price yet. Hover a line for the dish and the raw price. At the bottom, just two things: the catch's worth (~56.5g) cooking what pays and selling the rest raw, and the time to cook it with the fastest cooking gear you have (worn or in your bags, read from its tooltip, such as a stirring rod). Hover it for the raw total, the number of cooks, the gear and gold an hour with the cooking time counted. Each kind is cooked by your recipe that makes the most of it, the recipe's other reagents taken off at their price. Your recipes and their cook times are read when you open your Cooking window, so open it once; a cook you make times that recipe for real.
+
+**Luremaster.** Under the skill, the window shows your Luremaster rank and its chance of an extra fish with a lure on, and how often this session's catches with a lure on actually brought in two or more fish in all.
+
+**Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.
 
 **Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.
 
@@ -176,6 +187,10 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing loot on` / `off` | loot the catch by itself |
 | `/fa fishing sound on` / `off` / `test` | sounds for lures and meals |
 | `/fa fishing sound start <name>` / `done <name>` | pick them: bag, click, ping, coin, quest, auction, ready |
+| `/fa fishing splash on` / `off` | (or the speaker button by the window's title) with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
+| `/fa fishing splash volume <0-100>` / `off` | the master volume while a pole is on (off: left as you set it) |
+| `/fa fishing log [n]` | the last n lines of the fishing log (10 if not said): day, place, skill and its parts, casts, got away, worth |
+| `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
 | `/fa fishing start` / `stop` / `reset` | the session |
 | `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |
