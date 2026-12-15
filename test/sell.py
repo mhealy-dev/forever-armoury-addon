@@ -669,7 +669,7 @@ words[#words][3]()
 eq(Sell.PassCount(), 0, "none skipped"); eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "the ore offered again"); check(Sell.Undercut()[1].cancel, "and the auction")
 -- from an item's own menu too
 local entries, pick = nil, nil
-for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Copper Ore" then r.click("LeftButton", page) end end
+for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Copper Ore" then r.click("RightButton", page) end end
 local found
 for i, w in ipairs(page.menu.words) do if rawget(w.label, "text") == "Skip for this session" then found = w end end
 check(found ~= nil, "Skip for this session in the item's menu")
@@ -856,6 +856,45 @@ FA.Ledger.Seen(2565, 50000, 0)
 eq(#Sell.Undercut(), 1, "still only the herb"); check(not (FA.SellBar("undercut")).act:find("Rod", 1, true), "Cancel does not offer the weapon")
 """,
 
+"a click on a row posts that item, or cancels that undercut auction": r"""
+give(0, 1, 2770, 20); give(0, 2, 2447, 10)
+market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }; market[765] = { { price = 250, qty = 9 } }; market[4306] = { { price = 900, qty = 9 } }
+owned = { { auctionID = 7, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 },
+  { auctionID = 8, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 1000, timeLeftSeconds = 40000 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+FA.Ledger.CheckNow(); advance(8); Sell.Check(true); advance(8)
+local page = ForeverArmourySellTabPage
+local function sellRow(name) for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == name then return r end end end
+-- the second item's row: it is posted, not the first
+check((FA.SellBar("sell")).act:find("Copper Ore", 1, true), "the Post button would take the ore")
+sellRow("Peacebloom").click("LeftButton", page)
+eq(#ah.posts, 1, "one post"); eq(ah.posts[1].id, 2447, "of the row clicked")
+advance(4)
+-- a right-click opens the menu and posts nothing
+sellRow("Copper Ore").click("RightButton", page)
+eq(#ah.posts, 1, "a right-click posts nothing")
+local found
+for _, w in ipairs(page.menu.words) do if rawget(w.label, "text") == "Never sell" then found = w end end
+check(found, "its menu, with Never sell")
+-- the Undercut page: the second undercut auction's row
+local list = Sell.Undercut()
+eq(#list, 2, "two undercut"); check(list[1].cancel and list[2].cancel, "both to cancel")
+local function underRow(name) for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and not r.header and r.cells[1][1] == name then return r end end end
+local second = list[2].rec
+underRow(second.name).click("RightButton")
+eq(#ah.cancels, 0, "a right-click cancels nothing")
+underRow(second.name).click("LeftButton")
+eq(#ah.cancels, 1, "one cancel"); eq(ah.cancels[1], second.a, "of the row clicked, not the first")
+advance(4)
+-- an auction that is not undercut has no click
+market[4306] = { { price = 1000, qty = 5, own = "me", auction = 8 } }
+FA.Ledger.CheckNow(); advance(8)
+local fine
+for _, r in ipairs(FA.SellRows("undercut")) do if r.kind == "cells" and r.fine ~= nil then fine = r end end
+check(fine and fine.click == nil, "a row that is fine does nothing when clicked")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }
@@ -882,8 +921,9 @@ eq(rows[1].words[3][1], "Check prices", "Check prices at the right"); eq(rows[2]
 eq(rows[3].cells[1][1], "Copper Ore", "the item"); eq(rows[3].cells[2][1], "20", "how many"); eq(rows[3].cells[3][1], "1s 40c", "the lowest")
 eq(rows[3].cells[4][1], "1s 39c", "its price"); eq(rows[3].cells[6][1], "1c under lowest", "why")
 check(rows[#rows].left:find("1 item is left out", 1, true), "what the filters left out: " .. rows[#rows].left)
-rows[3].click("RightButton")
-eq(Sell.Never(2770), "account", "a right-click: never sell")
+rows[3].click("RightButton", ForeverArmourySellTabPage)
+for _, w in ipairs(ForeverArmourySellTabPage.menu.words) do if rawget(w.label, "text") == "Never sell" then w.scripts.OnClick() end end
+eq(Sell.Never(2770), "account", "a right-click, and Never sell in its menu")
 check(FA.SellRows("sell")[3].left:find("left out by your filters", 1, true), "and the list says all is left out")
 local filters = FA.SellRows("filters")
 local found

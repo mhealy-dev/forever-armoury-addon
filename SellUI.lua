@@ -176,8 +176,10 @@ function PAGE.sell(rows)
         { row.dep and Sell.Money(row.dep) or "-" },
         { why or "", tone },
       },
+      -- a click posts it, as the Post button would if it were next; one that can't be posted, and a right-click, open
+      -- its menu (its list, Never sell, Skip)
       click = function(button, f)
-        if button == "RightButton" then Sell.SetNever(e.id, "account"); FA.RefreshSell(); return end
+        if button ~= "RightButton" and (row.state == "post" or row.state == "ask") then Sell.Post(e.key); return end
         local entries, pick = itemMenu(e)
         if FA.SellMenu then FA.SellMenu(f, entries, pick) end
       end }
@@ -187,13 +189,13 @@ function PAGE.sell(rows)
   elseif #plan == 0 then
     rows[#rows + 1] = { kind = "note", left = #Sell.Have() == 0 and "Nothing in your bags can be sold here." or "Everything in your bags is left out by your filters." }
   end
-  if out > 0 then rows[#rows + 1] = { kind = "note", left = count(out, "item is", "items are") .. " left out: see Filters. Click an item for its list or Never sell." }
-  elseif #plan > 0 then rows[#rows + 1] = { kind = "note", left = "Click an item for its list or Never sell." } end
+  if out > 0 then rows[#rows + 1] = { kind = "note", left = count(out, "item is", "items are") .. " left out: see Filters. Click an item to post it. Right-click for its list or Never sell." }
+  elseif #plan > 0 then rows[#rows + 1] = { kind = "note", left = "Click an item to post it. Right-click for its list or Never sell." } end
   -- the character's auctions that are undercut, in the same table: how many are up, the lowest, the price they are at
   local beaten = {}
   for _, row in ipairs(Sell.Undercut()) do if row.standing == "undercut" then beaten[#beaten + 1] = row end end
   if #beaten > 0 then
-    rows[#rows + 1] = { kind = "note", left = "Your auctions that are undercut" }
+    rows[#rows + 1] = { kind = "note", left = "Your auctions that are undercut. Click one to cancel it." }
     for _, row in ipairs(beaten) do
       local rec = row.rec
       local _, icon, quality = itemName(rec.id)
@@ -205,7 +207,8 @@ function PAGE.sell(rows)
           { Sell.Money(rec.price), WHITE },
           { "-" },
           { row.why or "", row.cancel and C.bad or C.mut },
-        } }
+        },
+        click = row.cancel and function(button) if button ~= "RightButton" then Sell.Cancel(rec.a) end end or nil }
     end
   end
 end
@@ -282,8 +285,11 @@ function PAGE.undercut(rows)
         { rec.low and Sell.Money(rec.low) or "-", row.cancel and C.bad or (rec.low and WHITE or C.mut) },
         { Sell.Ago(rec.ck) },
         { row.why or "", row.cancel and C.bad or C.mut },
-      } }
+      },
+      -- undercut and to come down: a click on it cancels it, whichever the Cancel button would take next
+      click = row.cancel and function(button) if button ~= "RightButton" then Sell.Cancel(rec.a) end end or nil }
   end
+  if n > 0 then rows[#rows + 1] = { kind = "note", left = "Click an undercut auction to cancel it." } end
   -- the rest of what is up: fine as far as its price was checked (a tick), or not checked yet (a question mark)
   for _, row in ipairs(fine) do
     local rec = row.rec
@@ -356,7 +362,7 @@ function PAGE.filters(rows)
     rows[#rows + 1] = { kind = "line", icon = icon, left = FA.Esc(name), right = (n.scope == "account" and "Every character" or "This character") .. ": offer again",
       click = function() Sell.SetNever(n.id, nil); FA.RefreshSell() end }
   end
-  if #never == 0 then rows[#rows + 1] = { kind = "note", left = "Right-click an item on the Sell page, or alt-click it in your bags while this tab is open." } end
+  if #never == 0 then rows[#rows + 1] = { kind = "note", left = "Right-click an item on the Sell page and pick Never sell, or alt-click it in your bags while this tab is open." } end
 end
 
 --[[ Share: a Sell code written for everything or for one list, and a code pasted into the box in the bar read and
