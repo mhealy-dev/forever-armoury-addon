@@ -542,7 +542,7 @@ function Ledger.PlanChecks()
         pcall(AH.SendSearchQuery, key, sorts, false)
       end
     end
-    if was and FA.RefreshSell then FA.RefreshSell() end   -- the page that asked shows how far it has got
+    if was and FA.RefreshSell then FA.RefreshSell(true) end   -- the page that asked shows how far it has got
     if not forced and not Ledger.ChecksOn() then running = false; return end
     C_Timer.After(forced and Ledger.SCAN_GAP or Ledger.CHECK_GAP, step)
   end
@@ -575,7 +575,7 @@ local function lowestByVersion(count, get, suffix)
   local lows = {}
   for i = 1, count or 0 do
     local r = get(i)
-    if r and not r.containsOwnerItem then
+    if r and not r.containsOwnerItem and not r.containsAccountItem then   -- another character of the account's is no undercutter
       local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
       local each = tonumber(r.buyoutAmount)
       if each and each > 0 and (not lows[s] or each < lows[s]) then lows[s] = each end
@@ -587,7 +587,7 @@ local function lowestOther(count, get)
   local low
   for i = 1, count or 0 do
     local r = get(i)
-    if r and not r.containsOwnerItem then
+    if r and not r.containsOwnerItem and not r.containsAccountItem then
       -- a commodity's row has its price for one; an item's row has the buyout of one item (its quantity is how many such auctions there are)
       local each = tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
       if each and each > 0 and (not low or each < low) then low = each end

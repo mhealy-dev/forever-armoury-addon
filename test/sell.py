@@ -44,7 +44,7 @@ eq(p.price, 999, "a copper under"); eq(p.why, "1c under the lowest", "why")
 eq(Sell.Price(RULE({ cut = "amount", cutAmount = 50 }), { low = 1000, vendor = 5 }).price, 950, "an amount under")
 eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).price, 950, "a share under")
 eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).why, "5% under the lowest", "its words")
-eq(Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 }).price, 1, "never under a copper")
+eq(Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 }).price, nil, "a cut larger than the lowest: no price")
 ''',
 
 "the price rule: the floor holds, or posts at the floor or the usual price": START + r'''
@@ -553,6 +553,61 @@ local also = page.bar.also
 check(rawget(also, "shown") ~= false and rawget(also, "dressed") == true, "drawn as a button beside Post")
 also.scripts.OnClick(also, "LeftButton", false); advance(3)
 eq(#ah.cancels, 1, "a click of it takes the undercut auction down, from the Sell page")
+""",
+
+"review: old prices are not acted on, and a click, a key, an alt, a dropped cancel and a menu behave": r"""
+give(0, 1, 2770, 20)
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 140, qty = 200 } }
+market[2447] = { { price = 180, qty = 50 } }
+market[765] = { { price = 250, qty = 5, own = "acct" }, { price = 400, qty = 5 } }
+""" + START + r"""
+-- a cut larger than the lowest price holds the item: it is never put up for a copper
+local p = Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 })
+eq(p.price, nil, "no price"); check(p.hold and p.hold:find("more than the lowest", 1, true), "held, and why: " .. tostring(p.hold))
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
+-- another character of the account's, cheaper, is no undercutter
+local under = Sell.Undercut()
+eq(#under, 1, "one auction undercut: not the one only an alt is under"); eq(under[1].rec.id, 2447, "the one a stranger is under")
+FA.ShowSellTab(true); Sell.Check(false); advance(5)
+local page = ForeverArmourySellTabPage
+local act = _G.ForeverArmourySellPost
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "checked: ready to post")
+-- the other mouse buttons do nothing on Post: they would act going down and again coming up
+act.scripts.OnClick(act, "RightButton", true); advance(0.3); act.scripts.OnClick(act, "RightButton", false); advance(1)
+act.scripts.OnClick(act, "MiddleButton", true); advance(0.3); act.scripts.OnClick(act, "MiddleButton", false); advance(1)
+eq(#ah.posts, 0, "nothing posted by a right or a middle click")
+-- a menu the player has open stays open through news of the game's, and goes at the player's own act
+page.menu:Show()
+FA.RefreshSell(true); check(page.menu.shown == true, "the menu stays through a redraw that is not the player's")
+FA.RefreshSell(); check(page.menu.shown == false, "and goes at one that is")
+-- a key waited for is no longer once the page is left
+FA.SellRows("sell")[1].words[2][3]()
+FA.SellRows("settings")[2].words[1][3]()
+page.menu.words[4].scripts.OnClick()
+check(FA.SellRows("settings")[2].words[1][1]:find("press one", 1, true), "waiting for a key")
+FA.SellRows("settings")[1].words[2][3]()
+check(not FA.SellRows("settings")[2].words[1][1]:find("press one", 1, true), "Back to Sell: no key is waited for any more")
+check(page.catch.shown == false, "and the keyboard is the player's again")
+-- a cancel the game drops is offered again
+ah.dropCancel = true
+check(Sell.Cancel(), "asked"); eq(#Sell.Undercut(), 0, "not offered while the answer is awaited")
+advance(7)
+eq(#Sell.Undercut(), 1, "still up with no word of it: offered again")
+check(allSaid():find("did not cancel", 1, true), "and the player is told")
+ah.dropCancel = false
+-- prices checked long ago are not acted on
+FA.Ledger.SetChecks(false)   -- with the Ledger's own checks off, nothing keeps the auctions' prices fresh
+advance(Sell.OLD + 60)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "wait", "an old price is no price: the item waits for Check prices")
+local old = Sell.Undercut()[1]
+check(old.cancel == false and old.old == true, "an auction whose price was checked long ago is not offered for cancelling")
+check(not Sell.Cancel(), "and Cancel does nothing"); eq(#ah.cancels, 1, "nothing more asked of the game")
+Sell.Check(true); advance(5)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "checked again: ready")
+closeHouse(); openHouse(); advance(2)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "wait", "the house shut and opened: the prices are checked afresh")
 """,
 
 "Undercut: an auction the game won't cancel is passed over": r'''

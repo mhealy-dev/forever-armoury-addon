@@ -73,7 +73,8 @@ function hooksecurefunc(a, b, c)
   else local old = _G[a]; _G[a] = function(...) local r = { old(...) }; b(...); return unpack(r) end end
 end
 function GetTime() return now end
-time, date = os.time, os.date
+local T0 = os.time()
+time, date = function() return T0 + math.floor(now or 0) end, os.date   -- the game's clock moves with the test's
 function IsAltKeyDown() return alt end
 shift, ctrl, mouseDown, combat = false, false, false, false
 bindings = {}      -- key -> the button it clicks, while an override binding is on
@@ -175,6 +176,7 @@ C_AuctionHouse = {
   CanCancelAuction = function(id) return not ah.noCancel[id] end,
   CancelAuction = function(id)
     ah.cancels[#ah.cancels + 1] = id
+    if ah.dropCancel then return end   -- the game drops it without a word
     for i, o in ipairs(owned) do if o.auctionID == id then table.remove(owned, i); break end end
     C_Timer.After(0.1, function() fire("AUCTION_CANCELED", id); fire("OWNED_AUCTIONS_UPDATED") end)
   end,

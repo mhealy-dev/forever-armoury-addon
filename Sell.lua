@@ -37,6 +37,7 @@ local Ledger = FA.Ledger
 Sell.GAP = 1            -- seconds between two searches
 Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
+Sell.OLD = 900          -- a price checked longer ago than this is not acted on: not posted under, not cancelled for
 Sell.BUSY = 3           -- the game busy (taking no requests) for longer than this no longer holds a post or a cancel back
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14
@@ -476,7 +477,7 @@ function Sell.Price(rule, f)
     if rule.cut == "amount" then price, why = f.low - rule.cutAmount, Sell.Money(rule.cutAmount) .. " under the lowest"
     elseif rule.cut == "pct" then price, why = math.floor(f.low * (1 - rule.cutPct / 100)), pct(rule.cutPct) .. " under the lowest"
     else price, why = f.low - 1, "1c under the lowest" end
-    price = math.max(1, price)
+    if price < 1 then return { hold = "Held: your cut is more than the lowest price", floor = floor } end
   elseif rule.alone == "fixed" and rule.aloneFixed > 0 then
     price, why = rule.aloneFixed, "Nobody else is selling: your set price"
   elseif usual then
@@ -518,6 +519,7 @@ end
 local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
+local gone = {}   -- auctions the game has said are cancelled
 local waitTill, gameAsks = 0, nil
 local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
 local sentN = 0
@@ -532,10 +534,11 @@ local function houseOpen()
 end
 
 local function now() return GetTime and GetTime() or 0 end
-local function redraw() if FA.RefreshSell then FA.RefreshSell() end end
+local function redraw() if FA.RefreshSell then FA.RefreshSell(true) end end   -- true: not the player's act, an open menu stays
 
 function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
+  gone = {}
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
 function Sell.Open() return houseOpen() end
@@ -662,7 +665,9 @@ function Sell.Plan()
       qty = math.min(spare, rule.most - facts.up)
       full = spare > 0 and qty <= 0
     end
-    local row = { e = e, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scans[e.key] ~= nil }
+    -- a price checked long ago is no price to post under: the item waits for Check prices again
+    local scan = scans[e.key]
+    local row = { e = e, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD }
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
     if row.checked then
@@ -920,6 +925,7 @@ function Sell.Undercut()
     if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
       if standing == "matched" then row.why = "Matched: another seller asks the same"
+      elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Its price was checked long ago: Scan undercuts"
       elseif Sell.Never(rec.id) then row.why = "Left up: on your Never sell list"
       else
         local rule = Sell.Rule(rec.id)
@@ -965,8 +971,24 @@ function Sell.Cancel()
     end
   end
   if not pcall(AH.CancelAuction, id) then return false end
-  cancelled[id] = now()
+  local at, name = now(), row.rec.name
+  cancelled[id] = at
   waitTill = now() + Sell.WAIT
+  -- The game drops a cancel without a word, as it does a post. One still up a while after, with no word of its
+  -- cancelling, is offered again.
+  if C_Timer and C_Timer.After then
+    C_Timer.After(Sell.STAY, function()
+      if cancelled[id] ~= at or gone[id] then return end
+      for _, rec in ipairs(Ledger.Live(char())) do
+        if rec.a == id then
+          cancelled[id] = nil
+          FA.Print("The game did not cancel the auction of " .. FA.Esc(name) .. ": it is offered again.")
+          redraw()
+          return
+        end
+      end
+    end)
+  end
   redraw()
   return true
 end
@@ -987,6 +1009,7 @@ function Sell.OnEvent(event, a)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     isOpen = false
     queue, total, running, chain, gameAsks = {}, 0, false, chain + 1, nil
+    scans = {}   -- the prices found are the visit's: the next visit checks again
   elseif event == "BAG_UPDATE_DELAYED" then
     if not houseOpen() then return end
     local before, after = {}, {}
@@ -1010,6 +1033,7 @@ function Sell.OnEvent(event, a)
     end
   elseif event == "AUCTION_CANCELED" then
     waitTill = 0
+    if a then gone[a] = true end
   elseif event == "AUCTION_HOUSE_POST_ERROR" then
     waitTill, gameAsks, posted, sent = 0, nil, {}, nil
   end

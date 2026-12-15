@@ -29,7 +29,7 @@ local function view()
   if not IS_VIEW[s.view] then s.view = "sell" end
   return s.view
 end
-local function setView(v) (FA.db.sell or Sell.Init()).view = v; scroll = 0 end
+local function setView(v) (FA.db.sell or Sell.Init()).view = v; scroll = 0; state.capture = nil end   -- a key waited for is no longer
 
 local function qualityTone(q)
   local c = type(ITEM_QUALITY_COLORS) == "table" and ITEM_QUALITY_COLORS[q]
@@ -637,10 +637,11 @@ local function applyKey(anew)
 end
 
 local show
-local function refresh()
+--[[ auto: drawn again for news of the game's, not for the player's act: a menu the player has open stays open. ]]
+local function refresh(auto)
   if not page or page:IsShown() == false then return end
   if not FA.PartOn("sell") then show(false); return end
-  page.menu:Hide()
+  if auto ~= true then page.menu:Hide() end
   page.catch:SetShown(state.capture ~= nil)
   applyKey()
   local v = view()
@@ -912,6 +913,7 @@ function FA.HookSellTab()
         if down == true then wentDown = true
         elseif wentDown then wentDown = false; return end   -- the coming up of a press already acted on
       else
+        if button ~= "LeftButton" then return end   -- the other buttons would act going down and again coming up
         if down == true and IsMouseButtonDown and IsMouseButtonDown("LeftButton") then return end
         local t = GetTime and GetTime() or 0
         if t - last < 0.15 then return end
