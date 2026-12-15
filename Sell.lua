@@ -53,14 +53,15 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      this many items for sale are passed over. hours: 1, 2 or 3 of Sell.HOURS. keep: this many stay in the bags.
      most: no more than this many are up at once, counting the character's auctions of it that are up already (0: no limit). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
-  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, suggest = true, own = true, bait = 1, hours = 3, keep = 0, most = 0 }
+  under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, suggest = true, own = true, bait = 1, hours = 3, keep = 0, most = 0,
+  tries = 0 }   -- tries: an item whose auctions have run out unsold this many times since it last sold is posted no more (0: no limit)
 local CHOICE = {
   cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
 }
 local LIMIT = { cutAmount = { 1, 1e9 }, cutPct = { 0, 90 }, floorFixed = { 0, 1e10 }, floorVendor = { 0, 10000 }, floorUsual = { 0, 1000 },
-  aloneUsual = { 1, 10000 }, aloneFixed = { 0, 1e10 }, bait = { 1, 100000 }, hours = { 1, 3 }, keep = { 0, 100000 }, most = { 0, 100000 } }
-local WHOLE = { cutAmount = true, floorFixed = true, aloneFixed = true, bait = true, hours = true, keep = true, most = true }
+  aloneUsual = { 1, 10000 }, aloneFixed = { 0, 1e10 }, bait = { 1, 100000 }, hours = { 1, 3 }, keep = { 0, 100000 }, most = { 0, 100000 }, tries = { 0, 1000 } }
+local WHOLE = { cutAmount = true, floorFixed = true, aloneFixed = true, bait = true, hours = true, keep = true, most = true, tries = true }
 
 --[[ A value a rule's field can have, or nil: one of its choices, a number within its limits (whole where it counts
      things or copper), true or false. ]]
@@ -91,6 +92,7 @@ function Sell.Init()
   s.ask = math.max(0, math.min(100, math.floor(s.ask + 0.5)))
   -- auctions put up under everybody else's price, by auction id -> when: a seller at the same price came later
   if type(s.lead) ~= "table" then s.lead = {} end
+  if type(s.again) ~= "table" then s.again = {} end   -- item id -> when its unsold runs were forgotten
   for a, t in pairs(s.lead) do if type(a) ~= "number" or type(t) ~= "number" or time() - t > 3 * 86400 then s.lead[a] = nil end end
   if type(s.lists) ~= "table" then s.lists = {} end
   for i = #s.lists, 1, -1 do
@@ -672,6 +674,28 @@ local function deposit(e, hours, qty)
   return ok and tonumber(dep) or nil
 end
 
+--[[ Unsold runs: how many times each item's auctions ran out with nobody buying since one of it last sold, from the
+     Ledger's record of this character's auctions. An auction cancelled is no run: it was taken down, not left to run
+     out. By item and version, "id:suffix" -> count; Sell.Again(id) forgets an item's runs up to now. ]]
+local function unsoldRuns()
+  local runs = {}
+  if not FA.PartOn("ledger") then return runs end
+  local again, sold, ends = data().again, {}, {}
+  for _, rec in ipairs(Ledger.Auctions(nil, char())) do
+    local key = rec.id .. ":" .. ((rec.k and rec.k[3]) or 0)
+    if rec.out == "sold" then sold[key] = math.max(sold[key] or 0, rec.done or 0)
+    elseif rec.out == "expired" then ends[key] = ends[key] or {}; ends[key][#ends[key] + 1] = { rec.id, rec.done or 0 } end
+  end
+  for key, list in pairs(ends) do
+    for _, x in ipairs(list) do
+      if x[2] > (sold[key] or 0) and x[2] > (again[x[1]] or 0) then runs[key] = (runs[key] or 0) + 1 end
+    end
+  end
+  return runs
+end
+local function runKey(e) return e.id .. ":" .. ((e.k and e.k.itemSuffix) or 0) end
+function Sell.Unsold(e) return unsoldRuns()[runKey(e)] or 0 end
+function Sell.Again(id) data().again[id] = time(); redraw() end
 --[[ The list: a row for each entry the filters keep, { e, qty = how many go up, up = how many are up already, list =
      its list's name, rule, checked, price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not
      checked yet), "sent" or "full" (as many up already as its rule allows) }; how many
@@ -681,6 +705,7 @@ function Sell.Plan()
   for _, e in ipairs(have) do
     if shownIn(e.id, only) then shown[#shown + 1] = e else other = other + 1 end
   end
+  local runs = unsoldRuns()
   for _, e in ipairs(shown) do
     local rule = Sell.Rule(e.id)
     local facts = Sell.Facts(e, rule)
@@ -705,6 +730,9 @@ function Sell.Plan()
       if passed[e.key] then row.state = "skip"
       elseif full then row.state = "full"
       elseif posted[e.key] then row.state = "sent"
+      elseif rule.tries > 0 and (runs[runKey(e)] or 0) >= rule.tries then   -- run out unsold too often: posted no more
+        row.state, row.unsold = "hold", runs[runKey(e)]
+        row.hold = "Held: unsold " .. row.unsold .. (row.unsold == 1 and " time" or " times")
       elseif not row.checked then row.state = "wait"
       elseif row.hold then row.state = "hold"
       elseif row.ask and confirmed[e.key] ~= row.price then row.state = "ask"

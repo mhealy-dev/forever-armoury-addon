@@ -55,11 +55,14 @@ local function itemMenu(e)
     { "char", "Never sell on this character", Sell.Never(e.id) == "char" },
     { "skip", "Skip for this session", Sell.Passed(e.key) },
   }
+  local unsold = Sell.Unsold(e)   -- run out unsold: forgotten, so a rule that stops posting it starts counting anew
+  if unsold > 0 then entries[#entries + 1] = { "again", "Forget " .. unsold .. (unsold == 1 and " unsold run" or " unsold runs"), false } end
   local inList = Sell.ListOf(e.id)
   for i, l in ipairs(Sell.Lists()) do entries[#entries + 1] = { i, "List: " .. FA.Esc(l.name), inList == i } end
   if #Sell.Lists() > 0 then entries[#entries + 1] = { 0, "No list", inList == nil } end
   return entries, function(key)
-    if key == "skip" then Sell.Pass(e.key, not Sell.Passed(e.key))
+    if key == "again" then Sell.Again(e.id)
+    elseif key == "skip" then Sell.Pass(e.key, not Sell.Passed(e.key))
     elseif key == "never" then Sell.SetNever(e.id, "account")
     elseif key == "char" then Sell.SetNever(e.id, "char")
     else Sell.SetList(e.id, key ~= 0 and key or nil) end
@@ -483,6 +486,7 @@ function FA.SellRuleLines()
     { label = "Duration", parts = { W("2 hours", "hours", 1), W("8 hours", "hours", 2), W("24 hours", "hours", 3) } },
     { label = "Keep in your bags", parts = { E("keep"), T("of each item") } },
     { label = "Have up at most", parts = { E("most"), T("of each item at once, counting your auctions of it already up (0: no limit)") } },
+    { label = "Stop posting after", parts = { E("tries"), T("auctions of it have run out unsold since it last sold (0: never stop)") } },
   }
   if not L then
     lines[#lines + 1] = { label = "Ask first", parts = { T("when a price is under"), E("ask"), T("% of the item's usual price (0: never)") } }

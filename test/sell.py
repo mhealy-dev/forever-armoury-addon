@@ -928,6 +928,43 @@ fire("AUCTION_CANCELED", 5); advance(1)
 eq(rowOf((Sell.Plan()), "Copper Ore").up, 0, "none after its cancel")
 """,
 
+"stop posting after: an item that ran out unsold often enough is posted no more": r"""
+give(0, 1, 2770, 20); give(0, 2, 2447, 10)
+market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }
+local function up(a, id) return { auctionID = a, itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 500, timeLeftSeconds = 40000 } end
+owned = { up(1, 2770), up(2, 2770), up(3, 2770), up(4, 2447) }
+""" + START + r"""
+FA.Ledger.SetChecks(false)
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+local function gone(a) for i, o in ipairs(owned) do if o.auctionID == a then table.remove(owned, i); break end end end
+local function ore() return rowOf((Sell.Plan()), "Copper Ore") end
+Sell.Set(nil, "tries", 2)
+eq(Sell.Rule(2770).tries, 2, "the rule: two unsold runs")
+Sell.Check(true); advance(6)
+eq(ore().state, "post", "nothing has run out yet: posted")
+-- one runs out, one is cancelled: one unsold run, and a cancel is none
+fire("AUCTION_HOUSE_AUCTIONS_EXPIRED", 1); gone(1); fire("AUCTION_CANCELED", 2); gone(2); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+eq(Sell.Unsold(ore().e), 1, "one unsold run"); eq(ore().state, "post", "under the rule's two: still posted")
+advance(5); fire("AUCTION_HOUSE_AUCTIONS_EXPIRED", 3); gone(3); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+local row = ore()
+eq(Sell.Unsold(row.e), 2, "two"); eq(row.state, "hold", "held"); eq(row.hold, "Held: unsold 2 times", "and says why")
+eq(rowOf((Sell.Plan()), "Peacebloom").state, "post", "another item is not touched")
+check(not (FA.SellBar("sell")).act:find("Copper Ore", 1, true), "Post passes it over: " .. (FA.SellBar("sell")).act)
+-- its menu forgets the runs
+local page = ForeverArmourySellTabPage
+for _, r in ipairs(FA.SellRows("sell")) do if r.item and r.item.name == "Copper Ore" then r.click("LeftButton", page) end end
+local found
+for _, w in ipairs(page.menu.words) do if rawget(w.label, "text") == "Forget 2 unsold runs" then found = w end end
+check(found, "Forget 2 unsold runs in its menu"); advance(2); found.scripts.OnClick()
+eq(Sell.Unsold(ore().e), 0, "forgotten"); eq(ore().state, "post", "and it is posted again")
+-- no limit: never held
+Sell.Set(nil, "tries", 0); Sell.Again(0)
+local lines = FA.SellRuleLines()
+local has
+for _, r in ipairs(lines) do if r.label == "Stop posting after" then has = true end end
+check(has, "the rule page has the line")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }
