@@ -1196,6 +1196,25 @@ for id, look in pairs({ [6366] = "darkwood", [6367] = "iron", [19022] = "pagle",
 end
 inv[16] = 900; advance(0.2); check(not own.shown, "and plain again")
 """,
+"cooking buddy: only the icon takes the click, the rest of the window is to drag it by": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff(); advance(1)
+local sky, hit, mini
+for _, k in ipairs(kids) do
+  if k.kind == "frame" then
+    if k.parent == C and k.w and k.w > 118 and k.points[1] and k.points[1][2] == 118 then sky = k end
+    if k.w == 28 and k.h == 28 then hit = k elseif k.w == 22 and k.h == 22 and k.parent == CM then mini = k end
+  end
+end
+check(sky and hit and mini, "the sky, the icon and Mini's icon")
+click(sky); click(CM); check(#crafted == 0, "a click beside it cooks nothing")
+local moved = 0; C.StartMoving = function() moved = moved + 1 end
+for _, part in ipairs({ sky, hit }) do part.scripts.OnMouseDown(part); part.scripts.OnDragStart(part); part.scripts.OnMouseUp(part, "LeftButton") end
+check(moved == 2 and #crafted == 0, "both drag the window, and a drag is no click: " .. moved)
+check(hit.shown and over(sky):find("Click the icon", 1, true), "the sky says where: " .. tipText())
+click(hit); check(#crafted == 1, "the icon cooks: " .. #crafted)
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
