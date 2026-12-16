@@ -108,7 +108,7 @@ Fishing is a part that is off until you turn it on: `/fa fishing on`, or its swi
 
 Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
 
-**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off; on the right, what the key does next. An angler on the jetty does what your line does: stands idle, puts a lure on, sits down to eat, casts, waits, and reels in what you caught. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. Mini is a small round porthole of the same.
+**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off; on the right, what the key does next. An angler on the jetty does what your line does: stands idle, puts a lure on, sits down to eat, casts, waits, and reels in what you caught. The first catch ever of a kind, and one worth more than any before, he holds up for a moment. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. Mini is a small round porthole of the same.
 
 **The classic window**, the one before it, is still there: `/fa fishing look classic`, and `/fa fishing look waterline` to come back. It shows with a fishing pole on:
 
@@ -133,6 +133,8 @@ Every action takes a key press of your own; the part only decides what the next 
 - Click a fish to cook all of that kind you have, as far as the materials go. What a kind is short of is at the end of its skewer; hover it for each material, have and need, and hover the worth for all that is still needed.
 - With the pole off the window stays up while there is something to cook, and the fishing key does the next thing: makes a Basic Campfire Kit from Simple Wood if you have no kit, lights the fire (then click the ground beside you), places the oven, and cooks what pays best. Close it from its menu to have the key back. The key lights no fire in an inn or a city.
 - Dishes like Lobster Stew and Grilled Squid are cooked at an Iron Oven, an item placed beside a campfire. With one in your bags it goes down after the fire, and stands by it in the window. A kind that wants one you don't have says so, and the key leaves it for the ones it can cook.
+- What else the bags hold is there too, fish from another day and meat: anything a recipe of yours is made of, spices, drinks and herbs aside. The session's catch comes first, for the key as well. By itself the window stays up only for the catch, or a kind you clicked; open it from the minimap icon to cook from the bags.
+- A fish you have no recipe for hangs at the bottom, faint ("no recipe"), at most three kinds. Hover it for the dish's worth, the Cooking skill the recipe takes, what it costs and who sells or teaches it: your side's sellers, the ones in your zone first. A recipe learned counts at once.
 - The addon reads your recipes when the game's Cooking window is open, so open that once. Each cook takes a click or a key press of your own.
 
 With `/fa fishing look classic` Cooking is the plain window from before:
@@ -218,6 +220,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `TalentUI.lua`: the build's side of the strip and the panel beside the talent window, Apply's confirm, the import box, the settings page.
 - `GearCode.lua`: the gear route code, read and written.
 - `Data/Routes.lua`: the leveling gear routes the addon ships, written by `tools/routes.py` from the site's route files.
+- `Data/Recipes.lua`: the recipes for fish and clams and where each is learned, written by `tools/recipes.py` from the site's profession files.
+- `tools/recipes.py`: writes `Data/Recipes.lua` (`python tools/recipes.py --site PATH`); not part of the release zip.
 - `tools/routes.py`: writes `Data/Routes.lua`; not part of the release zip.
 - `Gear.lua`: the shipped and the saved gear routes, the character's route (its side and spec), what it wears and carries, and the next pieces at its level (`FA.Gear.Plan`).
 - `GearUI.lua`: the panel beside the character window.

@@ -1,5 +1,6 @@
 --[[ Cooking Buddy, the Fishing part's Cooking window: the angler at a fire on the shore with the session's catch, a
-     skewer a kind, browning as it is cooked. Click a skewer to cook all of that kind. Drawn with Waterline.lua's pieces;
+     skewer a kind, browning as it is cooked, and with it what else in the bags can be cooked; a fish you have no recipe
+     for hangs there faint. Click a skewer to cook all of that kind. Drawn with Waterline.lua's pieces;
      Fishing.lua makes it and hands over the session, the prices and the recipes (api, below).
 
      The stars that are lit are Master Chef's ranks, and the fire burns lower as less is left to cook.
@@ -23,6 +24,13 @@ local COOKING_ICON = 133971
 local FIRE, WOOD, FLINT = 1229737, 4470, 4471      -- the recipe for a Basic Campfire Kit, its Simple Wood, and the Flint and Tinder to have
 local KITS = { { 279981, 1307227 }, { 279961, 1307252 }, { 279974, 1307237 } }       -- Basic, Journeyman and Expert: the kit, and its spell
 local OVEN, OVEN_SPELL = 279982, 1307226
+local NEVER = { [OVEN] = true, [279957] = true }       -- things for a camp, not dishes: made only when you ask the game
+for _, k in ipairs(KITS) do NEVER[k[1]] = true end
+-- what goes with a dish, and herbs: having some is not having something to cook
+local SIDES = {}
+for _, id in ipairs({ 2678, 2692, 3713, 159, 1179, 10284, 4536, 2894, 2596, 1205, 1708, 1645, 8766, 17194, 17196, 9061, 8150,
+                      2452, 3821, 2447, 785, 3357, 3818, 8838, 13465 }) do SIDES[id] = true end
+local MISSING = 3                         -- kinds without a recipe shown, at most
 local LASTS = 900                         -- seconds a fire and an oven stay
 -- the recipes that want an Iron Oven (SpellCastingRequirements, focus 2257); the others want any Cooking Fire
 local BAKED = {}
@@ -40,7 +48,9 @@ local function smooth(v) v = clamp(v); return v * v * (3 - 2 * v) end
 ------------------------------------------------------------------------
 --[[ api, all functions:
        db() session() gold(copper) say(text) update()
-       cooked(chance)     rows, raw total, cooked total (Fishing.lua's cookedValue)
+       cooked(chance, stock, book)     rows, raw total, cooked total (Fishing.lua's cookedValue) of a stock
+                          { [name] = { link, n } } and the recipes in book (nil: yours)
+       link(id)           an item's link
        chef()             Master Chef { rank, max, chance, known }
        speed()            the cooking gear's { speed, name, worn }, or nil
        count(id) itemName(id) ]]
@@ -56,21 +66,52 @@ function Campfire.Hob(api)
   local chosen                                             -- the kind that was clicked
   local cache, cacheAt, cacheOf
 
+  local before, eaten = {}, {}                             -- the bags when a cook began; what it used, until the bags say so too
+
   function hob.stale() cache = nil end
 
-  --[[ The kinds you have a recipe for, best first, as cookedValue has them, and: done, how many are cooked; left, how many
-       are still in the bags; batches, how many cooks that makes; can, how many of those the other reagents are there for;
-       mats, each of them with { id, name, have, want }; short, the one that runs out first. ]]
+  local function idOf(link) return link and tonumber(tostring(link):match("item:(%d+)")) end
+  local function mainOf(r)
+    for _, g in ipairs(r.reagents) do if not SIDES[g.id] then return g.id, g.n end end
+  end
+  -- how many are in the bags; right after a cook the game still counts what went into it
+  local function held(id)
+    local n, e = api.count(id), eaten[id]
+    if e and n == e.was and GetTime() - e.at < 1.5 then n = n - e.n end
+    return math.max(0, n)
+  end
+
+  --[[ The kinds you have a recipe for, as cookedValue has them: the session's catch first (caught), then what else is in
+       the bags, each best first. And: n, how many there are, cooked this session or in the bags; done, how many are cooked;
+       left, how many are still in the bags; batches, how many cooks that makes; can, how many of those the other reagents are there for;
+       mats, each of them with { id, name, have, want }; short, the one that runs out first.
+       missing: the same for fish you have and no recipe for, learn being the recipe (Data/Recipes.lua). ]]
   function hob.rows()
     if cache and cacheOf == api.session() and GetTime() - cacheAt < 10 then return cache end
-    local out = { list = {} }
-    local all, raw, cooked = api.cooked(api.chef().chance)
+    local out = { list = {}, missing = {}, kinds = {} }
+    local done, book = api.session().cooked or {}, api.db().cookbook
+    local stock, name = {}, {}                             -- name: of an item id, as the session has it
+    for kind, f in pairs(api.session().fish) do
+      local id = idOf(f.link)
+      local n = id and (done[kind] or 0) + held(id) or 0
+      if id then name[id] = kind end
+      if n > 0 then stock[kind] = { link = f.link, n = n, caught = true } end
+    end
+    for _, r in ipairs(book or {}) do
+      local id, need = mainOf(r)
+      if id and not name[id] and not NEVER[r.out] then
+        local kind, n = api.itemName(id), held(id)
+        if n >= need or done[kind] then name[id] = kind; stock[kind] = { link = api.link(id), n = n + (done[kind] or 0) } end
+      end
+    end
+    local all, raw, cooked = api.cooked(api.chef().chance, stock)
     out.raw, out.cooked = raw, cooked
-    local done = api.session().cooked or {}
     for _, r in ipairs(all) do
       if r.into then
-        r.done = math.min(done[r.name] or 0, r.n)
-        r.left = math.max(0, math.min(r.n - r.done, api.count(r.id)))
+        r.caught, r.link = stock[r.name].caught or false, stock[r.name].link
+        out.kinds[r.id] = r.name
+        r.done = done[r.name] or 0
+        r.left = r.n - r.done
         r.batches = math.floor(r.left / r.need)
         r.can, r.mats, r.oven = r.batches, {}, BAKED[r.recipe]
         for _, g in ipairs(r.reagents) do
@@ -84,8 +125,62 @@ function Campfire.Hob(api)
         out.list[#out.list + 1] = r
       end
     end
+    local order = {}
+    for i, r in ipairs(out.list) do order[r] = (r.caught and 0 or r.pays and 1000 or 2000) + i end
+    table.sort(out.list, function(a, b) return order[a] < order[b] end)
+    -- fish without a recipe of yours
+    local lack, want, byRecipe = {}, {}, {}
+    for _, r in ipairs(book and FA.FishRecipes or {}) do
+      local id = r.reagents[1].id
+      if not out.kinds[id] and held(id) > 0 then
+        local kind = name[id] or api.itemName(id)
+        lack[#lack + 1], byRecipe[r.recipe] = r, r
+        want[kind] = { link = api.link(id), n = held(id), caught = stock[kind] and stock[kind].caught }
+      end
+    end
+    if #lack > 0 then
+      for _, r in ipairs((api.cooked(api.chef().chance, want, lack))) do
+        if r.into then
+          r.learn, r.link, r.caught = byRecipe[r.recipe], want[r.name].link, want[r.name].caught
+          r.done, r.left, r.batches, r.can, r.mats = 0, r.n, 0, 0, {}
+          out.missing[#out.missing + 1] = r
+        end
+      end
+    end
     cache, cacheAt, cacheOf = out, GetTime(), api.session()
     return out
+  end
+
+  -- The skewers to show, so many at most: the catch, what else there is to cook, and last the fish without a recipe.
+  function hob.lanes(most)
+    local rows, out = hob.rows(), {}
+    local lack = math.min(MISSING, #rows.missing)
+    for i = 1, math.min(#rows.list, most - lack) do out[i] = rows.list[i] end
+    for i = 1, lack do out[#out + 1] = rows.missing[i] end
+    return out
+  end
+
+  -- Where a recipe is learned, for a tooltip: { { who, where }, ... }, what it costs, and how many more sell it. Your side's
+  -- sellers only, the ones in the zone you are in first.
+  function hob.source(r)
+    if r.trainer then return { { "Cooking trainer", "" } }, r.trainer, 0 end
+    if r.drop then return #r.drop > 0 and r.drop or { { "A recipe that drops", "" } }, nil, 0 end
+    local side = UnitFactionGroup and UnitFactionGroup("player")
+    side = side == "Alliance" and "A" or side == "Horde" and "H" or nil
+    local zone = GetRealZoneText and GetRealZoneText() or ""
+    local near, far, cost = {}, {}, nil
+    for _, s in ipairs(r.sold or {}) do
+      local who = FA.FishSellers[s[1]]
+      if not (side and who[3] and who[3] ~= side) then
+        cost = math.min(cost or s[2], s[2])
+        local to = who[2] == zone and near or far
+        to[#to + 1] = who
+      end
+    end
+    for _, who in ipairs(far) do near[#near + 1] = who end
+    local out = {}
+    for i = 1, math.min(4, #near) do out[i] = near[i] end
+    return out, cost, #near - #out
   end
 
   -- What is still to get to cook everything that pays, kinds that share a spice counted together: { { name, n }, ... }
@@ -192,7 +287,7 @@ function Campfire.Hob(api)
        click a kind yourself; want: the kind it would be about if you did. ]]
   function hob.next(want)
     if hob.cooking() then return "cooking" end
-    if not api.db().cookbook then return next(api.session().fish) and "open" or nil end
+    if not api.db().cookbook then return "open" end
     local list = hob.rows().list
     local pick, short, some
     for _, r in ipairs(list) do
@@ -228,6 +323,17 @@ function Campfire.Hob(api)
     return (what == "light" or what == "oven") and "/use item:" .. item or nil, what
   end
   function hob.choose(name) chosen = name end
+  -- The session's catch, or a kind you clicked: the window stays up for those by itself, not for all the bags hold.
+  function hob.wanted(row) return row ~= nil and (row.caught or row.name == chosen) end
+  -- A recipe learned: yours from now on, without opening the Cooking window for it.
+  function hob.learned(recipe)
+    local book = api.db().cookbook
+    if not book or knows(recipe) then return end
+    for _, r in ipairs(FA.FishRecipes or {}) do
+      if r.recipe == recipe then book[#book + 1] = { recipe = recipe, name = r.name, out = r.out, outN = r.outN, reagents = r.reagents } end
+    end
+    hob.stale()
+  end
   -- The oven was used: if it doesn't start going down, twice, the dishes that want it are left for now.
   function hob.placing()
     local at = GetTime()
@@ -305,6 +411,10 @@ function Campfire.Hob(api)
     if not opened then mustOpen = false end
     if recipe == FIRE or hob.places(recipe) then return end
     seen[BAKED[recipe] and "oven" or "fire"] = started
+    before = {}
+    for _, r in ipairs(api.db().cookbook or {}) do
+      if r.recipe == recipe then for _, g in ipairs(r.reagents) do before[g.id] = api.count(g.id) end end
+    end
     if run.recipe ~= recipe or started - run.at > 8 then
       for _, r in ipairs(api.db().cookbook or {}) do
         if r.recipe == recipe then run = { recipe = recipe, out = r.out, outN = r.outN, had = api.count(r.out), made = 0, extra = 0 } end
@@ -324,13 +434,13 @@ function Campfire.Hob(api)
     local s = api.session()
     s.cooked = s.cooked or {}
     s.cooks = (s.cooks or 0) + 1
+    local kinds = hob.rows().kinds
     for _, r in ipairs(api.db().cookbook or {}) do
       if r.recipe == recipe then
-        for name, f in pairs(s.fish) do
-          local id = f.link and tonumber(tostring(f.link):match("item:(%d+)"))
-          for _, g in ipairs(r.reagents) do
-            if g.id == id then s.cooked[name] = math.min(f.n, (s.cooked[name] or 0) + g.n) end
-          end
+        for _, g in ipairs(r.reagents) do
+          local name = kinds[g.id]
+          if name then s.cooked[name] = (s.cooked[name] or 0) + g.n end
+          if before[g.id] then eaten[g.id] = { was = before[g.id], n = g.n, at = GetTime() } end
         end
       end
     end
@@ -820,7 +930,8 @@ function Campfire.New(api)
     local buy = hob.shopping()
     if #buy > 0 then
       t:AddLine("Still needed", 1, 0.85, 0.5)
-      for _, b in ipairs(buy) do pair(t, b.name, "x" .. b.n) end
+      for i = 1, math.min(8, #buy) do pair(t, buy[i].name, "x" .. buy[i].n) end
+      if #buy > 8 then t:AddLine("and " .. #buy - 8 .. " more", 0.6, 0.6, 0.6) end
     end
   end
   local function nextTip(t)
@@ -861,12 +972,22 @@ function Campfire.New(api)
     l.count = label(l, 15); l.count:SetPoint("LEFT", 40, 0)
     l.worth = label(l, 15, false, "RIGHT"); l.worth:SetPoint("RIGHT", -13, 0)
     l.mat = l:CreateTexture(nil, "OVERLAY"); l.mat:SetSize(16, 16); l.mat:SetPoint("RIGHT", -13, 0); l.mat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    win.handle(l, function() if l.data then hob.step(l.data.name) end end)
+    win.handle(l, function() if l.data and not l.data.learn then hob.step(l.data.name) end end)
     water.tip(l, function(t)
       local d = l.data
       if not d then return end
       t:AddLine(("%s x%d into %s"):format(d.name, d.n, d.into), 1, 0.85, 0.5)
       pair(t, "Cooked", api.gold(d.cooked)); pair(t, "Sold raw", api.gold(d.raw))
+      if d.learn then
+        if d.unpriced then t:AddLine("The dish has no auction price yet", 0.6, 0.6, 0.6) end
+        local from, cost, more = hob.source(d.learn)
+        t:AddLine("You don't know this recipe", 1, 0.78, 0.45)
+        pair(t, "Cooking skill", d.learn.skill)
+        if cost then pair(t, "Costs", api.gold(cost)) end
+        for _, w in ipairs(from) do pair(t, w[1], w[2]) end
+        if more > 0 then t:AddLine("and " .. more .. " more", 0.6, 0.6, 0.6) end
+        return
+      end
       if not d.pays then t:AddLine("Sells for more raw", 1, 0.5, 0.4) end
       if d.unpriced then t:AddLine("The dish has no auction price yet", 0.6, 0.6, 0.6) end
       if d.batches > 0 then
@@ -892,12 +1013,16 @@ function Campfire.New(api)
     lanes[i] = l
   end
 
-  local function lookOf(name)
-    local shape, colour = FA.Waterline.Looks(api.looks(api.session().fish[name or ""] or {}))
+  local fishy = {}
+  for _, r in ipairs(FA.FishRecipes or {}) do fishy[r.reagents[1].id] = true end
+  local MEAT = { { 0.80, 0.44, 0.38 }, { 0.72, 0.38, 0.34 }, { 0.84, 0.56, 0.46 } }
+  local function lookOf(d)
+    if d and not d.caught and not fishy[d.id] then return { "meat", MEAT[d.id % #MEAT + 1] } end
+    local shape, colour = FA.Waterline.Looks(api.looks(d and { link = d.link } or {}))
     return { shape, colour }
   end
   local function lookOfRecipe(recipe)
-    for _, r in ipairs(hob.rows().list) do if r.recipe == recipe then return lookOf(r.name), r.name end end
+    for _, r in ipairs(hob.rows().list) do if r.recipe == recipe then return lookOf(r), r.name end end
   end
 
   local shown, panLook, panName = 0, nil, nil
@@ -922,8 +1047,8 @@ function Campfire.New(api)
     gain:SetText(more > 0 and ("+" .. api.gold(more) .. " cooked") or "")
     local cooks, sec = hob.left()
     clock:SetText(cooks > 0 and water.ms(math.ceil(sec)) or what == "done" and "Done" or "")
-    local list = rows.list
-    shown = math.min(LANES, #list)
+    local list = hob.lanes(LANES)
+    shown = #list
     local height = math.max(H, GROUND + 16 + shown * 22)
     win:SetHeight(height)
     local step = math.min(31, (height - GROUND - 16) / math.max(1, shown))
@@ -937,27 +1062,27 @@ function Campfire.New(api)
       if d then
         local y = GROUND + 23 + (i - 1) * step
         local f = api.session().fish[d.name]
-        local raw = not d.pays and d.done == 0
+        local raw = not d.pays and d.done == 0 and not d.learn
         local bare = d.pays and d.batches > 0 and hob.ovenless(d)          -- the oven is what it wants first
-        local short = bare or d.short and d.pays
-        l.dim = (raw or bare or short and d.can == 0) and 0.5 or 1
+        local short = not d.learn and (bare or d.short and d.pays)
+        l.dim = d.learn and 0.38 or (raw or bare or short and d.can == 0) and 0.5 or 1
         l:ClearAllPoints(); l:SetPoint("LEFT", win, "TOPLEFT", 0, -y); l:SetHeight(step)
         local can = d.can > 0 and not hob.cooking()
         l.dish.set(api.itemIcon(d.out) or f and f.icon or 134400, can and (d.pays or l.over), l.over, l.dim)
         l.count:SetText("x" .. (d.left > 0 and d.left or d.n)); l.count:SetAlpha(l.dim)
-        l.worth:SetText(can and l.over and "Cook " .. d.can * d.need or bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
+        l.worth:SetText(d.learn and "no recipe" or can and l.over and "Cook " .. d.can * d.need or bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
         -- what it is short of, in the place the end of the skewer has otherwise
         l.worth:ClearAllPoints(); l.worth:SetPoint("RIGHT", short and -33 or -13, 0)
         l.mat:SetShown(short and true or false)
         if short then l.mat:SetTexture(api.itemIcon(bare and OVEN or d.short.id)) end
-        local long = short and 136 or 174
+        local long = (short or d.learn) and 136 or 174
         if can and l.over then l.worth:SetTextColor(1, 0.85, 0.5)
         elseif short then l.worth:SetTextColor(1, 0.78, 0.45)
-        elseif raw or d.unpriced then l.worth:SetTextColor(0.72, 0.64, 0.62)
+        elseif raw or d.unpriced or d.learn then l.worth:SetTextColor(0.72, 0.64, 0.62)
         else l.worth:SetTextColor(0.95, 0.92, 0.90) end
         l.rod:ClearAllPoints(); l.rod:SetPoint("LEFT", win, "TOPLEFT", 80, -y); l.rod:SetSize(long, 1.4); l.rod:SetAlpha(l.dim)
         l.warm:ClearAllPoints(); l.warm:SetPoint("CENTER", win, "TOPLEFT", 167, -y); l.warm:SetSize(220, step * 1.5)
-        local look = lookOf(d.name)
+        local look = lookOf(d)
         for j = 1, n do
           l.food[j].place(look, 100 + (long - 40) * (n == 1 and 0.5 or (j - 1) / (n - 1)), y, 29, clamp(d.done / d.n * n - j + 1), 0, l.dim)
         end
@@ -973,17 +1098,17 @@ function Campfire.New(api)
 
   -- Is there something to do at the fire, or was there a moment ago? Without a pole the window stays up for as long.
   function camp.busy()
-    local what = hob.next()
-    if what == "cooking" or what == "cook" or what == "light" or what == "kit" or what == "oven" or what == "wait" or what == "open" and api.db().cookbook then workAt = GetTime(); return true end
-    return (what == "done" or what == "short") and workAt ~= nil and GetTime() - workAt < 12
+    local what, row = hob.next()
+    if what == "cooking" or what ~= "short" and hob.wanted(row) then workAt = GetTime(); return true end
+    return what ~= nil and api.db().cookbook ~= nil and workAt ~= nil and GetTime() - workAt < 12
   end
 
   -- with the window away, a dish waiting for an oven brings it back where there is one
   local function look()
     C_Timer.After(2, look)
     if win:IsShown() or camp.mini:IsShown() or not api.db().cookbook or not next(api.session().fish) then return end
-    local what = hob.next()
-    if hob.oven() and (what == "cook" or what == "open") then api.update() end
+    local what, row = hob.next()
+    if hob.oven() and hob.wanted(row) and (what == "cook" or what == "open") then api.update() end
   end
   C_Timer.After(2, look)
 
@@ -1005,7 +1130,7 @@ function Campfire.New(api)
     local _, _, raw = hob.left()
     local lit = hob.fire()
     local want = stage == "light" and (q < 0.5 and 0.06 or q * 0.95) or stage == "cook" and 0.45 + 0.55 * raw or lit and 0.28 + 0.4 * raw or 0.1
-    local look = shout and shoutLook or panLook or lookOf((hob.rows().list[1] or {}).name)
+    local look = shout and shoutLook or panLook or lookOf(hob.rows().list[1])
     if camp.mini:IsShown() then
       camp.small.move(time_, dt, stage, q, want, look, shout)
       camp.mini.go.fade(stage == "idle" and 1 or 0); camp.mini.go.pulse(time_, stage == "idle" and 1 or 0)

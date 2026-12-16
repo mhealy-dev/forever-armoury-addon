@@ -1002,15 +1002,16 @@ local function boot()
     if #book > 0 then DB.cookbook = book; DB.cookbookAt = time(); if refresh then refresh() end end
   end
 
-  local function cookedValue(chance)
+  -- stock: { [name] = { link, n } }, the session's catch without one; book: the recipes to go by, yours without one
+  local function cookedValue(chance, stock, book)
     local rows, rawTotal, cookedTotal = {}, 0, 0
-    for name, f in pairs(S().fish) do
+    for name, f in pairs(stock or S().fish) do
       local id = f.link and tonumber(tostring(f.link):match("item:(%d+)"))
       if id and f.n > 0 and opening(f.link) ~= "open" then
         local each = priceOf(f.link)
         local raw = (each or 0) * f.n
         local best
-        for _, r in ipairs(DB.cookbook or {}) do
+        for _, r in ipairs(book or DB.cookbook or {}) do
           local need
           for _, g in ipairs(r.reagents) do if g.id == id then need = g.n end end
           if need then
@@ -1921,7 +1922,7 @@ local function boot()
     P.view = FA.Waterline.New(api)
     if FA.Campfire and FA.Campfire.New then
       local more = { water = P.view, cooked = cookedValue, chef = masterChef, speed = function() return cookingGear() end, count = itemCount,
-                     itemName = itemName, pole = hasPole, keyed = function() return water.campKey(hasPole()) end, update = update, secure = secureButton }
+                     link = itemLink, itemName = itemName, pole = hasPole, keyed = function() return water.campKey(hasPole()) end, update = update, secure = secureButton }
       P.camp = FA.Campfire.New(setmetatable(more, { __index = api }))
       P.kitBtn = secureButton("ForeverArmouryFishingKit")
       P.kitBtn:SetAttribute("type", "macro")
@@ -1930,7 +1931,42 @@ local function boot()
       btn:RegisterForClicks("AnyDown")
       btn:SetScript("OnClick", function(_, _, down) if down ~= false then P.camp.hob.step() end end)
     end
-    water.landed = function(name) if P.waterline() then P.view.strike(name) end end
+    --[[ What the angler holds up: the first catch ever of a kind, or one worth more than any before. DB.trophies = { kinds =
+         { [item id] = true }, best = copper, bestID }; it begins with what the session has, and grey things don't count. ]]
+    local function proud()
+      local T, pick, pickWorth = DB.trophies, nil, nil
+      if not T then
+        T = { kinds = {}, best = 0 }
+        DB.trophies = T
+        for _, f in pairs(S().fish) do
+          local id = f.link and tonumber(tostring(f.link):match("item:(%d+)"))
+          -- what has just come in is in the session already
+          local now
+          for i = 1, GetNumLootItems() do now = now or GetLootSlotLink(i) == f.link and f.n <= (tonumber(select(3, GetLootSlotInfo(i))) or 1) end
+          if id and not now then
+            local worth = priceOf(f.link) or 0
+            T.kinds[id] = true
+            if worth > T.best then T.best, T.bestID = worth, id end
+          end
+        end
+      end
+      for i = 1, GetNumLootItems() do
+        local link = GetLootSlotLink(i)
+        local id = link and tonumber(tostring(link):match("item:(%d+)"))
+        if id and select(5, GetLootSlotInfo(i)) ~= 0 then
+          local worth = priceOf(link) or 0
+          local new = not T.kinds[id] or worth > T.best and id ~= T.bestID
+          T.kinds[id] = true
+          if worth > T.best then T.best, T.bestID = worth, id end
+          if new and (not pick or worth > pickWorth) then pick, pickWorth = { link = link }, worth end
+        end
+      end
+      return pick
+    end
+    water.landed = function(name)
+      local ok, held = pcall(proud)
+      if P.waterline() then P.view.strike(name, ok and held or nil) end
+    end
   end
   setMini = function(v)
     DB.mini = v and true or false
@@ -2232,7 +2268,22 @@ local function boot()
   waterline()
 
   -- What a login does, and the part being turned on: a look at the pole, the gear and the key.
+  -- The settings are the account's, the recipes a character's: each has its own list (DB.cookbooks, the others').
+  local function ownBook()
+    local name = UnitName and UnitName("player")
+    if not name then return end
+    local me = name .. "-" .. (GetRealmName and GetRealmName() or "")
+    local of = DB.cookbookOf
+    if of and of ~= me then
+      DB.cookbooks = DB.cookbooks or {}
+      DB.cookbooks[of] = DB.cookbook
+      DB.cookbook, DB.cookbooks[me] = DB.cookbooks[me], nil
+      if P.camp then P.camp.hob.stale() end
+    end
+    DB.cookbookOf = me
+  end
   local function enterWorld()
+    ownBook()
     C_Timer.After(1, function()
       if not on then return end
       if channeling and UnitChannelInfo and UnitChannelInfo("player") == nil then channeling = false end
@@ -2304,6 +2355,8 @@ local function boot()
         P.camp.hob.ended(a3, e == "UNIT_SPELLCAST_SUCCEEDED")
         C_Timer.After(0.9, update)
       end
+    elseif e == "NEW_RECIPE_LEARNED" then
+      if P.camp and tonumber(a1) then P.camp.hob.learned(a1); update() end
     elseif e == "TRADE_SKILL_CLOSE" then
       if P.camp then P.camp.hob.window(false); update() end
     elseif e == "TRADE_SKILL_SHOW" or e == "TRADE_SKILL_LIST_UPDATE" then
@@ -2341,7 +2394,7 @@ local function boot()
     if on then return end
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
+                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "LOOT_READY", "LOOT_CLOSED",
                             "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
     for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
                             "UNIT_SPELLCAST_INTERRUPTED", "UNIT_INVENTORY_CHANGED",
@@ -2599,7 +2652,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes", "campPos" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookShown", "cookPos", "cookTimes", "campPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

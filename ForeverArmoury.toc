@@ -19,6 +19,7 @@ Strip.lua
 TalentUI.lua
 GearCode.lua
 Data/Routes.lua
+Data/Recipes.lua
 Gear.lua
 GearUI.lua
 LegacyCode.lua

@@ -7,6 +7,10 @@
 - A minimap icon opens every tool of the addon. Right-click it for the one used last. `/fa minimap` hides it.
 - Fishing: the Fishing and Cooking windows have an X to close them.
 - Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, or take the pole off and the fishing key lights a fire and cooks what pays best.
+- Fishing: the Cooking window also cooks what is already in your bags, meat included. The session's catch goes first.
+- Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for what the dish is worth and who sells or teaches the recipe.
+- Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
+- Fishing: each of your characters has its own list of Cooking recipes.
 - Gold mailed between your characters is no longer counted as spent and earned when the game asks you to confirm the letter first (the Accept with a countdown). Mail already recorded is corrected.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.

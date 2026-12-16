@@ -19,6 +19,7 @@ local LANES = 10                        -- kinds of catch shown; more share the 
 local FISH = 7                          -- of a kind, at most, swimming
 local BOB_X = 222                       -- where the bobber sits
 local CAST, REEL = 0.95, 1.1            -- seconds: a cast from the backswing to the splash, and the reeling in
+local PROUD = 3.2                       -- seconds a catch is held up
 local FULL_LURE = 600                   -- a lure's ten minutes: the sun's day
 
 ------------------------------------------------------------------------
@@ -187,7 +188,20 @@ local function angler(f, tex, o)
     if l.dot then l.dot:ClearAllPoints(); l.dot:SetPoint("CENTER", f, "TOPLEFT", bx, -by) end
     return l
   end
-  function a.move(t, dt, stage, q, pole)
+  -- what he holds up: its shape, colour and width (twice its height, or as wide as high when round)
+  local shine, prize = tex("glow", "BORDER", 1), tex("fish", "BORDER", 5)
+  shine:SetVertexColor(1, 0.86, 0.45); shine:Hide(); prize:Hide()
+  local prizeW, round = 24, false
+  function a.prize(shape, c, w, isRound)
+    prize:SetTexture(TEX .. shape); prize:SetVertexColor(c[1], c[2], c[3])
+    prizeW, round = w * k, isRound
+    prize:SetSize(prizeW, round and prizeW or prizeW / 2)
+    if prize.SetRotation then prize:SetRotation(round and 0 or 1.45) end
+    shine:SetSize(prizeW * 2.4, prizeW * 2.4)
+  end
+  -- up: how far a catch is held out to be seen, 0 to 1
+  function a.move(t, dt, stage, q, pole, up)
+    up = up or 0
     local name = stage
     if stage == "cast" then name = q < 0.36 and "back" or q < 0.72 and "throw" or "wait" end
     local to, rate = POSES[name], math.min(1, dt * RATE[name])
@@ -196,7 +210,7 @@ local function angler(f, tex, o)
     if stage ~= doing then doing, since0 = stage, t end
     local at0 = t - since0                               -- how long this has been going on
     local busy = stage == "cast" or stage == "reel"
-    local hands = busy or stage == "lure" or stage == "eat"
+    local hands = busy or stage == "lure" or stage == "eat" or up > 0
     -- down on the jetty with the legs out, and up again
     local sit = stage == "eat"
     if sit or feet[1] > -2.8 then
@@ -248,6 +262,7 @@ local function angler(f, tex, o)
       bite = bite * bite * (3 - 2 * bite)
       headY = headY - 0.6 * bite + (round > 0.45 and math.sin(at0 * 15) * 0.45 or 0)
     end
+    lean, headX, headY = lean - 1.6 * up, headX - 1.4 * up, headY + (0.6 + math.sin(t * 5) * 0.4) * up      -- he looks at it
     if stage == "reel" then rod = rod + math.sin(q * 19) * 7; lean = lean - math.sin(q * 19) end
     hy = hy + breath * 0.7
     n = 0
@@ -277,9 +292,16 @@ local function angler(f, tex, o)
     if stage == "lure" then
       nx = mix(-2.5, 8.5 + math.cos(t * 9) * 0.8, took); ny = mix(hipY + 1, shY - 3.5 + math.sin(t * 9) * 0.8, took)
     elseif sit then nx = mix(4, neckX + headX + 3.6, bite); ny = mix(hipY + 4, neckY + 3.6 + headY, bite) end
+    nx, ny = mix(nx, shX - 12, up), mix(ny, shY + 5.5 + math.sin(t * 5) * 0.5 * up, up)
     nx, ny = reach(shX, shY, nx, ny, ARM)
     a.handX, a.handY = at(nx, ny)
     a.took = took
+    prize:SetShown(up > 0.05); shine:SetShown(up > 0.05)
+    if up > 0.05 then
+      local y = a.handY + (round and -prizeW * 0.3 or prizeW * 0.42)      -- by the mouth, hanging; a round one on the palm
+      prize:SetAlpha(math.min(1, up * 1.6)); shine:SetAlpha((0.5 + 0.15 * math.sin(t * 4)) * up)
+      for _, x in ipairs({ prize, shine }) do x:ClearAllPoints(); x:SetPoint("CENTER", f, "TOPLEFT", a.handX + (round and 0 or 1.5 * k), -y) end
+    end
     dab:SetShown(stage == "lure" and at0 > 0.3 or sit and at0 > 0.6)
     if stage == "lure" or sit then
       local left = sit and 1 - math.floor((at0 % 10.4) / 2.6 + 0.55) * 0.2 or 0.75       -- four bites to a piece
@@ -378,14 +400,14 @@ local function scene(f, w, h, sea, o)
   -- one moment: t the clock, dt since the last, what the angler is doing and how far through it, and whether a pole is on
   local wasPole
   local swing, speed, lastTip = 0, 0, nil        -- the bobber, hanging: how far out of plumb, and its speed
-  function s.move(t, dt, stage, q, pole)
+  function s.move(t, dt, stage, q, pole, up)
     s.scroll = (s.scroll + dt * 0.035) % 1
     local a = s.scroll
     for _, x in ipairs({ s.front.body, s.front.light }) do x:SetTexCoord(a, a + s.front.span, 0, 1) end
     local b = (1.37 - a * 2) % 1
     for _, x in ipairs({ s.back.body, s.back.light }) do x:SetTexCoord(b, b + s.back.span, 0, 1) end
     pole = pole or stage ~= "idle"
-    s.angler.move(t, dt, stage, q, pole)
+    s.angler.move(t, dt, stage, q, pole, up)
     if pole ~= wasPole then
       wasPole = pole
       s.bobber:SetShown(pole)
@@ -723,6 +745,7 @@ function Waterline.New(api)
     return f
   end
 
+  local proudFor, proudUp = 0, 0             -- how long he still holds a catch up, and how far it is up
   local leap = { tex = sea.tex("fish", "ARTWORK", 5) }
   leap.tex:Hide()
 
@@ -819,7 +842,14 @@ function Waterline.New(api)
   end
 
   -- A fish landed (its name) or lost (nil): the angler reels in, and what was caught comes in on the line.
-  function view.strike(name)
+  -- proud: the catch to hold up after that, as a session's fish ({ link }), or nil.
+  function view.strike(name, proud)
+    if proud then
+      local shape, c, large = Waterline.Looks(api.looks(proud))
+      local own = OWN[shape] or shape == "bubble" and 13
+      for _, a in ipairs({ sea.angler, view.small.angler }) do a.prize(shape, c, own and own * 0.75 or 24 * large, own and true or false) end
+      proudFor = PROUD
+    end
     if not pulled or time_ - pulled > 0.5 then pulled = time_ end      -- the line coming in has started it already
     pullName = name
     local f = name and api.session().fish[name]
@@ -848,9 +878,14 @@ function Waterline.New(api)
     elseif not now and time_ > doneAt then doing = nil end
     local stage, q = Waterline.Stage(out, castAt and time_ - castAt, pulled and time_ - pulled, doing)
     local pole = api.hasPole()
-    if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole) end
+    -- held up while nothing else is in hand: a cast in between puts it off, so that it is seen however fast you fish
+    local holds = proudFor > 0 and pole and (stage == "idle" or stage == "wait")
+    if holds then proudFor = proudFor - dt end
+    proudUp = math.max(0, math.min(1, proudUp + (holds and 4 or -5) * dt))
+    local up = proudUp * proudUp * (3 - 2 * proudUp)
+    if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole, up) end
     if not win:IsShown() then return end
-    sea.move(time_, dt, stage, q, pole)
+    sea.move(time_, dt, stage, q, pole, up)
     local quiet = (stage == "reel" or stage == "cast") and 0 or 1
     nextText:SetAlpha(quiet); nextIcon:SetAlpha(quiet)
     for i = 1, shown do

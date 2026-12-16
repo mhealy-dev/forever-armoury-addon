@@ -701,6 +701,7 @@ def run(body, waterline=False):
     """)
     if waterline:
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
+        load(read("Data/Recipes.lua"), "Data/Recipes.lua")("ForeverArmoury", fa)
         load(read("Campfire.lua"), "Campfire.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
     load(read("Minimap.lua"), "Minimap.lua")("ForeverArmoury", fa)
@@ -975,6 +976,74 @@ inv[16] = 900
 extraEvery = 2; nearFire = true
 readBook(); pick("Cooking"); fished(13888, 4); has(159, 9); has(13933, 7); poleOff(); press(binding); advance(16)
 check(DB.session.cooks == 4 and DB.session.extras == 2, "two extra in four: " .. tostring(DB.session.extras))
+""",
+"cooking buddy: what else the bags hold is cooked too, after the catch": r"""
+inv[16] = 900
+""" + CAMP + r"""
+items[2672] = { "Stringy Wolf Meat", "", 7, 0, {} }; items[2680] = { "Spiced Wolf Meat", "", 0, 0, {} }; items[2678] = { "Mild Spices", "", 0, 0, {} }
+prices[2672], prices[2680], prices[2678] = 100, 900, 5
+cookbook[#cookbook + 1] = { recipe = 2539, name = "Spiced Wolf Meat", learned = true, out = 2680, reagents = { { 2678, 1 }, { 2672, 1 } } }
+nearFire = true; readBook(); pick("Cooking")
+has(2678, 9); has(4470, 5); advance(1); check(shown("Nothing to cook yet"), "spices and wood are nothing to cook")
+has(2672, 4); fished(13888, 2); has(159, 9); advance(1)
+local wolf, lob = lane("Stringy Wolf Meat"), lane("Darkclaw Lobster")
+check(wolf and wolf.count.text == "x4" and wolf.dish.on, "the meat hangs there too")
+check(lob.data.caught and not wolf.data.caught, "and is no catch")
+poleOff(); press(binding); advance(1); check(crafted[1] == "13933x2", "the catch first: " .. tostring(crafted[1]))
+advance(8); press(binding); advance(1); check(crafted[2] == "2539x4", "then the rest: " .. tostring(crafted[2]))
+advance(6); check(lane("Stringy Wolf Meat").count.text == "x2" and lane("Stringy Wolf Meat").data.n == 4, "two of four done")
+advance(8); check(DB.session.cooked["Stringy Wolf Meat"] == 4 and shown("Done"), "all of it")
+advance(14); check(not C:IsShown(), "and away")
+has(2672, 6); poleOff(); advance(3); check(not C:IsShown() and binding == nil, "meat in the bags alone doesn't bring the window up")
+""",
+"cooking buddy: fish caught another day is there after a reset": r"""
+inv[16] = 100
+""" + CAMP + r"""
+nearFire = true; held[13888] = 5; held[159] = 9; readBook()
+ForeverArmoury.Fishing.Toggle("cook"); advance(1)
+check(C:IsShown() and lane("Darkclaw Lobster").count.text == "x5", "opened without a pole or a session")
+click(lane("Darkclaw Lobster")); check(crafted[1] == "13933x5", "and cooked: " .. tostring(crafted[1]))
+""",
+"cooking buddy: a fish without a recipe says where to learn it": r"""
+inv[16] = 900; UnitFactionGroup = function() return "Horde" end; GetRealZoneText = function() return "Thunder Bluff" end
+""" + CAMP + r"""
+items[6308] = { "Raw Bristle Whisker Catfish", "", 7, 0, {} }; items[4593] = { "Bristle Whisker Catfish", "", 0, 0, {} }; prices[6308], prices[4593] = 100, 700
+nearFire = true; fished(6308, 4); pick("Cooking"); check(not lane("Raw Bristle Whisker Catfish"), "not before the recipes are read")
+readBook(); fished(13888, 2); has(159, 9); advance(1)
+local cat = lane("Raw Bristle Whisker Catfish")
+check(cat and cat.worth.text == "no recipe" and cat.icon.texture == "icon4593" and not cat.dish.on, "faint, with the dish")
+local tip = over(cat)
+check(tip:find("You don't know this recipe", 1, true) and tip:find("Cooking skill: 100", 1, true), "what it takes: " .. tip)
+check(tip:find("Naal Mistrunner: Thunder Bluff", 1, true) and tip:find("Kilxx: The Barrens", 1, true) and not tip:find("Stormwind", 1, true), "your side's sellers: " .. tip)
+check(tip:find("Naal", 1, true) < tip:find("Kilxx", 1, true) and not tip:find("item ", 1, true), "the ones here first")
+click(cat); check(#crafted == 0, "a click on it cooks nothing")
+fire("NEW_RECIPE_LEARNED", 7755); advance(1)
+cat = lane("Raw Bristle Whisker Catfish"); check(cat.worth.text ~= "no recipe" and cat.dish.on, "learned: " .. tostring(cat.worth.text))
+click(cat); check(crafted[1] == "7755x4", "and cooked: " .. tostring(crafted[1]))
+""",
+"cooking buddy: every character has recipes of their own": r"""
+inv[16] = 900; me = "Anna"; UnitName = function() return me end; GetRealmName = function() return "Realm" end
+""" + CAMP + r"""
+readBook(); local n = #DB.cookbook; check(n > 0 and DB.cookbookOf == "Anna-Realm", "Anna's")
+me = "Bert"; fire("PLAYER_ENTERING_WORLD"); advance(2); check(DB.cookbook == nil, "Bert has none read")
+me = "Anna"; fire("PLAYER_ENTERING_WORLD"); advance(2); check(DB.cookbook and #DB.cookbook == n, "and Anna's are still there")
+""",
+"the angler holds up the first of a kind, and the most valuable yet": r"""
+inv[16] = 900
+""" + CAMP + r"""
+local function prize() for _, k in ipairs(kids) do if k.parent == W and k.layer == "BORDER" and k.sub == 5 and rawget(k, "texture") then return k end end end
+local P0 = prize(); check(P0 and not P0.shown, "nothing to show")
+-- the line comes in with a catch, and goes out again straight away
+local function cast() channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(0.1) end
+local function land(id) channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); catch(id, 1) end
+cast(); advance(3); land(4603); advance(0.5); check(not P0.shown, "still reeling in")
+advance(1.2); check(P0.shown, "then held up")
+cast(); advance(0.5); check(not P0.shown, "down for the cast")
+advance(1.2); check(P0.shown, "and up again while the line is out"); advance(4); check(not P0.shown, "for a moment")
+land(4603); advance(2); check(not P0.shown, "the second is just a fish")
+cast(); advance(2); land(13888); advance(2); check(P0.shown and DB.trophies.bestID == 13888, "a new kind")
+advance(4); prices[4603] = 5000; cast(); advance(2); land(4603); advance(2); check(P0.shown and DB.trophies.best == 5000, "worth more than any before")
+advance(4); ForeverArmouryDB.fishing.session.fish = {}; cast(); advance(2); land(13888); advance(2); check(not P0.shown, "a reset doesn't make them new")
 """,
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
