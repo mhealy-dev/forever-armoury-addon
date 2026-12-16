@@ -19,6 +19,7 @@ local TEX = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\"
 local W, H, GROUND = 320, 226, 82
 local LANES, FOOD = 10, 5                 -- kinds shown, and of a kind at most on the skewer
 local COOKING = 185                       -- the skill line
+local COOKING_ICON = 133971
 local FIRE, WOOD, FLINT = 1229737, 4470, 4471      -- the recipe for a Basic Campfire Kit, its Simple Wood, and the Flint and Tinder to have
 local KITS = { { 279981, 1307227 }, { 279961, 1307252 }, { 279974, 1307237 } }       -- Basic, Journeyman and Expert: the kit, and its spell
 local OVEN, OVEN_SPELL = 279982, 1307226
@@ -705,6 +706,30 @@ local function scene(f, w, o)
 end
 
 ------------------------------------------------------------------------
+-- an icon that is there to be clicked: a gold frame and a glow when it would do something
+------------------------------------------------------------------------
+local function badge(f, size, glow)
+  local b = {}
+  b.glow = f:CreateTexture(nil, "ARTWORK", nil, 5)
+  b.glow:SetTexture(TEX .. "glow"); b.glow:SetVertexColor(1, 0.72, 0.25); b.glow:SetSize(size * glow, size * glow)
+  b.edge = f:CreateTexture(nil, "OVERLAY", nil, 1); b.edge:SetSize(size + 4, size + 4)
+  b.back = f:CreateTexture(nil, "OVERLAY", nil, 2); b.back:SetSize(size + 1, size + 1); b.back:SetColorTexture(0.08, 0.05, 0.06, 1)
+  b.icon = f:CreateTexture(nil, "OVERLAY", nil, 3); b.icon:SetSize(size, size); b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  b.glow:SetPoint("CENTER", b.icon); b.edge:SetPoint("CENTER", b.icon); b.back:SetPoint("CENTER", b.icon)
+  -- icon: nil for none; on: a click does something; hover: the mouse is on it
+  function b.set(icon, on, hover, dim)
+    b.on = icon and on or false
+    b.icon:SetShown(icon ~= nil); b.back:SetShown(icon ~= nil); b.edge:SetShown(b.on); b.glow:SetShown(b.on)
+    if icon then b.icon:SetTexture(icon); b.icon:SetAlpha(dim or 1) end
+    if hover then b.edge:SetColorTexture(1, 0.95, 0.78, 1) else b.edge:SetColorTexture(0.95, 0.68, 0.24, 1) end
+  end
+  function b.pulse(t, m) if b.on then b.glow:SetAlpha((0.55 + 0.35 * math.sin(t * 3.6)) * m) end end
+  function b.fade(a) for _, k in ipairs({ "icon", "back", "edge", "glow" }) do b[k]:SetAlpha(a) end end
+  b.set(nil)
+  return b
+end
+
+------------------------------------------------------------------------
 -- the window
 ------------------------------------------------------------------------
 --[[ api, besides what Hob takes: water (the Waterline window: its menu, dragging and tips), looks(fish), pole() whether
@@ -725,6 +750,16 @@ function Campfire.New(api)
   local big, gain, clock = label(win, 25, true), label(win, 15), label(win, 15)
   big:SetPoint("TOPLEFT", 13, -8); gain:SetPoint("TOPLEFT", 13, -36); clock:SetPoint("TOPLEFT", 13, -54)
   local nextText = label(win, 15, true, "CENTER"); nextText:SetPoint("BOTTOM", win, "TOPLEFT", 160, -(GROUND - 5))
+  local go, goOver = badge(win, 24, 3), false            -- what a click on the scene does next, as an icon
+  go.icon:SetPoint("CENTER", win, "TOPLEFT", 160, -45)
+  camp.go = go
+  -- the icon of the next step: the dish, the kit, the oven
+  local function stepIcon(what, row, item)
+    if what == "cook" then return api.itemIcon(row.out) end
+    if what == "light" or what == "oven" then return api.itemIcon(item) end
+    if what == "kit" then return api.itemIcon(KITS[1][1]) end
+    if what == "open" then return COOKING_ICON end
+  end
   local empty = label(win, 15, false, "CENTER"); empty:SetPoint("TOP", win, "TOPLEFT", W / 2, -(GROUND + 52)); empty:SetTextColor(0.93, 0.86, 0.82)
 
   --[[ Where the mouse is, while a click there would use a kit or the oven, the game's secure button lies over the window
@@ -803,7 +838,10 @@ function Campfire.New(api)
     return a
   end
   area(0, 118, nil, totals)
-  watch(area(118, W - 118, act, nextTip))
+  local sky = area(118, W - 118, act, nextTip)
+  watch(sky)
+  sky:HookScript("OnEnter", function() goOver = true; camp.draw() end)
+  sky:HookScript("OnLeave", function() goOver = false; camp.draw() end)
 
   -- a skewer a kind: click it to cook all of that kind
   local lanes = {}
@@ -816,8 +854,8 @@ function Campfire.New(api)
     l.food = {}
     for j = 1, FOOD do l.food[j] = shore.piece("ARTWORK", 1) end
     l.hl = l:CreateTexture(nil, "BACKGROUND"); l.hl:SetAllPoints(); l.hl:SetColorTexture(1, 0.8, 0.6, 0.08); l.hl:Hide()
-    l.icon = l:CreateTexture(nil, "OVERLAY"); l.icon:SetSize(18, 18); l.icon:SetPoint("LEFT", 13, 0); l.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    l.count = label(l, 15); l.count:SetPoint("LEFT", 38, 0)
+    l.dish = badge(l, 18, 2.2); l.icon = l.dish.icon; l.icon:SetPoint("LEFT", 13, 0)         -- the dish it makes
+    l.count = label(l, 15); l.count:SetPoint("LEFT", 40, 0)
     l.worth = label(l, 15, false, "RIGHT"); l.worth:SetPoint("RIGHT", -13, 0)
     l.mat = l:CreateTexture(nil, "OVERLAY"); l.mat:SetSize(16, 16); l.mat:SetPoint("RIGHT", -13, 0); l.mat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     win.handle(l, function() if l.data then hob.step(l.data.name) end end)
@@ -843,9 +881,10 @@ function Campfire.New(api)
         end
       end
     end, "ANCHOR_RIGHT")
-    l:HookScript("OnEnter", function() l.hl:SetShown(l.data ~= nil and l.data.can > 0) end)
-    l:HookScript("OnLeave", function() l.hl:Hide() end)
+    l:HookScript("OnEnter", function() l.over = true; l.hl:SetShown(l.data ~= nil and l.data.can > 0); camp.draw() end)
+    l:HookScript("OnLeave", function() l.over = false; l.hl:Hide(); camp.draw() end)
     watch(l, function() return l.data and l.data.can > 0 and l.data.name or nil end)
+    l.over = false
     l:Hide()
     lanes[i] = l
   end
@@ -864,13 +903,16 @@ function Campfire.New(api)
     if not win:IsShown() and not camp.mini:IsShown() then return end
     local rank = api.chef().rank or 0
     shore.light(rank); camp.small.light(rank)
-    local what, row = hob.next()
+    local what, row, item = hob.next()
     local aim = SpellIsTargeting and SpellIsTargeting() and what == "light"
     local say = aim and "Click the ground" or SAY[what] or what == "wait" and "Campfire not ready"
       or what == "short" and ("Needs " .. (hob.ovenless(row) and api.itemName(OVEN) or row.short.name)) or ""
     camp.mini.text:SetText(say)
+    local icon = not aim and stepIcon(what, row, item) or nil
+    camp.mini.go.set(icon, true)
+    go.set(not water.capturing() and icon or nil, true, goOver)
     if not win:IsShown() then return end
-    nextText:SetText(water.capturing() and "Press a key" or api.pole() and "" or (SAY[what] and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
+    nextText:SetText(water.capturing() and "Press a key" or (SAY[what] and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
     local rows = hob.rows()
     local more = rows.cooked - rows.raw
     big:SetText(api.gold(rows.cooked))
@@ -897,15 +939,17 @@ function Campfire.New(api)
         local short = bare or d.short and d.pays
         l.dim = (raw or bare or short and d.can == 0) and 0.5 or 1
         l:ClearAllPoints(); l:SetPoint("LEFT", win, "TOPLEFT", 0, -y); l:SetHeight(step)
-        l.icon:SetTexture(f and f.icon or 134400); l.icon:SetAlpha(l.dim)
+        local can = d.can > 0 and not hob.cooking()
+        l.dish.set(api.itemIcon(d.out) or f and f.icon or 134400, can and (d.pays or l.over), l.over, l.dim)
         l.count:SetText("x" .. (d.left > 0 and d.left or d.n)); l.count:SetAlpha(l.dim)
-        l.worth:SetText(bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
+        l.worth:SetText(can and l.over and "Cook " .. d.can * d.need or bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
         -- what it is short of, in the place the end of the skewer has otherwise
         l.worth:ClearAllPoints(); l.worth:SetPoint("RIGHT", short and -33 or -13, 0)
         l.mat:SetShown(short and true or false)
         if short then l.mat:SetTexture(api.itemIcon(bare and OVEN or d.short.id)) end
         local long = short and 136 or 174
-        if short then l.worth:SetTextColor(1, 0.78, 0.45)
+        if can and l.over then l.worth:SetTextColor(1, 0.85, 0.5)
+        elseif short then l.worth:SetTextColor(1, 0.78, 0.45)
         elseif raw or d.unpriced then l.worth:SetTextColor(0.72, 0.64, 0.62)
         else l.worth:SetTextColor(0.95, 0.92, 0.90) end
         l.rod:ClearAllPoints(); l.rod:SetPoint("LEFT", win, "TOPLEFT", 80, -y); l.rod:SetSize(long, 1.4); l.rod:SetAlpha(l.dim)
@@ -959,12 +1003,17 @@ function Campfire.New(api)
     local lit = hob.fire()
     local want = stage == "light" and (q < 0.5 and 0.06 or q * 0.95) or stage == "cook" and 0.45 + 0.55 * raw or lit and 0.28 + 0.4 * raw or 0.1
     local look = shout and shoutLook or panLook or lookOf((hob.rows().list[1] or {}).name)
-    if camp.mini:IsShown() then camp.small.move(time_, dt, stage, q, want, look, shout) end
+    if camp.mini:IsShown() then
+      camp.small.move(time_, dt, stage, q, want, look, shout)
+      camp.mini.go.fade(stage == "idle" and 1 or 0); camp.mini.go.pulse(time_, stage == "idle" and 1 or 0)
+    end
     if win:IsShown() then
       shore.move(time_, dt, stage, q, want, look, shout)
-      nextText:SetAlpha(stage == "idle" and 1 or 0)
+      local idle = stage == "idle" and 1 or 0
+      nextText:SetAlpha(idle); go.fade(idle); go.pulse(time_, idle)
       for i = 1, shown do
         local l = lanes[i]
+        l.dish.pulse(time_ - i * 0.3, 0.55)
         local hot = stage == "cook" and l.data and panName == l.data.name
         l.warm:SetAlpha((hot and 0.5 or 0.16) * (0.4 + shore.fire * 0.6) * (l.dim or 1))
         if hot then l.count:SetTextColor(1, 0.91, 0.65) else l.count:SetTextColor(0.95, 0.92, 0.90) end
@@ -995,6 +1044,7 @@ function Campfire.New(api)
   camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 47, fire = 26, k = 0.56, away = 16.5,
                                  stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
   mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
+  mini.go = badge(mini, 20, 2.4); mini.go.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 8)
   mini.handle(mini, act)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
   watch(mini)

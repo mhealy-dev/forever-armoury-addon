@@ -1051,6 +1051,21 @@ nearFire = false; placedAway = true; has(279981, 1)
 l = lane("Darkclaw Lobster"); l.scripts.OnEnter(l)
 fire("PLAYER_REGEN_DISABLED"); check(not cover.shown, "gone before a fight")
 """,
+"cooking buddy: the dish's icon, and the glow where a click starts the cooking": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 3); fished(4603, 2); fished(13755, 2); has(159, 9); advance(1)
+local lob, yel, squid = lane("Darkclaw Lobster"), lane("Raw Spotted Yellowtail"), lane("Winter Squid")
+check(lob.icon.texture == "icon13933", "the stew, not the lobster: " .. tostring(lob.icon.texture))
+check(lob.dish.on and lob.dish.glow.shown, "a click cooks it")
+check(not squid.dish.on and not yel.dish.on, "no spices; better sold raw")
+check(shown("Cook") and not shown("F: Cook"), "with the pole on a click cooks, the key fishes")
+lob.scripts.OnEnter(lob); check(lob.worth.text == "Cook 3", "under the mouse: " .. tostring(lob.worth.text))
+lob.scripts.OnLeave(lob); check(lob.worth.text ~= "Cook 3", "and away")
+yel.scripts.OnEnter(yel); check(yel.worth.text == "Cook 2" and yel.dish.on, "cooked anyway if you want")
+yel.scripts.OnLeave(yel)
+click(lob); check(crafted[1] == "13933x3" and not lob.dish.on, "cooking: nothing to click")
+""",
 "cooking buddy: a game that cooks only with its Cooking window open": r"""
 inv[16] = 900
 """ + CAMP + r"""

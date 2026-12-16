@@ -1021,7 +1021,7 @@ local function boot()
             local made = cooks * r.outN * (1 + (chance or 0))
             local value = made * (dish or 0) - cooks * others + (f.n - cooks * need) * (each or 0)
             if not best or value > best.cooked then
-              best = { id = id, need = need, reagents = r.reagents, cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor", recipe = r.recipe, cooks = cooks }
+              best = { id = id, need = need, reagents = r.reagents, cooked = value, into = itemNameOf(r.out), out = r.out, made = made, unpriced = from == "vendor", recipe = r.recipe, cooks = cooks }
             end
           end
         end
