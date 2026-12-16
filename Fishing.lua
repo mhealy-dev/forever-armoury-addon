@@ -552,7 +552,7 @@ local function boot()
       say("the lure didn't go on after 3 tries, so the key leaves lures alone. /fa fishing lure auto to try again.")
       C_Timer.After(0, update)
     else
-      applying = true
+      applying, water.lureAt = true, GetTime()
       cue("start")
     end
   end)
@@ -1785,7 +1785,7 @@ local function boot()
     if not (FA.Waterline and FA.Waterline.New) then return end
     local api = {
       db = function() return DB end, session = S, hasPole = hasPole, out = function() return channeling end,
-      hooked = function() return channeling and water.hooked == true end, value = function()
+      value = function()
         local total, vendor, closed, locked = sessionValue()
         return total, vendor, closed, locked, each
       end,
@@ -1803,6 +1803,8 @@ local function boot()
         return has == true and hasPole() and type(ms) == "number" and math.floor(ms / 1000) or nil
       end,
       food = function() local left = buffLeft(WELL_FED); return left and math.floor(left), eatPressedAt ~= nil end,
+      -- pressed just now, or still being put on (a stop halfway leaves applying set)
+      luring = function() return applying and (GetTime() - (water.lureAt or 0) < 1 or UnitCastingInfo ~= nil and UnitCastingInfo("player") ~= nil) end,
       clock = function(sec) return sec < 3600 and ("%d:%02d"):format(math.floor(sec / 60), sec % 60) or clock(sec) end,
       gold = gold, itemIcon = itemIcon, say = say, step = P.step,
       setKey = function(k) DB.key = k; say("the fishing key is " .. k .. "."); update() end,
@@ -2159,8 +2161,6 @@ local function boot()
     elseif e == "UNIT_SPELLCAST_CHANNEL_START" or e == "UNIT_SPELLCAST_CHANNEL_STOP" then
       if not a3 or spellName(a3) ~= FISHING then return end
       channeling = (e == "UNIT_SPELLCAST_CHANNEL_START")
-      water.hooked = false
-      if FA.BiteWatch then FA.BiteWatch.line(channeling) end
       if channeling then
         local s = S()
         if s.state == "idle" or s.state == "paused" then s.state = "running" end   -- a cast starts the clock, unless you pressed Stop
@@ -2210,15 +2210,6 @@ local function boot()
       end
     elseif e == "LOOT_CLOSED" then
       lootSeen = false
-    elseif e == "CHAT_MSG_MONSTER_EMOTE" or e == "CHAT_MSG_RAID_BOSS_EMOTE" then
-      -- The bobber's own emote while the line is out (its name, from the thing the key would use): a bite, in any
-      -- language. Whether this client ever sends one isn't known: /fa fishing watch finds out.
-      local name = channeling and UnitName and UnitName("softinteract")
-      local ok, same = pcall(function() return name ~= nil and a2 == name end)
-      if ok and same and not water.hooked then
-        water.hooked = true
-        if P.waterline() then P.view.bite() end
-      end
     elseif e == "UI_ERROR_MESSAGE" or e == "UI_INFO_MESSAGE" or e == "CHAT_MSG_SYSTEM" then
       gotAway(e, a1); gotAway(e, a2)
     elseif e == "PLAYER_LOGOUT" then
@@ -2235,7 +2226,7 @@ local function boot()
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
                             "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
-                            "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "CHAT_MSG_MONSTER_EMOTE", "CHAT_MSG_RAID_BOSS_EMOTE", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
+                            "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
     for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_INVENTORY_CHANGED",
                             "UNIT_AURA" }) do pcall(ev.RegisterUnitEvent, ev, name, "player") end
     enterWorld()
@@ -2441,8 +2432,6 @@ local function boot()
         say(name .. ": " .. f.n .. " this session.")
       end
       refresh()
-    elseif cmd == "watch" then
-      if FA.BiteWatch then FA.BiteWatch.start(FA.db, say) else say("close the game and start it again first.") end
     elseif cmd == "debug" then
       DB.debug = not DB.debug
       say("debug " .. (DB.debug and "on: fishing messages the addon sees are printed here." or "off."))

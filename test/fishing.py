@@ -700,7 +700,6 @@ def run(body, waterline=False):
       FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
     """)
     if waterline:
-        load(read("BiteWatch.lua"), "BiteWatch.lua")("ForeverArmoury", fa)
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
     lua.execute(body)
@@ -735,7 +734,7 @@ check(shown("Nothing caught yet"), "nothing yet")
 catch(6358, 3); catch(13930, 1); advance(1)
 check(shown("x3") and shown("x1"), "a line a kind")
 check(shown("35s"), "the worth: 1500 + 2000")
-check(shown("10:00"), "the lure's time")
+check(not shown("10:00"), "the sun says how the lure is doing, not a clock")
 for _, k in ipairs(kids) do if rawget(k, "data") and k.data.n == 1 and k.data.name == "Filet of Redgill" then first = k end end
 for _, k in ipairs(kids) do if rawget(k, "data") and k.data.name == "Oily Blackmouth" then second = k end end
 check(first and second and first.y < second.y, "the best earner nearest the top")
@@ -760,7 +759,7 @@ inv[16] = 900
 catch(6358, 2); advance(1)
 pick("Stop"); check(DB.session.state == "stopped", "stopped")
 pick("Start"); check(DB.session.state == "running", "started")
-pick("Lure"); check(DB.lure == "off" and shown("Lure off"), "the lure out of the key")
+pick("Lure"); check(DB.lure == "off" and not shown("Lure off"), "the lure out of the key")
 pick("Lure"); check(DB.lure == "auto", "and back")
 pick("Food"); check(DB.food == "off", "the food out of the key")
 pick("Line sound"); check(DB.water == false, "the line's sound off")
@@ -817,46 +816,29 @@ end
 check(looks(13888, false, 7) == "lobster" and select(3, looks(13888, false, 7)) == 1, "an ordinary one is its usual size")
 check(looks(6352, "open") == "crate", "a crate")
 """,
-"waiting, then a fish on, then in": r"""
-inv[16] = 900
-local unit = UnitName
-UnitName = function(u) if u == "softinteract" then return "Fishing Bobber" end return unit and unit(u) end
-""" + WATER + r"""
-channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
-check(shown("Waiting..."), "the line is out")
-fire("CHAT_MSG_MONSTER_EMOTE", "%s snaps at you.", "Murloc"); advance(0.5)
-check(shown("Waiting...") and not shown("F: Fish on!"), "someone else's emote is no bite")
-fire("CHAT_MSG_MONSTER_EMOTE", "%s splashes.", "Fishing Bobber"); advance(0.5)
-check(shown("F: Fish on!") and not shown("Waiting..."), "the bobber's own is")
-channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); advance(1)
-check(shown("F: Cast"), "and then the next cast")
-channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
-check(shown("Waiting..."), "which waits again")
-pick("Mini"); advance(0.5)
-check(M.text.text == "Waiting...", "in mini too: " .. tostring(M.text.text))
-fire("CHAT_MSG_MONSTER_EMOTE", "%s splashes.", "Fishing Bobber"); advance(0.5)
-check(M.text.text == "Fish on!", "and the bite: " .. tostring(M.text.text))
-""",
-"the recorder keeps what the game says over ten casts, and nobody's chat": r"""
+"the angler: idle, the cast, waiting, reeling in": r"""
 inv[16] = 900
 """ + WATER + r"""
-catch(6358, 1); check(ForeverArmouryDB.biteWatch == nil, "nothing is kept unasked")
-slash("watch")
-for i = 1, 11 do
-  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
-  for _, k in ipairs(kids) do
-    if i == 1 and k.scripts.OnUpdate and k.scripts.OnEvent then
-      k.scripts.OnEvent(k, "SOME_EVENT", 1, "two"); k.scripts.OnEvent(k, "CHAT_MSG_WHISPER", "a secret", "Friend")
-    end
-  end
-  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); advance(2)
+local stage = ForeverArmoury.Waterline.Stage
+for _, c in ipairs({ { "idle", false }, { "cast", true, 0 }, { "cast", true, 0.9 }, { "wait", true, 2 }, { "reel", false, 9, 0.1 }, { "idle", false, 9, 3 },
+                     { "cast", true, 0.1, 0.3 }, { "lure", false, nil, nil, "lure" }, { "eat", false, nil, 3, "eat" }, { "wait", true, 2, nil, "eat" } }) do
+  local got = stage(c[2], c[3], c[4], c[5]); check(got == c[1], c[1] .. ", not " .. got)
 end
-local kept = ForeverArmouryDB.biteWatch
-check(#kept == 10, "ten casts: " .. #kept)
-local all = ""
-for _, e in ipairs(kept[1]) do all = all .. e[2] .. "\n" end
-check(all:find("SOME_EVENT | 1 | two", 1, true) and all:find("line in", 1, true), "what was heard: " .. all)
-check(not all:find("a secret", 1, true), "no whispers")
+local bobber
+for _, k in ipairs(kids) do local t = rawget(k, "texture"); if k.parent == W and type(t) == "string" and t:find("bobber", 1, true) then bobber = k end end
+local function x() return bobber.points[1][4] end
+local function y() return -bobber.points[1][5] end
+advance(1); local rest, high = x(), y()
+check(rest > 262 and high < 50, "idle: the bobber hangs from the rod: " .. rest .. ", " .. high)
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(0.25)
+check(x() > rest, "the rod swings back first: " .. x())
+advance(2); check(shown("Waiting...") and math.abs(x() - 222) < 1 and y() > 76, "then it is in the water: " .. x() .. ", " .. y())
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620)
+fishingLoot = true; loot = { { 6358, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}
+advance(0.4); check(x() > 226 and x() < 270 and y() > 70, "reeled along the water: " .. x() .. ", " .. y())
+advance(2); check(x() > 262 and y() < 50 and shown("F: Cast"), "and up, ready for the next")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(2)
+pick("Mini"); check(M.text.text == "Waiting...", "in mini too: " .. tostring(M.text.text))
 """,
 "without its file the classic window is used": r"""
 inv[16] = 900

@@ -216,6 +216,17 @@ def mask_box(w=320, h=226, r=10):
     save(Image.merge("RGBA", (w_, w_, w_, a)), "mask_box")
 
 
+def edges():
+    """The angler's limbs and the jetty: white, the limb's two long edges soft so a slanted line isn't jagged."""
+    a = Image.new("L", (32, 8), 255)
+    for x in range(32):
+        a.putpixel((x, 0), 0)
+        a.putpixel((x, 7), 0)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), "limb")
+    save(Image.new("RGBA", (8, 8), (255, 255, 255, 255)), "plank")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     gradient("sky_day", "#3f7f97", "#cfe0d2", 64)
@@ -242,6 +253,7 @@ def main():
     ring("ripple", 30, 2, squash=0.24)
     ring("bubble", 13, 2.2, size=32)
     waves()
+    edges()
     mask_box()
     if len(sys.argv) > 1:
         from fontTools.ttLib import TTFont

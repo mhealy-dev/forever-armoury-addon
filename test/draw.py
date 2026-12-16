@@ -166,8 +166,9 @@ class Drawing:
                 n = dx * dx + dy * dy or 1
                 t = np.clip(((gx - x0) * dx + (gy - y0) * dy) / n, 0, 1)
                 d = np.hypot(gx - x0 - t * dx, gy - y0 - t * dy)
-                s = list(self.raw(o, "solid").values())
-                self.blend(out, np.array(s[:3]), np.clip((self.raw(o, "thick") / 2 - d) * scale + 0.5, 0, 1) * s[3] * alpha)
+                soft = not self.raw(o, "solid")         # a texture with soft long edges, tinted
+                s = c[:3] + [1] if soft else list(self.raw(o, "solid").values())
+                self.blend(out, np.array(s[:3]), np.clip((self.raw(o, "thick") * (0.4 if soft else 0.5) - d) * scale + 0.5, 0, 1) * s[3] * alpha)
                 continue
             r = self.rect(o)
             if r is None or r[2] <= 0 or r[3] <= 0:

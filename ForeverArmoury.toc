@@ -25,6 +25,5 @@ Legacy.lua
 LegacyUI.lua
 Ledger.lua
 LedgerUI.lua
-BiteWatch.lua
 Waterline.lua
 Fishing.lua

@@ -225,7 +225,7 @@ function advance(sec)
     for i = #timers, 1, -1 do if timers[i].at <= now then due[#due + 1] = table.remove(timers, i) end end
     table.sort(due, function(a, b) return a.at < b.at end)
     for _, t in ipairs(due) do t.f() end
-    for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end end
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f, 0.1) end end   -- the game leaves hidden ones be
   end
 end
 function fire(e, ...)

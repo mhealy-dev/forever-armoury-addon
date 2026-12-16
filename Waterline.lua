@@ -5,8 +5,8 @@
      nothing here acts on its own or runs when the file is loaded. The window from before this one is still in Fishing.lua:
      /fa fishing look classic, /fa fishing look waterline.
 
-     The game has no event for a fish biting. view.bite() is the step for it, "Fish on!"; Fishing.lua calls it when the
-     bobber itself emotes, the one sign there might be (BiteWatch.lua looks for others). Until then: "Waiting...". ]]
+     The angler on the jetty does what the line does: stands idle, swings back and casts, waits, and reels in when the
+     line comes in. The game tells an addon nothing when a fish bites, so there is no pose for that. ]]
 
 local ADDON, FA = ...
 local Waterline = {}
@@ -17,7 +17,8 @@ local TEX = HERE .. "Textures\\"
 local W, H, SEA = 320, 226, 82          -- the window, and how far down the water's surface is
 local LANES = 10                        -- kinds of catch shown; more share the last line
 local FISH = 7                          -- of a kind, at most, swimming
-local BOB_X = 228                       -- where the bobber sits
+local BOB_X = 222                       -- where the bobber sits
+local CAST, REEL = 0.95, 1.1            -- seconds: a cast from the backswing to the splash, and the reeling in
 local FULL_LURE = 600                   -- a lure's ten minutes: the sun's day
 
 ------------------------------------------------------------------------
@@ -96,6 +97,203 @@ end
 -- the water, drawn in the window and in the small round view
 ------------------------------------------------------------------------
 local LINE_PARTS = 10
+local INK = { 0.04, 0.15, 0.20 }
+
+-- What the angler is doing, and how far through it (0 to 1). cast, pulled: seconds since the line went out and came in;
+-- doing: "lure" while one goes on the line, "eat" during a meal.
+function Waterline.Stage(out, cast, pulled, doing)
+  if out then
+    if cast and cast < CAST then return "cast", cast / CAST end
+    return "wait", 0
+  end
+  if pulled and pulled < REEL then return "reel", pulled / REEL end
+  return doing or "idle", 0
+end
+
+--[[ The angler: a stick figure on a jetty at the right, facing the water. Measured from between the feet, x towards the
+     water and y up, in the window's pixels (k makes it smaller). A pose is where the hands hold the rod, the rod's angle
+     (0 level towards the water, 90 straight up), how far the body leans to the water, and how deep the knees bend. ]]
+local ROD, HIP, BACK, ARM, LEG = 36, 17, 13, 6.6, 8.8
+local POSES = {                       -- hand x, y, rod, lean, knees
+  idle = { 7, 20, 74, 0, 0.6 },
+  back = { -2, 32, 124, -3.5, 1.5 },  -- the swing back
+  throw = { 13, 25, 12, 5, 2 },       -- and forward
+  wait = { 9, 23, 36, 1, 0.5 },
+  reel = { 6, 23, 66, -3, 2.5 },
+  lure = { 8, 18, 79, 1, 1 },       -- the rod in the crook of one arm, the line's end in the other hand
+  eat = { 6, 12, 62, -1, 13.6 },      -- sat on the jetty, the rod across the knees
+}
+local RATE = { idle = 7, back = 15, throw = 30, wait = 8, reel = 13, lure = 7, eat = 5 }      -- how fast each is taken up
+-- What is done now and then while nothing else is, one at a time: how long it takes, and when.
+local HABITS = {
+  { "scratch", 2.4 }, { "look", 3.0 }, { "step", 1.1 }, { "tap", 2.2 }, { "nod", 1.8 },
+  { "stretch", 2.8, "idle" }, { "jig", 1.5, "wait" }, { "jig", 1.5, "wait" },
+}
+local function angler(f, tex, o)
+  local k, fx, deck = o.k, o.x, o.deck
+  local a, pose, n = { tipX = fx, tipY = deck }, { unpack(POSES.idle) }, 0
+  local feet = { -4, 4.5 }
+  local dab = tex("disc", "BORDER", 3)                   -- what the free hand holds: the lure, or a bite to eat
+  dab:Hide()
+  local doing, since0 = nil, 0
+  local breathing, effort = math.random() * 6, 0         -- where in a breath; out of breath, 1 to 0
+  local habit, began, ease, pause, stepTo = nil, 0, 0, 2, nil
+  local function at(x, y) return fx - x * k, deck - y * k end
+  -- the jetty: a plank, and posts that go into the water
+  for i, x in ipairs(o.posts) do
+    local post = tex("plank", "BORDER", -3)
+    post:SetPoint("TOPLEFT", x, -deck); post:SetSize(math.max(2, 3.5 * k), o.sea + 10 - deck)
+    post:SetVertexColor(INK[1], INK[2], INK[3], 0.8 - i * 0.1)
+  end
+  local plank = tex("plank", "BORDER", -1)
+  plank:SetPoint("TOPLEFT", o.from, -deck); plank:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -(deck + math.max(2, 3 * k)))
+  plank:SetVertexColor(INK[1], INK[2], INK[3])
+  local head = tex("disc", "BORDER", 2)
+  head:SetSize(10 * k, 10 * k); head:SetVertexColor(INK[1], INK[2], INK[3])
+
+  -- a limb: a line with a round end, so that a bent knee or elbow has no gap
+  local limbs = {}
+  local function limb(x0, y0, x1, y1, thick, bare)
+    n = n + 1
+    local l = limbs[n]
+    if not l then
+      l = { line = f.CreateLine and f:CreateLine(nil, "BORDER", nil, 2), dot = not bare and tex("disc", "BORDER", 2) }
+      if l.line then l.line:SetTexture(TEX .. "limb"); l.line:SetVertexColor(INK[1], INK[2], INK[3]); l.line:SetThickness(thick * 1.25) end
+      if l.dot then l.dot:SetSize(thick * 1.07, thick * 1.07); l.dot:SetVertexColor(INK[1], INK[2], INK[3]) end
+      limbs[n] = l
+    end
+    local ax, ay = at(x0, y0)
+    local bx, by = at(x1, y1)
+    if l.line then l.line:SetStartPoint("TOPLEFT", f, ax, -ay); l.line:SetEndPoint("TOPLEFT", f, bx, -by) end
+    if l.dot then l.dot:ClearAllPoints(); l.dot:SetPoint("CENTER", f, "TOPLEFT", bx, -by) end
+    return l
+  end
+  -- two bones of one length from a to b, bent to one side: where the joint is
+  local function joint(x0, y0, x1, y1, len, side)
+    local dx, dy = x1 - x0, y1 - y0
+    local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    local h = math.sqrt(math.max(0, len * len - d * d / 4))
+    return (x0 + x1) / 2 - dy / d * h * side, (y0 + y1) / 2 + dx / d * h * side
+  end
+  local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
+    local dx, dy = x1 - x0, y1 - y0
+    local d = math.sqrt(dx * dx + dy * dy)
+    local s = d > len * 2 and len * 2 / d or 1
+    return x0 + dx * s, y0 + dy * s
+  end
+
+  function a.move(t, dt, stage, q, pole)
+    local name = stage
+    if stage == "cast" then name = q < 0.36 and "back" or q < 0.72 and "throw" or "wait" end
+    local to, rate = POSES[name], math.min(1, dt * RATE[name])
+    for i = 1, 5 do pose[i] = pose[i] + (to[i] - pose[i]) * rate end
+    local hx, hy, rod, lean, knees = pose[1], pose[2], pose[3], pose[4], pose[5]
+    if stage ~= doing then doing, since0 = stage, t end
+    local at0 = t - since0                               -- how long this has been going on
+    local busy = stage == "cast" or stage == "reel"
+    local hands = busy or stage == "lure" or stage == "eat"
+    -- down on the jetty with the legs out, and up again
+    local sit = stage == "eat"
+    if sit or feet[1] > -2.8 then
+      local by = math.min(1, dt * 6)
+      feet[1] = feet[1] + ((sit and 7 or -4) - feet[1]) * by; feet[2] = feet[2] + ((sit and 10.5 or 4.5) - feet[2]) * by
+    end
+    effort = busy and math.min(1, effort + dt * 1.5) or effort * math.max(0, 1 - dt * 0.22)
+    breathing = breathing + dt * (1.6 + effort * 2.6)
+    local breath = math.sin(breathing) * (0.75 + effort * 0.55)
+
+    -- a habit: taken up and let go of softly, and dropped when there is fishing to do
+    if habit and (hands or habit[3] and habit[3] ~= stage or t - began > habit[2]) then
+      ease = ease - dt * 4
+      if ease <= 0 then habit, ease, pause = nil, 0, t + 1.5 + math.random() * 4 end
+    elseif habit then ease = math.min(1, ease + dt * 4)
+    elseif not hands and t > pause then
+      local pick = HABITS[math.random(#HABITS)]
+      if not pick[3] or pick[3] == stage then
+        habit, began = pick, t
+        if pick[1] == "step" then stepTo = { math.random(2), math.random() * 2.2 - 1.1 } end
+      end
+    end
+    local does, e, since = habit and habit[1], ease * ease * (3 - 2 * ease), t - began
+
+    -- the weight going from one foot to the other, never quite the same twice; the head a little behind
+    local calm = busy and 0.2 or 1
+    local sway = (math.sin(t * 0.47) + 0.6 * math.sin(t * 0.31 + 2) + 0.3 * math.sin(t * 1.07)) * 0.8 * (sit and 0.25 or calm)
+    local headX, headY = math.sin(t * 0.39 + 1) * 0.7 * calm + math.sin(t * 0.83) * 0.3 * calm, 0
+    rod = rod + math.sin(t * 0.6) * 1.6 * calm + breath * 0.8
+    local lift, toe = 0, 0
+    if does == "look" then lean = lean + 3.2 * e; headX = headX + 1.6 * e; headY = -0.8 * e                     -- into the water
+    elseif does == "nod" then headY = -math.abs(math.sin(since * 3.4)) * 1.3 * e; headX = headX + 0.5 * e
+    elseif does == "stretch" then lean = lean - 3.4 * e; headX = headX - 1.5 * e; hy = hy + 7 * e; hx = hx - 2 * e; rod = rod + 16 * e; knees = knees - 0.5 * e
+    elseif does == "jig" then rod = rod + math.max(0, math.sin(since * 8.4)) * 9 * e; hy = hy + math.max(0, math.sin(since * 8.4)) * 1.2 * e
+    elseif does == "tap" then toe = math.max(0, math.sin(since * 11)) * 1.5 * e
+    elseif does == "step" then
+      local i, want = stepTo[1], (stepTo[1] == 1 and -4 or 4.5) + stepTo[2]
+      feet[i] = feet[i] + (want - feet[i]) * math.min(1, dt * 6)
+      lift = math.max(0, math.sin(math.min(1, since / 0.8) * math.pi)) * 2 * e
+      sway = sway + (i == 1 and 1.2 or -1.2) * e
+    end
+    -- the lure: out of the pocket, on to the line, and twisted tight. A bite: from the lap to the mouth, then chewed.
+    local took, bite = math.max(0, math.min(1, (at0 - 0.35) / 0.5)), 0
+    took = took * took * (3 - 2 * took)
+    if stage == "lure" then headX = headX + 1.6 * took; headY = headY - 1.4 * took
+    elseif sit then
+      local round = (at0 % 2.6) / 2.6
+      bite = at0 > 0.6 and math.max(0, math.min(1, round < 0.3 and round / 0.2 or (0.5 - round) / 0.2)) or 0
+      bite = bite * bite * (3 - 2 * bite)
+      headY = headY - 0.6 * bite + (round > 0.45 and math.sin(at0 * 15) * 0.45 or 0)
+    end
+    if stage == "reel" then rod = rod + math.sin(q * 19) * 7; lean = lean - math.sin(q * 19) end
+    hy = hy + breath * 0.7
+    n = 0
+    local thick = math.max(1.3, 2.5 * k)
+    local hipX, hipY = sway - lean * 0.4, HIP - knees - math.abs(sway) * 0.2
+    local neckX, neckY = hipX + lean - sway * 0.45, hipY + BACK + breath * 0.6
+    for i, foot in ipairs(feet) do
+      local up = 0.6 + (does == "step" and stepTo[1] == i and lift or i == 2 and toe or 0)
+      local kx, ky = joint(hipX, hipY, foot, up, LEG, 1)
+      limb(hipX, hipY, kx, ky, thick); limb(kx, ky, foot, up, thick)
+    end
+    limb(hipX, hipY, neckX, neckY, thick)
+    local hdX, hdY = at(neckX + lean * 0.15 + 0.6 + headX, neckY + 5 + headY + breath * 0.2)
+    head:ClearAllPoints(); head:SetPoint("CENTER", f, "TOPLEFT", hdX, -hdY)
+
+    -- both hands on the rod; without one they hang. Reeling, the near hand turns the reel.
+    local c, s = math.cos(math.rad(rod)), math.sin(math.rad(rod))
+    local shX, shY = neckX, neckY - 2
+    if not pole then hx, hy, c, s = 3, shY - 12 + breath, 0, 1 end
+    hx, hy = reach(shX, shY, hx, hy, ARM)
+    local nx, ny = hx - c * 5, hy - s * 5
+    if not pole then nx, ny = -2.5, shY - 12.2
+    elseif stage == "reel" then nx, ny = hx - c * 3 + math.cos(t * 17) * 2.4 + s, hy - s * 3 + math.sin(t * 17) * 2.4 - c end
+    if does == "scratch" then          -- the near hand off the rod and up to the back of the head
+      nx = mix(nx, neckX + headX - 3.4 + math.sin(since * 15) * 0.8, e); ny = mix(ny, neckY + 6.5 + math.sin(since * 15) * 0.7, e)
+    end
+    if stage == "lure" then
+      nx = mix(-2.5, 8.5 + math.cos(t * 9) * 0.8, took); ny = mix(hipY + 1, shY - 3.5 + math.sin(t * 9) * 0.8, took)
+    elseif sit then nx = mix(4, neckX + headX + 3.6, bite); ny = mix(hipY + 4, neckY + 3.6 + headY, bite) end
+    nx, ny = reach(shX, shY, nx, ny, ARM)
+    a.handX, a.handY = at(nx, ny)
+    a.took = took
+    dab:SetShown(stage == "lure" and at0 > 0.3 or sit and at0 > 0.6)
+    if stage == "lure" or sit then
+      local left = sit and 1 - math.floor((at0 % 10.4) / 2.6 + 0.55) * 0.2 or 0.75       -- four bites to a piece
+      dab:SetSize(5.2 * k * left, 5.2 * k * left)
+      if sit then dab:SetVertexColor(0.93, 0.75, 0.48) else dab:SetVertexColor(1, 0.83, 0.35) end
+      dab:ClearAllPoints(); dab:SetPoint("CENTER", f, "TOPLEFT", a.handX - 1.5 * k, -(a.handY - 1 * k))
+    end
+    for _, hand in ipairs({ { hx, hy }, { nx, ny } }) do
+      local ex, ey = joint(shX, shY, hand[1], hand[2], ARM, hand[1] >= shX and -1 or 1)
+      limb(shX, shY, ex, ey, thick); limb(ex, ey, hand[1], hand[2], thick)
+    end
+    local tx, ty = hx + c * ROD, hy + s * ROD
+    local r = limb(hx - c * 7, hy - s * 7, tx, ty, math.max(1, 1.4 * k), true)
+    if r.line then r.line:SetShown(pole and true or false) end
+    a.tipX, a.tipY = at(tx, ty)
+  end
+  return a
+end
+
 local function scene(f, w, h, sea, o)
   local s = { w = w, h = h, sea = sea, bob = 0, scroll = 0 }
   local mask = f.CreateMaskTexture and f:CreateMaskTexture()
@@ -156,7 +354,10 @@ local function scene(f, w, h, sea, o)
     s.sun:SetPoint("CENTER", f, "TOPLEFT", o.sunX, -mix(o.sunTop, sea + o.sun * 0.35, late))
   end
 
-  -- the line from the corner to the bobber, or hanging slack when it isn't out
+  o.angler.sea = sea
+  s.angler = angler(f, tex, o.angler)
+  local hang = o.bobber * 1.1         -- how far the bobber hangs from the rod's tip
+
   local function draw(x0, y0, cx, cy, x1, y1)
     local px, py = x0, y0
     for i, l in ipairs(s.parts) do
@@ -169,33 +370,81 @@ local function scene(f, w, h, sea, o)
     end
   end
 
-  -- one moment: t the clock, dt since the last, out: the line is out, pull: 0 to 1 through a fish being landed or lost
-  function s.move(t, dt, out, pull)
+  -- one moment: t the clock, dt since the last, what the angler is doing and how far through it, and whether a pole is on
+  local wasPole
+  local swing, speed, lastTip = 0, 0, nil        -- the bobber, hanging: how far out of plumb, and its speed
+  function s.move(t, dt, stage, q, pole)
     s.scroll = (s.scroll + dt * 0.035) % 1
     local a = s.scroll
     for _, x in ipairs({ s.front.body, s.front.light }) do x:SetTexCoord(a, a + s.front.span, 0, 1) end
     local b = (1.37 - a * 2) % 1
     for _, x in ipairs({ s.back.body, s.back.light }) do x:SetTexCoord(b, b + s.back.span, 0, 1) end
-    local show = out or pull
-    s.bobber:SetShown(show and true or false)
-    local want = pull and (math.sin(math.min(1, pull * 1.6) * math.pi) * o.bobber * 0.8) or (math.sin(t * 2) * 1.2)
-    s.bob = s.bob + (want - s.bob) * math.min(1, dt * 14)
-    local y = sea - o.bobber * 0.16 + s.bob
-    if show then
-      s.bobber:ClearAllPoints()
-      s.bobber:SetPoint("CENTER", f, "TOPLEFT", o.bobX, -y)
-      local taut = pull and 0.35 or 0.85
-      draw(o.lineX, o.lineY, mix(o.bobX, o.lineX, 0.45), sea * taut, o.bobX, y - o.bobber * 0.45)
-    else
-      draw(o.lineX, o.lineY, o.lineX - o.slack * 0.6, o.lineY + o.slack * 0.5, o.lineX - o.slack * 0.5, o.lineY + o.slack * 1.2 + math.sin(t * 2) * 1.5)
+    pole = pole or stage ~= "idle"
+    s.angler.move(t, dt, stage, q, pole)
+    if pole ~= wasPole then
+      wasPole = pole
+      s.bobber:SetShown(pole)
+      for _, l in ipairs(s.parts) do l:SetShown(pole) end
     end
+
+    local tipX, tipY = s.angler.tipX, s.angler.tipY
+    local float = sea - o.bobber * 0.16
+    -- it hangs from the tip and swings when the tip moves
+    local moved = lastTip and (tipX - lastTip) / hang or 0
+    lastTip = tipX
+    if stage == "wait" then swing, speed = 0, 0
+    else
+      speed = (speed - swing * 42 * dt) * math.max(0, 1 - 1.3 * dt)
+      swing = math.max(-1, math.min(1, swing - moved * 0.7 + speed * dt))
+    end
+    local downX, downY = tipX + math.sin(swing) * hang, tipY + math.cos(swing) * hang
+    local x, y, sag, wet, stir
+    if stage == "wait" then
+      x, y, sag, wet = o.bobX, float + math.sin(t * 2) * 1.2, 0.55, 1
+      s.since = (s.since or 0) + dt
+      stir = math.max(0, 1 - s.since * 1.4)                                             -- the splash dying down
+    elseif stage == "cast" then
+      local fly = math.max(0, math.min(1, (q - 0.45) / 0.55))
+      if fly == 0 then x, y = downX, downY; s.fromX, s.fromY = x, y
+      else
+        x = mix(s.fromX or downX, o.bobX, fly)
+        y = mix(s.fromY or downY, float, fly * fly) - math.sin(fly * math.pi) * o.bobber * 0.5
+      end
+      sag, s.since = -0.25 * fly, 0
+    elseif stage == "reel" then
+      -- along the water to the jetty, then up out of it
+      local along, up = math.min(1, q / 0.6), math.max(0, (q - 0.6) / 0.4)
+      along = along * along * (3 - 2 * along); up = up * (2 - up)
+      local shore = math.min(tipX, o.angler.from - o.bobber * 0.7)
+      x = mix(mix(o.bobX, shore, along), downX, up)
+      y = mix(float + math.abs(math.sin(q * 19)) * o.bobber * 0.35, downY, up)
+      sag = 0
+      if up == 0 then wet, stir = 1, 1 end
+    else
+      x, y, sag = downX, downY, 0
+      -- the line's end drawn in to the hand that puts the lure on, and let go again
+      s.held = math.max(0, math.min(1, (s.held or 0) + (stage == "lure" and s.dabbing and 2.5 or -3) * dt))
+      if s.held > 0 then
+        local h = s.held * s.held * (3 - 2 * s.held)
+        x, y = mix(x, s.angler.handX - o.bobber * 0.35, h), mix(y, s.angler.handY + o.bobber * 0.3, h)
+        if h > 0.5 then swing, speed = 0, 0 end
+      end
+    end
+    s.dabbing = stage == "lure" and s.angler.took > 0.7
+    s.bobX, s.bobY = x, y
+    s.bobber:ClearAllPoints()
+    s.bobber:SetPoint("CENTER", f, "TOPLEFT", x, -y)
+    local endY = y - o.bobber * 0.45
+    draw(tipX, tipY, (tipX + x) / 2, (tipY + endY) / 2 + (sea - tipY) * 0.5 * sag, x, endY)
     for i, ring in ipairs(s.rings) do
-      local q = pull and (pull * 1.5 + (i - 1) * 0.5) % 1 or ((t * 0.28 + (i - 1) * 0.5) % 1)
-      ring:SetShown(show and true or false)
-      local size = o.bobber * (0.9 + q * (pull and 3.6 or 1.9))
-      ring:SetSize(size, size)
-      ring:SetAlpha((1 - q) * (pull and 0.8 or 0.35))
-      ring:ClearAllPoints(); ring:SetPoint("CENTER", f, "TOPLEFT", o.bobX, -(sea + 2))
+      ring:SetShown(wet ~= nil)
+      if wet then
+        local p = (t * mix(0.28, 1.6, stir) + (i - 1) * 0.5) % 1
+        local size = o.bobber * (0.9 + p * mix(1.9, 3.2, stir))
+        ring:SetSize(size, size)
+        ring:SetAlpha((1 - p) * mix(0.35, 0.8, stir))
+        ring:ClearAllPoints(); ring:SetPoint("CENTER", f, "TOPLEFT", x, -(sea + 2))
+      end
     end
   end
   return s
@@ -267,11 +516,12 @@ end
 --[[ api, all functions:
        db() session()            the part's saved variables and its session
        next()                    what the key does next: mode ("bobber", "lure", "food", "wait", "cast" or nil), its item
-       hasPole() out() hooked()  a pole is on; the line is out; a fish has bitten
+       hasPole() out()           a pole is on; the line is out
        value()                   total, kinds at the vendor's price, to open, locked, and each kind's { each, from }
        looks(f)                  a caught kind's id, "open" | "locked" | false, and item class
        skill()                   your Fishing, { gear, lure, buffs }, Luremaster { rank, max, chance, known }; nil unlearned
        lure() food()             seconds left, or nil (food: also whether you are eating)
+       luring()                  a lure is going on
        clock(sec) gold(copper) itemIcon(id) say(text)
        step(field)               "lure" or "food" in or out of the key
        items(menu's own)         the right-click menu's lines
@@ -280,14 +530,13 @@ end
        place(field, frame)       puts it back there ]]
 function Waterline.New(api)
   local view = {}
-  local time_, pulled, pullName, bitten, capturing = 0, nil, nil, nil, false
+  local time_, castAt, pulled, pullName, capturing = 0, nil, nil, nil, false
   local menu
 
   local function shortKey()
     return (api.db().key:gsub("ALT%-", "A-"):gsub("CTRL%-", "C-"):gsub("SHIFT%-", "S-"))
   end
   local NEXT = { bobber = "Waiting...", lure = "Lure", food = "Eat", wait = "Eating", cast = "Cast" }
-  local function step(mode) return mode == "bobber" and api.hooked() and "Fish on!" or NEXT[mode] end
   local NEXT_LONG = { bobber = "reel in", lure = "put a lure on", food = "eat fishing food", wait = "eating", cast = "cast" }
 
   -- "Click to set a key": the next key pressed is the fishing key
@@ -346,15 +595,13 @@ function Waterline.New(api)
   movable(win, "pos")
   view.frame = win
   local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 15, bobX = BOB_X,
-                                      lineX = W - 3, lineY = 4, slack = 24 })
+                                      angler = { x = 294, deck = 73, k = 1, from = 272, posts = { 278, 308 } } })
 
-  -- in the sky: the worth, an hour's, the clock; the lure under the sun; what the key does next
+  -- in the sky: the worth, an hour's, the clock; what the key does next
   local big, hour, clock = label(win, 25, true), label(win, 15), label(win, 15)
   big:SetPoint("TOPLEFT", 13, -8); hour:SetPoint("TOPLEFT", 13, -36); clock:SetPoint("TOPLEFT", 13, -54)
-  local lure = label(win, 15, false, "CENTER"); lure:SetPoint("BOTTOM", win, "TOPLEFT", W / 2, -(SEA - 5))
   local nextIcon = win:CreateTexture(nil, "OVERLAY"); nextIcon:SetSize(18, 18); nextIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  local nextText = label(win, 15, true, "CENTER"); nextText:SetPoint("BOTTOM", win, "TOPLEFT", BOB_X + 14, -(SEA - 5))
-  nextIcon:SetPoint("BOTTOM", nextText, "TOP", 0, 3)
+  local nextText = label(win, 15, true, "CENTER");   nextIcon:SetPoint("BOTTOM", nextText, "TOP", 0, 3)
   local empty = label(win, 15, false, "CENTER"); empty:SetPoint("TOP", win, "TOPLEFT", W / 2, -(SEA + 52)); empty:SetText("Nothing caught yet")
   empty:SetTextColor(0.81, 0.9, 0.89)
 
@@ -468,7 +715,7 @@ function Waterline.New(api)
     local icon = (mode == "lure" or mode == "food" or mode == "wait") and api.itemIcon(item) or nil
     view.mini.icon:SetShown(icon ~= nil)
     if icon then view.mini.icon:SetTexture(icon) end
-    view.mini.text:SetText(capturing and "Press a key" or db.key == "" and "Set key" or mode and step(mode) or not api.hasPole() and "No pole" or "Key off")
+    view.mini.text:SetText(capturing and "Press a key" or db.key == "" and "Set key" or mode and NEXT[mode] or not api.hasPole() and "No pole" or "Key off")
     if not win:IsShown() then return end
 
     local list, total, s = rowsOf()
@@ -478,10 +725,11 @@ function Waterline.New(api)
     view.times()
     local line = mode == "bobber"
     nextText:SetText(capturing and "Press a key" or db.key == "" and "Click to set a key"
-      or line and (api.hooked() and shortKey() .. ": Fish on!" or step(mode)) or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
-    nextText:ClearAllPoints()      -- clear of the bobber and its line while that is out
-    if line then nextText:SetPoint("BOTTOM", win, "TOPLEFT", BOB_X, -(SEA - 24)) else nextText:SetPoint("BOTTOM", win, "TOPLEFT", BOB_X + 14, -(SEA - 5)) end
-    nextText:SetTextColor(1, line and api.hooked() and 0.91 or 1, line and api.hooked() and 0.65 or 1)
+      or line and NEXT[mode] or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
+    nextText:ClearAllPoints()      -- clear of the line while that is out
+    if line then nextText:SetPoint("BOTTOM", win, "TOPLEFT", 200, -(SEA - 26))
+    elseif capturing or db.key == "" then nextText:SetPoint("BOTTOM", win, "TOPLEFT", 206, -(SEA - 5))
+    else nextText:SetPoint("BOTTOM", win, "TOPLEFT", 222, -(SEA - 5)) end
     nextIcon:SetShown(icon ~= nil and not capturing and db.key ~= "")
     if icon then nextIcon:SetTexture(icon) end
 
@@ -527,21 +775,15 @@ function Waterline.New(api)
     end
   end
 
-  -- the clock and the lure's time, once a second
+  -- the clock, once a second
   function view.times()
-    local db, s = api.db(), api.session()
-    clock:SetText(api.clock(s.elapsed))
-    local sec = api.lure()
-    lure:SetText(db.lure == "off" and "Lure off" or (sec and view.ms(sec) or "No lure"))
-    if sec and sec < 60 and db.lure ~= "off" then lure:SetTextColor(1, 0.62, 0.5) else lure:SetTextColor(1, 1, 1) end
+    clock:SetText(api.clock(api.session().elapsed))
   end
 
-  -- A fish has bitten: the bobber is tugged under, again and again, until the line comes in.
-  function view.bite() bitten = time_; view.draw() end
-
-  -- A fish landed (its name) or lost (nil): the bobber goes under, and what was caught jumps in.
+  -- A fish landed (its name) or lost (nil): the angler reels in, and what was caught comes in on the line.
   function view.strike(name)
-    pulled, pullName, bitten = time_, name, nil
+    if not pulled or time_ - pulled > 0.5 then pulled = time_ end      -- the line coming in has started it already
+    pullName = name
     local f = name and api.session().fish[name]
     if f then
       local shape, c, large = Waterline.Looks(api.looks(f))
@@ -552,17 +794,27 @@ function Waterline.New(api)
     end
   end
 
-  local PULL = 0.9
+  local wasOut, doing, doneAt = false, nil, 0
   local function moment(dt)
     time_ = time_ + dt
-    local pull = pulled and (time_ - pulled) / PULL or nil
-    if pull and pull >= 1 then pull = nil; if time_ - pulled > 1.6 then pulled = nil end end
-    local out = api.out()
-    if out and api.hooked() and bitten and not pull then pull = ((time_ - bitten) / PULL) % 1 end
-    if view.mini:IsShown() then view.small.move(time_, dt, out, pull) end
+    local out = api.out() and true or false
+    if out ~= wasOut then
+      wasOut = out
+      if out then castAt, pulled = time_, nil
+      elseif not pulled then pulled, pullName = time_, nil end
+    end
+    if pulled and time_ - pulled > 1.6 then pulled = nil end
+    local _, eating = api.food()
+    local now = api.luring() and "lure" or eating and "eat" or nil
+    if now and now ~= doing then doing, doneAt = now, time_ + 1.6          -- long enough to see, however quick it was
+    elseif not now and time_ > doneAt then doing = nil end
+    local stage, q = Waterline.Stage(out, castAt and time_ - castAt, pulled and time_ - pulled, doing)
+    local pole = api.hasPole()
+    if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole) end
     if not win:IsShown() then return end
-    sea.move(time_, dt, out, pull)
-    nextText:SetAlpha(pulled and pull and 0 or 1); nextIcon:SetAlpha(pulled and pull and 0 or 1)
+    sea.move(time_, dt, stage, q, pole)
+    local quiet = (stage == "reel" or stage == "cast") and 0 or 1
+    nextText:SetAlpha(quiet); nextIcon:SetAlpha(quiet)
     for i = 1, shown do
       local l = lanes[i]
       local new = pulled and l.data and l.data.name == pullName
@@ -587,15 +839,15 @@ function Waterline.New(api)
       end
     end
     if leap.on then
-      local q = (time_ - (pulled or 0)) / PULL
-      if not pulled or q >= 1 then leap.on = false; leap.tex:Hide()
+      if stage ~= "reel" then leap.on = false; leap.tex:Hide()
       else
-        -- up out of the water beside the bobber and down again
-        leap.tex:SetSize(leap.w, leap.h); leap.tex:SetTexCoord(1, 0, 0, 1)
-        if leap.tex.SetRotation then leap.tex:SetRotation((q - 0.5) * 1.5) end
-        leap.tex:SetAlpha(math.min(1, (1 - q) * 4))
+        -- behind the bobber along the water, then hanging from the line
+        local up = math.max(0, math.min(1, (q - 0.55) / 0.2))
+        leap.tex:SetSize(leap.w, leap.h); leap.tex:SetTexCoord(0, 1, 0, 1)
+        if leap.tex.SetRotation then leap.tex:SetRotation(math.sin(q * 30) * 0.2 + up * 1.45) end
+        leap.tex:SetAlpha(math.min(1, q * 8, (1 - q) * 6))
         leap.tex:ClearAllPoints()
-        leap.tex:SetPoint("CENTER", win, "TOPLEFT", BOB_X - 8 - q * 26, -(SEA + 8 - math.sin(q * math.pi) * 42))
+        leap.tex:SetPoint("CENTER", win, "TOPLEFT", sea.bobX - mix(leap.w * 0.6, 0, up), -(sea.bobY + mix(4, 5 + leap.w * 0.5, up)))
         leap.tex:Show()
       end
     end
@@ -610,13 +862,13 @@ function Waterline.New(api)
   win:SetScript("OnUpdate", tick)
   win:SetScript("OnHide", function() if capturing then capture(false) end end)
 
-  -- Mini: a porthole. The line and its bobber, or what the key puts on next.
+  -- Mini: a porthole. The angler and the line, or what the key puts on next.
   local mini = CreateFrame("Frame", "ForeverArmouryFishingPorthole", UIParent)
   mini:SetSize(64, 64); mini:Hide()
   view.mini = mini
   movable(mini, "miniPos")
-  view.small = scene(mini, 64, 64, 36, { mask = TEX .. "disc", sun = 11, sunX = 19, sunTop = 18, bobber = 13, bobX = 33,
-                                         lineX = 56, lineY = 12, slack = 9 })
+  view.small = scene(mini, 64, 64, 42, { mask = TEX .. "disc", sun = 11, sunX = 17, sunTop = 19, bobber = 9, bobX = 14,
+                                         angler = { x = 43, deck = 39, k = 0.5, from = 33, posts = { 36, 52 } } })
   mini.icon = mini:CreateTexture(nil, "OVERLAY"); mini.icon:SetSize(26, 26); mini.icon:SetPoint("CENTER")
   mini.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   if mini.CreateMaskTexture and mini.icon.AddMaskTexture then
