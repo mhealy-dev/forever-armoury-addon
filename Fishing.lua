@@ -263,6 +263,7 @@ local function boot()
     end
     if FA.Waterline then
       FA.Waterline.worn = function() return wornFor(1), wornFor(8) end
+      FA.Waterline.pole = function() return GetInventoryItemID("player", 16) end
       FA.Waterline.rod = function() return GetInventoryItemID("player", 18) == 5198 end      -- a wand
     end
   end

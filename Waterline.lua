@@ -133,6 +133,8 @@ Waterline.Joint, Waterline.Reach = joint, reach
 --[[ What the figure wears, here and at the campfire: a hat and boots while you wear ones that add to Fishing.
      Waterline.worn() says which: hat, boots (Fishing.lua's). The figure looks to the left. ]]
 Waterline.worn = function() return false, false end
+Waterline.pole = function() end                  -- the item id of the pole in the hand: the better ones have their own look
+local POLES = { [6366] = "pole_darkwood", [6367] = "pole_iron", [19022] = "pole_pagle", [19970] = "pole_arcanite" }
 Waterline.rod = function() return false end      -- Cookie's Stirring Rod equipped: the cook's stick
 function Waterline.Dress(f, tex, k)
   local hat, boots = tex("hat", "BORDER", 4), { tex("boot", "BORDER", 3), tex("boot", "BORDER", 3) }
@@ -178,6 +180,8 @@ local function angler(f, tex, o)
   local k, fx, deck = o.k, o.x, o.deck
   local a, pose, n = { tipX = fx, tipY = deck }, { unpack(POSES.idle) }, 0
   local feet = { -4, 4.5 }
+  local own, ownLook = tex("disc", "BORDER", 1), nil     -- a pole with its own look, in place of the plain line; his hands are over it
+  own:SetSize(46 * k, 11.5 * k); own:Hide()
   local dab = tex("disc", "BORDER", 3)                   -- what the free hand holds: the lure, or a bite to eat
   dab:Hide()
   local doing, since0 = nil, 0
@@ -343,8 +347,16 @@ local function angler(f, tex, o)
     end
     local tx, ty = hx + c * ROD, hy + s * ROD
     local r = limb(hx - c * 7, hy - s * 7, tx, ty, math.max(1, 1.4 * k), true)
-    if r.line then r.line:SetShown(pole and true or false) end
     a.tipX, a.tipY = at(tx, ty)
+    local look = pole and POLES[Waterline.pole() or 0] or nil
+    if r.line then r.line:SetShown(pole and not look or false) end
+    own:SetShown(look ~= nil)
+    if look then
+      if look ~= ownLook then ownLook = look; own:SetTexture(TEX .. look) end
+      local bx, by = at(hx - c * 7, hy - s * 7)
+      own:ClearAllPoints(); own:SetPoint("CENTER", f, "TOPLEFT", (a.tipX + bx) / 2, -(a.tipY + by) / 2)
+      if own.SetRotation then own:SetRotation(math.atan2(a.tipY - by, bx - a.tipX)) end
+    end
   end
   return a
 end

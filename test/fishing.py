@@ -1184,6 +1184,18 @@ local i = M.go.icon.points[1]
 top = 64 - i[5] - (M.go.icon.h or 18) / 2 - 2
 check(lowest > 0 and top > lowest + 4, "the fire down to " .. lowest .. ", the icon from " .. top)
 """,
+"the angler's pole looks like the one you have on": "inv[16] = 900\n" + WATER + r"""
+DB.gear = false
+local own, plain
+for _, k in ipairs(kids) do if k.parent == W and k.w == 46 and k.h == 11.5 then own = k end end
+check(own, "there is one to show"); if not own then return end
+inv[16] = 900; advance(0.2); check(not own.shown, "a plain pole is the plain line")
+for id, look in pairs({ [6366] = "darkwood", [6367] = "iron", [19022] = "pagle", [19970] = "arcanite" }) do
+  items[id] = items[id] or { look, "INVTYPE_2HWEAPON", 2, 20, {} }
+  inv[16] = id; advance(0.2); check(own.shown and own.texture:find("pole_" .. look, 1, true), look .. ": " .. tostring(own.texture))
+end
+inv[16] = 900; advance(0.2); check(not own.shown, "and plain again")
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
