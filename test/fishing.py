@@ -1146,6 +1146,21 @@ check(sea and beach, "both are there")
 check(-beach.points[1][3] <= 82 - 4 and -beach.points[2][5] >= 87, "solid ground from behind his feet down to the coals: " .. beach.points[1][3] .. " to " .. beach.points[2][5])
 check(-sea.points[1][3] < -beach.points[1][3] - 8, "the sea behind it")
 """,
+"the cook's stick is Cookie's Stirring Rod while you have it equipped": r"""
+inv[16] = 900
+items[5198] = { "Cookie's Stirring Rod", "INVTYPE_RANGEDRIGHT", 2, 19, {} }
+items[905198] = { "Plain Wand", "INVTYPE_RANGEDRIGHT", 2, 19, {} }
+""" + CAMP + r"""
+DB.gear = false
+local rod
+for _, k in ipairs(kids) do local t = k.parent == C and rawget(k, "texture"); if t and t:find("\\rod$") then rod = k end end
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
+check(rod and not rod.shown, "not without it")
+inv[18] = 905198; advance(0.2); check(not rod.shown, "nor with another wand")
+inv[18] = 5198; advance(0.2); check(rod.shown, "by the fire")
+press("ForeverArmouryFishingCook"); advance(1); check(rod.shown, "and while he cooks")
+inv[18] = nil; advance(0.2); check(not rod.shown, "put away")
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""

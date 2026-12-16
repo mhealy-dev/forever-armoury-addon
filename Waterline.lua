@@ -133,6 +133,7 @@ Waterline.Joint, Waterline.Reach = joint, reach
 --[[ What the figure wears, here and at the campfire: a hat and boots while you wear ones that add to Fishing.
      Waterline.worn() says which: hat, boots (Fishing.lua's). The figure looks to the left. ]]
 Waterline.worn = function() return false, false end
+Waterline.rod = function() return false end      -- Cookie's Stirring Rod equipped: the cook's stick
 function Waterline.Dress(f, tex, k)
   local hat, boots = tex("hat", "BORDER", 4), { tex("boot", "BORDER", 3), tex("boot", "BORDER", 3) }
   hat:SetVertexColor(0.86, 0.68, 0.38); hat:SetSize(18 * k, 9 * k); hat:Hide()

@@ -291,6 +291,11 @@ def main():
           marks=((-6.2, 0.2, 6.2, 0.2), (-6.2, 0.7, 6.2, 0.7)))
     shape("boot", "M-5 -6.4 L1 -6.4 L1.2 1 C3 1.6 6.4 2 6.6 4.4 L6.6 6.2 L-5 6.2 Z", size=(32, 32),
           marks=((-5, -4.6, 1, -4.6), (-5, 4.8, 6.6, 4.8)))
+    # Cookie's Stirring Rod, after the game's model: a crooked stick, its handle curled up in a knob; the tip to the left
+    mid = ((-27.5, 1, .4), (-25.5, -2.6, 1.1), (-21, -3.4, 1.5), (-17, -0.2, 1.6), (-11, 0.6, 1.7), (-5.5, -0.2, 1.8), (5, 3, 2.2), (20, 3.4, 2.6))
+    edge = [(x, y - r) for x, y, r in mid] + [(x, y + r) for x, y, r in reversed(mid)]
+    shape("rod", "M" + " L".join("%g %g" % p for p in edge) + " Z M14.6 0 C14.6 -8.4 27.6 -8.4 27.6 0 C27.6 8 14.6 8 14.6 0 Z", size=(128, 32),
+          marks=[(21.1 + (0.6 + 0.42 * a) * math.cos(a), (0.6 + 0.42 * a) * math.sin(a), 0.55) for a in (i * 0.16 for i in range(58))])
     # meat on the bone, for what a skewer holds that never swam
     shape("meat", "M-10 0 C-10 -5.4 -4 -6.6 0 -5 C3 -3.8 4.4 -1.4 7 -1.2 L9 -1.3 C9.2 -3.6 12.4 -3.4 12 -1 C13 0 12.6 2.6 10.8 2.4 C9.8 2.6 9.2 2 9 1.3 L7 1.2 C4.4 1.4 3 3.8 0 5 C-4 6.6 -10 5.4 -10 0 Z",
           marks=((-5, -2.4, -1, -2.9), (-6, 0.4, -1, 0.2)))

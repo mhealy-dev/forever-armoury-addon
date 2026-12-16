@@ -491,6 +491,19 @@ local function figure(f, tex, o)
   head:SetVertexColor(INK[1], INK[2], INK[3])
   local dress = FA.Waterline.Dress(f, tex, k)
   local rim = { 1, 0.6, 0.35, 0.4 }
+  -- Cookie's Stirring Rod, from the hand to its tip, its knob past the hand
+  local rod = tex("rod", "BORDER", 3)
+  rod:SetVertexColor(0.93, 0.73, 0.36); rod:Hide()
+  local function holdRod(x, y, tipX, tipY)
+    local ax, ay = at(x, y)
+    local bx, by = at(tipX, tipY)
+    local dx, dy = ax - bx, ay - by                       -- from the tip to the hand
+    local far = math.max(0.1, math.sqrt(dx * dx + dy * dy))
+    local long = math.max(far + 5 * k, 17 * k)
+    rod:SetSize(long, long / 4); rod:ClearAllPoints()
+    rod:SetPoint("CENTER", f, "TOPLEFT", bx + dx / far * long / 2, -(by + dy / far * long / 2))
+    if rod.SetRotation then rod:SetRotation(math.atan2(-dy, dx)) end
+  end
 
   -- a line with a round end, and behind it the same line lit by the fire
   local function limb(x0, y0, x1, y1, thick, bare)
@@ -576,6 +589,17 @@ local function figure(f, tex, o)
       local up = smooth(shout * 5) * smooth((1.5 - shout) * 5)
       nx, ny = mix(nx, shX - 4, up), mix(ny, shY + 13 + math.sin(t * 14) * 0.8, up)
     end
+    -- with the rod he holds the pan in one hand and stirs with the other, out of the way of the toss
+    local hasRod = FA.Waterline.rod()
+    local stirs, stirX, stirY = hasRod and stage == "cook", 0, 0
+    if stirs then
+      local up = shout and smooth(shout * 5) * smooth((1.5 - shout) * 5) or 0
+      local away = math.sin(clamp((q - 0.18) / 0.44) * math.pi)
+      stirX = (o.x - o.fire) / k - 2 + math.sin(t * 6) * 3 - 6 * away
+      stirY = hy + 2 + math.cos(t * 6) * 0.6 + 7 * away
+      nx, ny = mix(hx - 2 + math.sin(t * 6) * 1.2, nx, up), mix(hy + 7, ny, up)
+      stirX, stirY = mix(stirX, nx + 9, up), mix(stirY, ny + 16, up)
+    end
     nx, ny = reach(shX, shY, nx, ny, ARM)
 
     n = 0
@@ -601,7 +625,11 @@ local function figure(f, tex, o)
     if stage == "done" then tipX, tipY = hx + 6, hy + 6
     elseif stage == "cook" then tipX, tipY = (o.x - o.fire) / k - 7, hy end
     local stick = limb(hx, hy, tipX, tipY, math.max(1, 1.5 * k), true)
-    if stick[1].line then stick[1].line:SetShown(stage ~= "light" and stage ~= "make" and not (a.oven and stage == "idle")) end
+    if stick[1].line then stick[1].line:SetShown(stage ~= "light" and stage ~= "make" and not (a.oven and stage == "idle") and not (hasRod and stage ~= "cook")) end
+    rod:SetShown(hasRod and stage ~= "light" and stage ~= "make")
+    if stirs then holdRod(nx, ny, stirX, stirY)
+    elseif a.oven and stage == "idle" then holdRod(hx, hy, hx + 8, hy + 15)     -- no fire to poke: just held
+    else holdRod(hx, hy, tipX, tipY) end
     a.handX, a.handY = at(hx, hy)
     a.tipX, a.tipY = at(tipX, tipY)
     a.spark = strike and strike < 0.25

@@ -261,7 +261,10 @@ local function boot()
       end
       return w.yes
     end
-    if FA.Waterline then FA.Waterline.worn = function() return wornFor(1), wornFor(8) end end
+    if FA.Waterline then
+      FA.Waterline.worn = function() return wornFor(1), wornFor(8) end
+      FA.Waterline.rod = function() return GetInventoryItemID("player", 18) == 5198 end      -- a wand
+    end
   end
 
   local skipLure, skipFood = false, false   -- given up on for now (it kept failing)
