@@ -959,6 +959,29 @@ extraEvery = 2; nearFire = true
 readBook(); pick("Cooking"); fished(13888, 4); has(159, 9); has(13933, 7); poleOff(); press(binding); advance(16)
 check(DB.session.cooks == 4 and DB.session.extras == 2, "two extra in four: " .. tostring(DB.session.extras))
 """,
+"cooking buddy: the fire and its sparks stay under the pan": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 4); has(159, 9); poleOff()
+local pan, fire, sparks = nil, {}, {}
+for _, k in ipairs(kids) do
+  local t = k.parent == C and rawget(k, "texture") or nil
+  if t and t:find("pan", 1, true) then pan = k elseif t and t:find("flame", 1, true) then fire[#fire + 1] = k
+  elseif t and t:find("disc", 1, true) and k.sub == 7 then sparks[#sparks + 1] = k end
+end
+check(pan and #fire == 3 and #sparks > 0, "the pan, the flames and the sparks")
+press(binding); local seen = 0
+for _ = 1, 115 do
+  advance(0.1)
+  if pan.shown then
+    seen = seen + 1
+    local bottom = -pan.points[1][5] + pan.h / 2
+    for _, fl in ipairs(fire) do check(-fl.points[1][5] - fl.h >= bottom - 0.5, "a flame through the pan: " .. (-fl.points[1][5] - fl.h) .. " over " .. bottom) end
+    for _, sp in ipairs(sparks) do check(not sp.shown or math.abs(sp.points[1][4] - 246) > 10, "a spark through the pan") end
+  end
+end
+check(seen > 90, "it was cooking: " .. seen)
+""",
 "cooking buddy: a game that cooks only with its Cooking window open": r"""
 inv[16] = 900
 """ + CAMP + r"""

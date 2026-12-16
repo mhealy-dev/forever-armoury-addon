@@ -498,15 +498,26 @@ local function scene(f, w, o)
     local fire = s.fire
     for i, st in ipairs(s.stars) do if st.on then st:SetAlpha(0.8 + 0.2 * math.sin(t * 2 + i * 2)) end end
     glow:SetAlpha(0.62 * fire * (0.92 + 0.08 * math.sin(t * 13)))
+    s.man.move(t, dt, stage, q, fire, shout)
+    local px, py = fx, s.man.handY - 0.5 * k
+    -- the flames: under the pan while there is one, and up again when it is gone
+    local tall, frying = (6 + 29 * fire) * k, stage == "cook"
+    if frying then
+      tall = math.max(4 * k, g - py - 4.5 * k) * (0.6 + 0.32 * fire)
+      s.tall = math.min(s.tall or tall, tall)
+    end
+    s.tall = s.tall and s.tall + (tall - s.tall) * math.min(1, dt * 5) or tall
     for i, fl in ipairs(flames) do
-      fl.tex:SetSize((9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), (6 + 29 * fire) * k * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
+      fl.tex:SetSize((9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), s.tall * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
       fl.tex:ClearAllPoints(); fl.tex:SetPoint("BOTTOM", f, "TOPLEFT", fx + math.sin(t * 9 + i * 2) * 0.8 * k, -(g - 1.5 * k))
       if fl.tex.SetRotation then fl.tex:SetRotation(math.sin(t * 5 + i * 1.3) * 0.07) end
     end
     for _, p in ipairs(sparks) do
       if p.life <= 0 and math.random() < dt * fire * 1.6 then
         p.life, p.x, p.y, p.vx, p.vy = 1, (math.random() - 0.5) * 9, 6, (math.random() - 0.5) * 8, 18 + math.random() * 22
+        if frying then p.x = (p.x < 0 and -1 or 1) * (11 + math.random() * 2); p.vx = p.x * 0.5 end      -- past the pan's sides
       end
+      if frying and p.life > 0 and math.abs(p.x) < 11 then p.life = 0 end
       p.tex:SetShown(p.life > 0)
       if p.life > 0 then
         p.life = p.life - dt * 0.9
@@ -515,9 +526,7 @@ local function scene(f, w, o)
         p.tex:ClearAllPoints(); p.tex:SetPoint("CENTER", f, "TOPLEFT", fx + p.x * k, -(g - p.y * k))
       end
     end
-    s.man.move(t, dt, stage, q, fire, shout)
-    local px, py = fx, s.man.handY - 0.5 * k
-    pan:SetShown(stage == "cook")
+    pan:SetShown(frying)
     pan:ClearAllPoints(); pan:SetPoint("CENTER", f, "TOPLEFT", px, -py)
     flash:SetShown(s.man.spark and true or false)
     flash:ClearAllPoints(); flash:SetPoint("CENTER", f, "TOPLEFT", s.man.handX - 2 * k, -(s.man.handY - k))
