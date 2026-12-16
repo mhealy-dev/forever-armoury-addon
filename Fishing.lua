@@ -62,8 +62,8 @@ local function boot()
     gear = true,        -- put the fishing gear on when the pole goes on, and your own back when it comes off
     gloves = "auto",    -- "auto" (the pair with the most Fishing), "off" or an item id
     splash = true,      -- while the pole is on: the bobber heard with the game in the background, other sounds down
-    water = true,       -- soft water heard while the line is out (see water.kits)
-    waterKind = "lake", waterLevel = 0.5,
+    water = true,       -- a sound while the line is out: the reel's clicks, or water (see water.kits)
+    lineSound = "reel", waterLevel = 0.5,
     log = {},           -- the fishing log: a line a day, place and skill (see logLine)
     -- total: everything the line brought in, clams and crates included; what is in them is not caught
     session = { state = "idle", elapsed = 0, casts = 0, catches = 0, away = 0, total = 0, fish = {} },
@@ -394,35 +394,62 @@ local function boot()
     if speaker then speaker.draw() end
   end
 
-  -- The water: one of the game's own water loops, heard from the cast until the line comes in, so that with your eyes
-  -- elsewhere you know by ear whether you are fishing. The game repeats these sounds by itself; once a second the
+  -- The line's sound, heard from the cast until the line comes in, so that with your eyes elsewhere you know by ear
+  -- whether you are fishing: the reel, a few soft clicks about once a second with a longer pause now and then (the
+  -- addon's own sounds, tools/reel_sound.py), or one of the game's water loops. The game repeats those by itself; once a second the
   -- window's driver looks whether it is still heard and starts it again if not. The lake is the quiet one, a soft
   -- lapping some 12 dB under the river; the river is steady and loud.
   water.kits = { river = 1113, stream = 1112, lake = 1111, sea = 1114 }
+  water.reels = 5             -- Sounds/reel1.mp3 ... reel5.mp3
   function water.stop(fade)
+    water.turning = nil
     if water.handle and StopSound then pcall(StopSound, water.handle, fade or 400) end
     water.handle = nil
   end
   function water.sync()
     if not (DB and PlaySound) then return end
     if not ((on and channeling and DB.water) or water.sample) then water.stop(); return end
+    if not water.kits[DB.lineSound] then      -- the reel
+      if not water.turning then
+        water.turning = {}
+        water.reel(water.turning, 0.6)         -- after the cast's own sound
+      end
+      return
+    end
     if water.handle then
       if not (C_Sound and C_Sound.IsPlaying) then return end
       local ok, playing = pcall(C_Sound.IsPlaying, water.handle)
       if not ok or playing then return end
       water.stop(0)
     end
-    local ok, will, handle = pcall(PlaySound, water.kits[DB.waterKind] or water.kits.lake, "Dialog")
+    local ok, will, handle = pcall(PlaySound, water.kits[DB.lineSound], "Dialog")
     water.handle = ok and will and handle or nil
+  end
+  -- The reel turned after `wait` seconds and again and again, until `turning` is no longer the one at work. Never the
+  -- same turn twice running.
+  function water.reel(turning, wait)
+    C_Timer.After(wait, function()
+      if water.turning ~= turning then return end
+      local n = math.random(water.reels - 1)
+      if n >= (water.lastReel or water.reels) then n = n + 1 end
+      water.lastReel = n
+      local ok, will, handle = pcall(PlaySoundFile, "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\reel" .. n .. ".mp3", "Dialog")
+      water.handle = ok and will and handle or nil
+      if not (ok and will) and not water.missingSaid then
+        water.missingSaid = true
+        say("the reel's sound couldn't be played. If the addon was just updated, close the game and start it again: it finds new sounds only then.")
+      end
+      water.reel(turning, math.random() < 0.25 and 2 + math.random() * 1.5 or 0.85 + math.random() * 0.4)
+    end)
   end
   function water.set(v)
     DB.water = v and true or false
     splash(hasPole())
     water.sync()
-    say("water " .. (DB.water and "on: soft water is heard while your line is out, and stops when it comes in." or "off."))
+    say("line sound " .. (DB.water and "on: heard while your line is out, quiet when it comes in." or "off."))
     if speaker then speaker.draw() end
   end
-  -- A few seconds of the chosen water, to pick by ear.
+  -- A few seconds of the chosen sound, to pick by ear.
   function water.try()
     water.stop(0)
     local mine = {}
@@ -1462,7 +1489,7 @@ local function boot()
     end)
     speaker:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("Splash: " .. (DB.splash and "on" or "off") .. "\nWith a pole on, the bobber is heard while the game\nis in the background, and other sounds go quiet.\nClick to switch.\n\nWater: " .. (DB.water and "on" or "off") .. "\nSoft water is heard while your line is out.\nRight-click to switch.", 1, 1, 1)
+      GameTooltip:SetText("Splash: " .. (DB.splash and "on" or "off") .. "\nWith a pole on, the bobber is heard while the game\nis in the background, and other sounds go quiet.\nClick to switch.\n\nLine: " .. (DB.water and "on" or "off") .. "\nA soft " .. (DB.lineSound == "reel" and "reel clicks" or "water sound plays") .. " while your line is out.\nRight-click to switch.", 1, 1, 1)
       GameTooltip:Show()
     end)
     speaker:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2243,25 +2270,25 @@ local function boot()
       end
     elseif cmd == "splash" then
       say("splash " .. (DB.splash and "on" or "off") .. ", volume " .. (DB.splashVolume and (math.floor(DB.splashVolume * 100 + 0.5) .. "%") or "as you set it") .. ". /fa fishing splash on | off, /fa fishing splash volume <0-100> | off")
-    elseif cmd == "water" and (arg == "on" or arg == "off") then
+    elseif (cmd == "line" or cmd == "water") and (arg == "on" or arg == "off") then
       water.set(arg == "on")
-    elseif cmd == "water" and water.kits[arg] then
-      DB.waterKind = arg
+    elseif (cmd == "line" or cmd == "water") and (arg == "reel" or water.kits[arg]) then
+      DB.lineSound = arg
       water.try()
-      say("water: " .. arg .. ", heard for a few seconds now.")
-    elseif cmd == "water" and arg:match("^volume") then
+      say("line sound: " .. arg .. ", heard for a few seconds now.")
+    elseif (cmd == "line" or cmd == "water") and arg:match("^volume") then
       local n = tonumber(arg:match("^volume%s+(%d+)$"))
       if n and n <= 100 then
         DB.waterLevel = n / 100
         splash(hasPole())
         water.try()
-        say("water volume " .. n .. "%" .. (hasPole() and ", heard for a few seconds now." or ": it takes hold with a pole on."))
+        say("line volume " .. n .. "%" .. (hasPole() and ", heard for a few seconds now." or ": it takes hold with a pole on."))
       else
-        say("/fa fishing water volume <0-100>")
+        say("/fa fishing line volume <0-100>")
       end
-    elseif cmd == "water" then
-      say(("water %s: %s, volume %d%%. /fa fishing water on | off, /fa fishing water lake | stream | river | sea, /fa fishing water volume <0-100>"):format(
-        DB.water and "on" or "off", DB.waterKind, math.floor(DB.waterLevel * 100 + 0.5)))
+    elseif cmd == "line" or cmd == "water" then
+      say(("line sound %s: %s, volume %d%%. /fa fishing line on | off, /fa fishing line reel | lake | stream | river | sea, /fa fishing line volume <0-100>"):format(
+        DB.water and "on" or "off", DB.lineSound, math.floor(DB.waterLevel * 100 + 0.5)))
     elseif cmd == "sound" and (arg == "on" or arg == "off") then
       DB.sound = (arg == "on"); say("sounds for lures and food: " .. arg .. ".")
       if DB.sound then cue("done") end
@@ -2326,8 +2353,8 @@ local function boot()
       out("  /fa fishing sound start <name> | done <name> - pick them: bag, click, ping, coin, quest, auction, ready")
       out("  /fa fishing splash on | off - with a pole on, hear the bobber with the game in the background, other sounds quiet")
       out("  /fa fishing splash volume <0-100> | off - the master volume while a pole is on")
-      out("  /fa fishing water on | off - soft water heard while your line is out")
-      out("  /fa fishing water lake | stream | river | sea - which water; /fa fishing water volume <0-100>")
+      out("  /fa fishing line on | off - a sound while your line is out")
+      out("  /fa fishing line reel | lake | stream | river | sea - which: a reel's clicks or water; /fa fishing line volume <0-100>")
       out("  /fa fishing show | hide - the window")
       out("  /fa fishing log [n] - the last n lines of the fishing log (10 if not said): day, place, skill, casts, got away, worth")
       out("  /fa fishing mini [on | off] - just one icon, what the key does next (right-click it for the window)")
@@ -2350,7 +2377,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "waterKind", "waterLevel", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

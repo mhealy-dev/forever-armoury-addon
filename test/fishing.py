@@ -369,12 +369,43 @@ speaker.scripts.OnClick(speaker)
 check(DB.splash == true and speaker.waves.shown and cvars.Sound_EnableMusic == "0", "click again: splash on with the pole on")
 """,
 
+"reel: clicks at an uneven pace while the line is out": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+local function cast() channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620) end
+local function reel() channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620) end
+""" + START + r"""
+check(DB.lineSound == "reel" and DB.water, "the reel to start with")
+advance(3); check(#files == 0, "quiet before the cast")
+cast(); for _ = 1, 300 do advance(0.1) end
+check(#files >= 12 and #files <= 34, "about one a second, with pauses, over 30 seconds: " .. #files)
+check(water() == "", "no water with it")
+local short, long = 9, 0
+for i = 2, #files do
+  local gap = files[i].at - files[i - 1].at
+  short, long = math.min(short, gap), math.max(long, gap)
+  check(files[i].path ~= files[i - 1].path, "not the same turn twice running")
+end
+check(short > 0.8 and long < 3.8 and long > short, ("the gaps: %.2f to %.2f"):format(short, long))
+check(files[1].path:find("^Interface\\AddOns\\ForeverArmoury\\Sounds\\reel%d%.mp3$") and files[1].channel == "Dialog", files[1].path)
+local n = #files
+reel(); advance(5); check(#files == n, "quiet when the line is in")
+cast(); advance(0.3); reel(); advance(0.1); cast(); for _ = 1, 100 do advance(0.1) end
+check(#files - n <= 12, "cast again at once: one reel, not two: " .. (#files - n))
+slash("line off"); n = #files; advance(5); check(#files == n, "off")
+slash("line on"); advance(5); check(#files > n, "on again")
+slash("line lake"); n = #files; advance(6); check(#files == n and water() == "1111", "water in its place")
+slash("line reel"); advance(6); check(#files > n and water() == "", "and back")
+noFiles = true; advance(8); check(lastSaid():find("start it again", 1, true), "sounds not found yet: " .. lastSaid())
+""",
+
 "water: heard from the cast until the line comes in": r"""
 inv[16] = 900; lureOnPole = true
 buffList = { { name = "Well Fed", expires = 1e9 } }
 local function cast() channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5) end
 local function reel() channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5) end
 """ + START + r"""
+DB.lineSound = "lake"
 check(water() == "", "nothing heard before the cast")
 cast(); check(water() == "1111", "the lake while the line is out: " .. water())
 advance(3); check(water() == "1111", "one sound, not one a second: " .. water())

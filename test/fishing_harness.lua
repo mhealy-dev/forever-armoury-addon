@@ -145,6 +145,14 @@ function UnitChannelInfo() return channel end
 -- the sounds playing: handle -> { kit, channel }; loops on until StopSound
 playing, lastHandle = {}, 0
 function PlaySound(kit, channel) lastHandle = lastHandle + 1; playing[lastHandle] = { kit, channel }; return true, lastHandle end
+-- the addon's own files, played once each; none is found while noFiles is set
+files, noFiles = {}, false
+function PlaySoundFile(path, channel)
+  if noFiles then return nil end
+  files[#files + 1] = { path = path, channel = channel, at = now }
+  lastHandle = lastHandle + 1
+  return true, lastHandle
+end
 function StopSound(h) playing[h] = nil end
 C_Sound = { IsPlaying = function(h) return playing[h] ~= nil end }
 -- the water heard now: its kits, joined
