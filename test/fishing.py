@@ -230,7 +230,7 @@ check(ForeverArmouryFishingWindow == nil and ForeverArmouryFishingCast == nil an
 check(binding == nil, "no key is bound")
 check(not hears("UNIT_AURA") and not hears("LOOT_READY"), "no event is heard")
 slash("key G")
-check(lastSaid():find("The Fishing part is off", 1, true), "a command says the part is off: " .. lastSaid())
+check(lastSaid():find("Fishing Buddy is off", 1, true), "a command says the part is off: " .. lastSaid())
 check(ForeverArmouryDB.fishing == nil, "nothing is saved")
 """,
 
@@ -1076,7 +1076,7 @@ local B = ForeverArmouryMinimapButton
 function line(name) B.scripts.OnClick(B, "LeftButton"); for _, r in ipairs(ForeverArmouryMinimapMenu.rows) do if r.shown and r.name.text == name then return r end end end
 function pickTool(name) local r = line(name); check(r, "the menu has " .. name); r.scripts.OnClick(r); advance(0.6) end
 readBook(); pickTool("Cooking Buddy"); check(C:IsShown() and W:IsShown(), "Cooking beside Fishing")
-check(line("Fishing").state.text == "open" and line("Ledger").state.text == "", "what is open says so")
+check(line("Fishing Buddy").state.text == "open" and line("Ledger").state.text == "", "what is open says so")
 check(ForeverArmouryMinimapTalents.shown and ForeverArmouryMinimapTalents.clickbutton == TalentMicroButton, "the game's own Talents button under the talents line")
 fire("PLAYER_REGEN_DISABLED"); check(not ForeverArmouryMinimapTalents.shown, "away in a fight"); ForeverArmoury.Minimap.Close()
 local x = ForeverArmoury.Fishing
@@ -1093,8 +1093,8 @@ closeFish.scripts.OnClick(closeFish); poleOff(); check(C:IsShown() and not W:IsS
 pickTool("Cooking Buddy"); check(not C:IsShown(), "put away from the menu")
 DB.mini = true; pickTool("Cooking Buddy"); check(CM:IsShown() and not C:IsShown(), "Mini when Mini is chosen"); DB.mini = false
 pickTool("Cooking Buddy"); ForeverArmoury.SetPart("fishing", false)
-check(line("Fishing").state.text == "off", "a part that is off")
-pickTool("Fishing"); check(ForeverArmoury.PartOn("fishing") and W:IsShown(), "a click turns it on and opens it")
+check(line("Fishing Buddy").state.text == "off", "a part that is off")
+pickTool("Fishing Buddy"); check(ForeverArmoury.PartOn("fishing") and W:IsShown(), "a click turns it on and opens it")
 slash2 = SlashCmdList.FOREVERARMOURY; slash2("minimap"); check(not B.shown, "hidden"); slash2("minimap"); check(B.shown, "and shown")
 """,
 "cooking buddy: a game that cooks only with its Cooking window open": r"""

@@ -69,7 +69,7 @@ FA.PARTS = {
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
-  { key = "fishing", name = "Fishing", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
+  { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
 
 --[[ Where the strips beside the talent window and the Legacy window start their view: the points taken above the next, and the points coming kept in
@@ -424,9 +424,9 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif FA.ToggleLedger then FA.ToggleLedger() end
   elseif cmd == "fishing" or cmd == "fish" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("fishing", true); FA.Print("Fishing on.")
-    elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing off. The key is yours again, and nothing is counted while it is off.")
-    elseif not FA.PartOn("fishing") then FA.Print("The Fishing part is off. /fa fishing on turns it on.")
+    if on == "on" then FA.SetPart("fishing", true); FA.Print("Fishing Buddy on.")
+    elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing Buddy off. The key is yours again, and nothing is counted while it is off.")
+    elseif not FA.PartOn("fishing") then FA.Print("Fishing Buddy is off. /fa fishing on turns it on.")
     elseif FA.Fishing then FA.Fishing.Command(rest) end
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()

@@ -125,7 +125,7 @@ Every action takes a key press of your own; the part only decides what the next 
 
 **Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
 
-**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing, Cooking Buddy and the settings. An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself.
+**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing Buddy, Cooking Buddy and the settings. An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself.
 
 **Cooking Buddy.** Right-click the window and choose Cooking, or `/fa fishing cook`: the angler at a campfire, with the catch on skewers, a kind each, browning as it is cooked. In the sky: what the catch is worth with what pays cooked (Master Chef's extra dishes counted at its chance), how much of that the cooking adds, and the time left. A kind that sells for more raw is grey.
 
