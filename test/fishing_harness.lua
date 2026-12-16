@@ -8,7 +8,7 @@ combat, channel = false, nil
 cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
           SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1",
           -- the sound settings the splash changes; Sound_EnablePetSounds is missing on purpose: a setting this game lacks
-          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1",
+          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1", Sound_DialogVolume = "1",
           Sound_EnableEmoteSounds = "1", Sound_SFXVolume = "0.5", Sound_MasterVolume = "0.1" }
 binding = nil
 buffList = {}          -- { name=, expires=, tip= }
@@ -142,7 +142,17 @@ function GetProfessions() return nil, nil, nil, 1 end
 function GetProfessionInfo() return "Fishing", 1, 300, 300, 0, 0, 356, 0 end
 function UnitLevel() return 60 end
 function UnitChannelInfo() return channel end
-function PlaySound() end
+-- the sounds playing: handle -> { kit, channel }; loops on until StopSound
+playing, lastHandle = {}, 0
+function PlaySound(kit, channel) lastHandle = lastHandle + 1; playing[lastHandle] = { kit, channel }; return true, lastHandle end
+function StopSound(h) playing[h] = nil end
+C_Sound = { IsPlaying = function(h) return playing[h] ~= nil end }
+-- the water heard now: its kits, joined
+function water()
+  local t = {}
+  for _, p in pairs(playing) do if p[2] == "Dialog" then t[#t + 1] = p[1] end end
+  return table.concat(t, ",")
+end
 function SetOverrideBinding(_, _, key, action) binding = action end
 function SetOverrideBindingClick(_, _, key, btn) binding = btn end
 function ClearOverrideBindings() binding = nil end

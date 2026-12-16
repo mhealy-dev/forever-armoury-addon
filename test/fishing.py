@@ -323,8 +323,9 @@ check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic =
 check(DB.savedSound == nil, "nothing kept without a pole")
 equipFromBag(900, 16); swapEvents()
 check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "heard in the background")
-check(cvars.Sound_EnableMusic == "0" and cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableDialog == "0"
-      and cvars.Sound_EnableEmoteSounds == "0", "other sounds quiet")
+check(cvars.Sound_EnableMusic == "0" and cvars.Sound_EnableAmbience == "0" and cvars.Sound_EnableDialog == "1"
+      and cvars.Sound_EnableEmoteSounds == "0", "other sounds quiet, the voices' channel kept for the water")
+check(cvars.Sound_DialogVolume == "0.7", "at the water's volume")
 check(cvars.Sound_SFXVolume == "1", "effects full")
 check(cvars.Sound_MasterVolume == "0.1", "master volume left alone without a volume chosen")
 check(cvars.Sound_EnablePetSounds == nil, "a setting the game lacks is not made up")
@@ -335,7 +336,7 @@ check(cvars.Sound_EnableAmbience == "0", "still quiet between casts")
 equipFromBag(100, 16); swapEvents()
 check(inv[16] == 100, "pole off")
 check(cvars.Sound_EnableSoundWhenGameIsInBG == "0" and cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableAmbience == "1"
-      and cvars.Sound_EnableDialog == "1" and cvars.Sound_EnableEmoteSounds == "1" and cvars.Sound_SFXVolume == "0.5", "yours back")
+      and cvars.Sound_EnableDialog == "1" and cvars.Sound_DialogVolume == "1" and cvars.Sound_EnableEmoteSounds == "1" and cvars.Sound_SFXVolume == "0.5", "yours back")
 check(DB.savedSound == nil, "and forgotten")
 """,
 
@@ -343,6 +344,8 @@ check(DB.savedSound == nil, "and forgotten")
 inv[16] = 900
 """ + START + r"""
 check(cvars.Sound_EnableSoundWhenGameIsInBG == "1", "a pole on at login: splash on")
+slash("water off")
+check(cvars.Sound_EnableDialog == "0" and cvars.Sound_DialogVolume == "1", "without the water the voices go quiet too")
 slash("splash volume 45")
 check(cvars.Sound_MasterVolume == "0.45", "master volume chosen: " .. tostring(cvars.Sound_MasterVolume))
 slash("splash volume loud"); check(lastSaid():find("0-100", 1, true), "a wrong volume is explained")
@@ -364,6 +367,42 @@ speaker.scripts.OnClick(speaker)
 check(DB.splash == false and not speaker.waves.shown and cvars.Sound_EnableMusic == "1", "click: splash off, yours back")
 speaker.scripts.OnClick(speaker)
 check(DB.splash == true and speaker.waves.shown and cvars.Sound_EnableMusic == "0", "click again: splash on with the pole on")
+""",
+
+"water: heard from the cast until the line comes in": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+local function cast() channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5) end
+local function reel() channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5) end
+""" + START + r"""
+check(water() == "", "nothing heard before the cast")
+cast(); check(water() == "1113", "the river while the line is out: " .. water())
+advance(3); check(water() == "1113", "one sound, not one a second: " .. water())
+cast(); check(water() == "1113", "cast again over the last one: still one: " .. water())
+playing = {}; advance(2); check(water() == "1113", "started again if the game stopped it: " .. water())
+reel(); check(water() == "", "quiet when the line is in")
+cast(); channel = nil; advance(2); check(water() == "", "quiet when the line came in without the game saying so")
+-- off and on mid-cast, by command and by the speaker's right click
+cast(); slash("water off"); check(water() == "" and DB.water == false, "off at once")
+check(cvars.Sound_EnableMusic == "0", "the splash stays on")
+local speaker = speakerButton()
+speaker.scripts.OnClick(speaker, "RightButton")
+check(water() == "1113" and DB.water and DB.splash, "right-click: the water back, the splash as it was")
+-- which water and how loud
+slash("water stream"); check(water() == "1112", "the stream, at once: " .. water())
+advance(6); check(water() == "1112", "goes on after the sample while the line is out")
+slash("water volume 30"); check(cvars.Sound_DialogVolume == "0.3", "its volume")
+slash("water volume loud"); check(lastSaid():find("0-100", 1, true), "a wrong volume is explained")
+slash("water"); check(lastSaid():find("stream, volume 30%", 1, true), "how it stands: " .. lastSaid())
+reel(); advance(6); check(water() == "", "quiet again")
+slash("water lake"); check(water() == "1111", "a sample with the line in")
+advance(6); check(water() == "", "for a few seconds")
+-- without the splash it still plays with the game in the background, and the rest is as you had it
+slash("splash off")
+check(cvars.Sound_EnableSoundWhenGameIsInBG == "1" and cvars.Sound_EnableMusic == "1" and cvars.Sound_SFXVolume == "0.5", "only what the water needs")
+cast(); check(water() == "1111", "heard without the splash")
+fire("PLAYER_LOGOUT")
+check(water() == "" and cvars.Sound_DialogVolume == "1" and cvars.Sound_EnableSoundWhenGameIsInBG == "0" and DB.savedSound == nil, "logout: yours back")
 """,
 
 "splash: settings a crash left changed are put back even with the part off": r"""
