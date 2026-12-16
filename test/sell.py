@@ -94,6 +94,16 @@ eq(Sell.Usual(2770), 250, "between the middle two")
 eq(Sell.Usual(1), nil, "never seen")
 ''',
 
+"junk is priced and posted like anything else, after the rest": r'''
+give(0, 1, 3299, 3); give(0, 2, 2447, 5)
+market[3299] = { { price = 500, qty = 2 } }
+market[2447] = { { price = 400, qty = 9 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(5)
+check(Sell.Post(), "a post"); eq(ah.posts[1].id, 2447, "the peacebloom first"); advance(8)
+check(Sell.Post(), "and another"); eq(ah.posts[2].id, 3299, "then the junk"); eq(ah.posts[2].price, 499, "under the lowest")
+''',
+
 "the bags: what can be sold, grouped, less what the filters leave out": r'''
 give(0, 1, 2770, 20); give(0, 2, 2770, 12); give(0, 3, 2447, 5); give(0, 4, 3299, 3)
 give(0, 5, 6948, 1); give(0, 6, 15215, 1, { bound = true }); give(1, 1, 2565, 1, { set = true }); give(1, 2, 15215, 1, { suffix = 845 })
@@ -102,7 +112,17 @@ openHouse()
 local have = Sell.Have()
 eq(#have, 5, "copper, peacebloom, canine, rod, falchion: not the hearthstone, not the bound sword")
 local plan, out = Sell.Plan()
-eq(#plan, 3, "the grey canine and the rod in a set are left out"); eq(out, 2, "two left out")
+eq(#plan, 4, "the rod in a set is left out, the grey canine is not"); eq(out, 1, "one left out")
+eq(plan[4].e.name, "Fractured Canine", "junk comes last")
+local last
+for _, r in ipairs(FA.SellRows("sell")) do
+  if r.kind == "note" and r.left:find("Junk", 1, true) then last = "junk" elseif r.item then eq(last == "junk", r.item.quality == 0, r.item.name .. " on its side of the line") end
+end
+eq(last, "junk", "under a line of its own")
+Sell.SetQuick("grey", true); eq(#(Sell.Plan()), 3, "filtered out")
+Sell.Init(); eq(Sell.Quick("grey"), true, "the player's choice is kept")
+ForeverArmouryDB.sell.quick = { grey = true, sets = true, kinds = {} }; Sell.Init()
+eq(Sell.Quick("grey"), false, "what an earlier build left out by itself is sold")
 eq(rowOf(plan, "Copper Ore").qty, 32, "two stacks are one item sold by the piece")
 eq(rowOf(plan, "Copper Ore").e.commodity, true, "by the piece"); eq(rowOf(plan, "Furious Falchion").e.commodity, false, "one by one")
 Sell.SetQuick("grey", false); Sell.SetQuick("sets", false)
@@ -982,6 +1002,7 @@ check(allSaid():find("won't cancel", 1, true), "and said why"); eq(#Sell.Undercu
 give(0, 1, 2770, 20); give(0, 2, 3299, 4)
 market[2770] = { { price = 140, qty = 200 } }
 ''' + START + r'''
+Sell.SetQuick("grey", true)
 openHouse()
 check(ForeverArmourySellTab ~= nil and ForeverArmourySellTabPage ~= nil, "the tab and its page are made")
 eq(ForeverArmourySellTab:GetText(), "Post", "the tab is Post: Sell is the game's own")

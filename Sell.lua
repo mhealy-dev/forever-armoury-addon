@@ -19,7 +19,7 @@
        lists   { { name, items = { [item id] = true }, rule = { the fields this list sets itself } }, ... }
        never   { [item id] = true } never offered, on any character
        neverCh { ["Name-Realm"] = { [item id] = true } } never offered on that character
-       quick   { grey = true, sets = true, kinds = { [item class] = true } } what the quick filters leave out
+       quick   { grey = false, junk = true (grey is the player's own choice), sets = true, kinds = { [item class] = true } } what the quick filters leave out
        skips   { { k = a figure, op = "over" or "under", val = number }, ... } the player's own rules
        view    the tab's page last open
        cancelKey  the key that cancels the next undercut auction: "CWHEEL" for the wheel with Ctrl held, a key's name, nil
@@ -105,7 +105,9 @@ function Sell.Init()
     end
   end
   for _, key in ipairs({ "never", "neverCh", "quick", "skips" }) do if type(s[key]) ~= "table" then s[key] = {} end end
-  if s.quick.grey == nil then s.quick.grey = true end
+  -- junk is sold like anything else (people buy it for its looks) unless it is filtered out; it once was left out
+  -- from the start, so what an earlier build set by itself is undone, once
+  if s.quick.junk ~= true then s.quick.grey, s.quick.junk = false, true end
   if s.quick.sets == nil then s.quick.sets = true end
   if type(s.quick.kinds) ~= "table" then s.quick.kinds = {} end
   for i = #s.skips, 1, -1 do
@@ -645,7 +647,11 @@ function Sell.ReadBags()
       end
     end
   end
-  table.sort(list, function(x, y) if x.name ~= y.name then return x.name < y.name end return x.key < y.key end)
+  table.sort(list, function(x, y)
+    if (x.quality == 0) ~= (y.quality == 0) then return y.quality == 0 end   -- junk after everything else: posted last
+    if x.name ~= y.name then return x.name < y.name end
+    return x.key < y.key
+  end)
   have = list
   -- a post that is still in the bags a while after was turned down: it is offered again
   for key, at in pairs(posted) do if now() - at > Sell.STAY + 1 then posted[key] = nil end end

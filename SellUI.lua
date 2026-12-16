@@ -163,8 +163,10 @@ function PAGE.sell(rows)
   listWords(rows)
   rows[#rows + 1] = { kind = "cells", header = true, cols = SELL_COLS,
     cells = { { "Item" }, { "Posting" }, { "Lowest" }, { "Your price" }, { "Deposit" }, { "Why" } } }
+  local junk = false
   for _, row in ipairs(plan) do
     local e = row.e
+    if e.quality == 0 and not junk then junk = true; rows[#rows + 1] = { kind = "note", left = "Junk, posted after everything else:" } end
     local why, tone = row.why, C.mut
     if row.state == "skip" then why = "Skipped"
     elseif row.state == "wait" then why = "Not checked yet"
@@ -341,7 +343,7 @@ end
 function PAGE.filters(rows)
   rows[#rows + 1] = { kind = "head", left = "Left out of the Sell page" }
   rows[#rows + 1] = { kind = "words", words = {
-    { "Poor quality items", Sell.Quick("grey"), function() Sell.SetQuick("grey", not Sell.Quick("grey")); FA.RefreshSell() end },
+    { "Junk (poor quality)", Sell.Quick("grey"), function() Sell.SetQuick("grey", not Sell.Quick("grey")); FA.RefreshSell() end },
     { "Gear in an equipment set", Sell.Quick("sets"), function() Sell.SetQuick("sets", not Sell.Quick("sets")); FA.RefreshSell() end },
   } }
   local kinds, had = {}, {}
