@@ -1069,6 +1069,33 @@ eq(#ah.sent, 2, "Check prices asks again")
 click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
 ''',
 
+"a click on the page's buttons is not lost to a redraw between the press and the release": r'''
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 200 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); advance(2)
+local page = ForeverArmourySellTabPage
+local row, hidden = page.rows[1], 0
+local n = 0
+for _, b in pairs(row.hits) do
+  if b.shown then n = n + 1; b.Hide = function(self) hidden = hidden + 1; self.shown = false end end
+end
+check(n >= 3, "Keys, Check prices and Scan undercuts")
+FA.RefreshSell(); FA.RefreshSell(true); fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY"); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+eq(hidden, 0, "no button is hidden by a redraw")
+-- and with the mouse held, the game's news waits
+local drawn, was = 0, FA.SellRows
+FA.SellRows = function(...) drawn = drawn + 1; return was(...) end
+mouseDown = true
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY"); fire("OWNED_AUCTIONS_UPDATED"); advance(0.5); eq(drawn, 0, "nothing drawn under the press")
+mouseDown = false; advance(0.2); eq(drawn, 1, "drawn once it is let go")
+FA.SellRows = was
+-- a button the row no longer has goes
+ForeverArmouryDB.sell.view = "settings"; FA.RefreshSell()
+local up = 0; for _, b in pairs(row.hits) do if b.shown then up = up + 1 end end
+check(up < n, "the other page's buttons are not left standing")
+''',
+
 "the undercut scan finds every stack, behind sellers at the same price too, and asks again for a search the game drops": r'''
 -- as Auctionator's list had them: several stacks of one item at one price, other sellers at that very price among them
 market[765] = { { price = 9000, qty = 40, auction = 90 }, { price = 9000, qty = 5, own = "me", auction = 1 }, { price = 9000, qty = 90, auction = 91 },

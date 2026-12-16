@@ -721,8 +721,18 @@ end
 
 local show
 --[[ auto: drawn again for news of the game's, not for the player's act: a menu the player has open stays open. ]]
+local heldBack = false
 local function refresh(auto)
   if not page or page:IsShown() == false then return end
+  -- news of the game's never redraws the page under a press of the mouse: the click would be lost, or land on a row
+  -- that has moved. It is drawn as soon as the button is let go.
+  if auto == true and IsMouseButtonDown and IsMouseButtonDown("LeftButton") == true and not (page.IsMouseOver and page:IsMouseOver() == false) and C_Timer and C_Timer.After then
+    if not heldBack then
+      heldBack = true
+      C_Timer.After(0.1, function() heldBack = false; FA.RefreshSell(true) end)
+    end
+    return
+  end
   if not FA.PartOn("sell") then show(false); return end
   if auto ~= true then page.menu:Hide() end
   page.catch:SetShown(state.capture ~= nil)

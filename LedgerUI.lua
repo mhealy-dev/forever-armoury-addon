@@ -660,7 +660,7 @@ local function makeRow(parent)
   end
   f.lines = {}   -- the strokes of a chart
   f.dayBg, f.dayText = {}, {}   -- a calendar week's squares and their days of the month
-  f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
+  f.hits, f.used = {}, {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
   f.arrow = f:CreateTexture(nil, "ARTWORK")
   f.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
   f.arrow:SetSize(8, 8)
@@ -746,6 +746,7 @@ end
 local function hit(f, i, x, w, h, click, label, icon, tip)
   local b = f.hits[i]
   if not b then b = CreateFrame("Button", nil, f); f.hits[i] = b end
+  f.used[i] = true
   b.tip = tip
   if tip and not rawget(b, "tipped") then   -- what a button with only a picture does, said under the pointer
     b.tipped = true
@@ -774,8 +775,7 @@ local function hit(f, i, x, w, h, click, label, icon, tip)
   b:Show()
 end
 
-local function drawRow(f, r, width)
-  for _, b in pairs(f.hits) do b:Hide() end
+local function paintRow(f, r, width)
   for _, line in ipairs(f.lines) do line:Hide() end
   f.drawn = 0
   for i = 1, 7 do if f.dayBg[i] then f.dayBg[i]:Hide(); f.dayText[i]:Hide() end end
@@ -964,6 +964,13 @@ local function drawRow(f, r, width)
       paint(f.fill, fillC); f.fill:SetPoint("BOTTOMLEFT", 0, 3); f.fill:SetWidth(math.max(1, (width) * math.min(1, r.bar))); f.fill:Show()
     end
   end
+end
+--[[ The row's buttons stay up through a redraw, and only those it no longer has are hidden after it: the game drops a
+     click whose button is hidden between the press and the release, even when it is shown again at once. ]]
+local function drawRow(f, r, width)
+  f.used = {}
+  paintRow(f, r, width)
+  for i, b in pairs(f.hits) do if not f.used[i] then b:Hide() end end
 end
 
 --[[ The rows put on the page: a band of rows that share "of" stands in columns, and the next full row starts under the tallest. ]]
