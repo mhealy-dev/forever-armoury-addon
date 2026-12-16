@@ -8,7 +8,7 @@
 - Fishing: the Fishing and Cooking windows have an X to close them.
 - Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, or take the pole off and the fishing key lights a fire and cooks what pays best.
 - Fishing: the Cooking window also cooks what is already in your bags, meat included. The session's catch goes first.
-- Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for what the dish is worth and who sells or teaches the recipe.
+- Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for the ingredients and who sells or teaches the recipe.
 - Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
 - Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
 - Fishing: each of your characters has its own list of Cooking recipes.

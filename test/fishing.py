@@ -946,7 +946,7 @@ fished(13888, 5); fished(4603, 4); fished(13755, 6); has(159, 2); nearFire = tru
 check(lane("Darkclaw Lobster").worth.text == "needs 3", "three waters short: " .. lane("Darkclaw Lobster").worth.text)
 check(lane("Winter Squid").worth.text == "needs 6", "no spices at all")
 local tip = over(lane("Darkclaw Lobster"))
-check(tip:find("Refreshing Spring Water: 2 / 5", 1, true) and tip:find("Click: cook 2", 1, true), "have and need on the tooltip: " .. tip)
+check(tip:find("Refreshing Spring Water: 2 / 5", 1, true) and tip:find("Lobster Stew\nDarkclaw Lobster: 5", 1, true) == 1 and not tip:find("Sold raw", 1, true), "have and need on the tooltip: " .. tip)
 local sky; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and k.w == 118 then sky = k end end
 tip = over(sky); check(tip:find("Still needed", 1, true) and tip:find("Refreshing Spring Water: x3", 1, true) and tip:find("Soothing Spices: x6", 1, true), "what to buy: " .. tip)
 click(lane("Winter Squid")); check(#crafted == 0 and lastSaid():find("Grilled Squid needs Soothing Spices x6, and you have 0", 1, true), "a click says what is missing: " .. lastSaid())
@@ -1105,7 +1105,7 @@ has(279982, 1); advance(1); check(shown("F: Place the oven") and binding == "For
 check(not bars[1].shown, "not there yet")
 use(); check(ForeverArmouryFishingKit.macrotext == "/use item:279982", "the item is used"); advance(11.5)
 check(bars[1].shown and shown("F: Cook"), "it stands by the fire")
-check(over(lane("Darkclaw Lobster")):find("Iron Oven: here", 1, true), "here: " .. tipText())
+check(over(lane("Darkclaw Lobster")):find("Iron Oven", 1, true) == nil, "nothing more to say of it: " .. tipText())
 press(binding); advance(1); check(crafted[2] == "18245x3", "and the stew is cooked: " .. tostring(crafted[2]))
 """,
 "cooking buddy: what the game says a recipe is missing is believed": r"""

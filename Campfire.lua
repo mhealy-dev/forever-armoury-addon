@@ -979,34 +979,24 @@ function Campfire.New(api)
     water.tip(l, function(t)
       local d = l.data
       if not d then return end
-      t:AddLine(("%s x%d into %s"):format(d.name, d.n, d.into), 1, 0.85, 0.5)
-      pair(t, "Cooked", api.gold(d.cooked)); pair(t, "Sold raw", api.gold(d.raw))
+      t:AddLine(d.into, 1, 0.85, 0.5)
+      -- the ingredients: how many of the fish, and of the rest what you have and what all of it takes
+      local function item(name, n, short) t:AddDoubleLine(name, n, 0.7, 0.8, 0.82, 1, short and 0.5 or 1, short and 0.4 or 1) end
+      item(d.name, d.left)
+      for _, g in ipairs(d.reagents) do
+        if g.id ~= d.id then
+          local have, want = api.count(g.id), g.n * math.floor(d.left / d.need)
+          item(api.itemName(g.id), want > 0 and have .. " / " .. want or have, have < want)
+        end
+      end
       if d.learn then
-        if d.unpriced then t:AddLine("The dish has no auction price yet", 0.6, 0.6, 0.6) end
         local from, cost, more = hob.source(d.learn)
         t:AddLine("You don't know this recipe", 1, 0.78, 0.45)
         pair(t, "Cooking skill", d.learn.skill)
         if cost then pair(t, "Costs", api.gold(cost)) end
         for _, w in ipairs(from) do pair(t, w[1], w[2]) end
         if more > 0 then t:AddLine("and " .. more .. " more", 0.6, 0.6, 0.6) end
-        return
-      end
-      if not d.pays then t:AddLine("Sells for more raw", 1, 0.5, 0.4) end
-      if d.unpriced then t:AddLine("The dish has no auction price yet", 0.6, 0.6, 0.6) end
-      if d.batches > 0 then
-        for _, m in ipairs(d.mats) do
-          local short = m.have < m.want
-          t:AddDoubleLine(m.name, m.have .. " / " .. m.want, 0.7, 0.8, 0.82, 1, short and 0.5 or 1, short and 0.4 or 1)
-        end
-        if d.oven then
-          local none = hob.ovenless(d)
-          t:AddDoubleLine(api.itemName(OVEN), hob.oven() and "here" or none and "needed" or "in your bags", 0.7, 0.8, 0.82, 1, none and 0.5 or 1, none and 0.4 or 1)
-        end
-        if d.can > 0 and not hob.cooking() then
-          local first = ({ kit = "make a campfire kit, then ", light = "light a fire, then ", oven = "place the oven, then " })[hob.next(d.name)]
-          t:AddLine(("Click: %scook %d"):format(first or "", d.can * d.need), 0.6, 0.6, 0.6)
-        end
-      end
+      elseif d.batches > 0 and hob.ovenless(d) then item(api.itemName(OVEN), "needed", true) end
     end, "ANCHOR_RIGHT")
     l:HookScript("OnEnter", function() l.over = true; l.hl:SetShown(l.data ~= nil and l.data.can > 0); camp.draw() end)
     l:HookScript("OnLeave", function() l.over = false; l.hl:Hide(); camp.draw() end)
