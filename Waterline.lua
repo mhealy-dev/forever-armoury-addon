@@ -736,7 +736,7 @@ function Waterline.New(api)
   view.frame = win
   view.size = Waterline.Size(win, 0.28, api.resize)
   view.close = Waterline.Close(win, 0.28, api.close)
-  local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 15, bobX = BOB_X,
+  local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 11, bobX = BOB_X,
                                       angler = { x = 294, deck = 73, k = 1, from = 272, posts = { 278, 308 } } })
 
   -- in the sky: the worth, an hour's, the clock; what the key does next
@@ -1020,7 +1020,7 @@ function Waterline.New(api)
   mini:SetSize(64, 64); mini:Hide()
   view.mini = mini
   movable(mini, "miniPos")
-  view.small = scene(mini, 64, 64, 42, { mask = TEX .. "disc", sun = 11, sunX = 17, sunTop = 19, bobber = 9, bobX = 14,
+  view.small = scene(mini, 64, 64, 42, { mask = TEX .. "disc", sun = 11, sunX = 17, sunTop = 19, bobber = 6.5, bobX = 14,
                                          angler = { x = 43, deck = 39, k = 0.5, from = 33, posts = { 36, 52 } } })
   mini.icon = mini:CreateTexture(nil, "OVERLAY"); mini.icon:SetSize(18, 18)
   mini.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 7)      -- in the water, below the angler
