@@ -556,15 +556,9 @@ function Waterline.Close(f, rest, act)
       b:SetAlpha(alpha)
     end
   end)
-  b:SetScript("OnEnter", function(self)
-    on = true
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine("Close", 1, 1, 1)
-    if FA.Minimap and FA.Minimap.Shown() then GameTooltip:AddLine("The minimap icon brings it back", 0.6, 0.6, 0.6) end
-    GameTooltip:Show()
-  end)
-  b:SetScript("OnLeave", function() on = false; GameTooltip:Hide() end)
-  b:SetScript("OnClick", function() on = false; GameTooltip:Hide(); act() end)
+  b:SetScript("OnEnter", function() on = true; GameTooltip:Hide() end)      -- the window's own, if it is still up
+  b:SetScript("OnLeave", function() on = false end)
+  b:SetScript("OnClick", function() on = false; act() end)
   return b
 end
 
