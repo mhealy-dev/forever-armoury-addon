@@ -1806,7 +1806,7 @@ local function boot()
     return ok and type(base) == "table" and (base.professionID == COOKING or base.parentProfessionID == COOKING)
   end
   local function pageSpot()                  -- where it stands by itself: from the page's top right corner, in the window's own units
-    local f, page = P.camp.frame, ProfessionsFrame
+    local f, page = P.campSmall() and P.camp.mini or P.camp.frame, ProfessionsFrame
     local k = (page:GetEffectiveScale() or 1) / (f:GetEffectiveScale() or 1)
     local tab = page.ProfessionsOverviewTab
     local dx = (tab and tab:IsShown() and tab:GetWidth() or 0) * k + 6
@@ -1815,7 +1815,7 @@ local function boot()
     return dx, 0, right, (page:GetTop() or 0) * k
   end
   local function pagePlace()
-    local f, at = P.camp.frame, DB.campPage
+    local f, at = P.campSmall() and P.camp.mini or P.camp.frame, DB.campPage
     local dx, dy = pageSpot()
     if at then dx, dy = at[1], at[2] end
     f:ClearAllPoints(); f:SetPoint("TOPLEFT", ProfessionsFrame, "TOPRIGHT", dx, dy)
@@ -1839,8 +1839,16 @@ local function boot()
     if open ~= (P.page or false) then P.page, P.pageAway = open, nil; update() end
   end
 
+  -- Full or Mini, each window by itself: DB.mini is the Fishing window's, DB.campMini the Cooking window's.
+  function P.campSmall() if DB.campMini == nil then return DB.mini and true or false end return DB.campMini end
+  function P.campResize()
+    DB.campMini = not P.campSmall()
+    if P.docked then pagePlace() end
+    update()
+  end
+
   --[[ The Cooking window: beside the Fishing one, and after the pole comes off for as long as there is something to cook;
-       with Mini, in the porthole's place once the pole is off. Closed without a pole it stays away until the next one. ]]
+       as Mini, in the Fishing porthole's place when that is away, else at its left, until it is dragged. Closed without a pole it stays away until the next one. ]]
   function water.campSync(pole)
     local camp = P.camp
     if not camp then return end
@@ -1848,15 +1856,18 @@ local function boot()
     local free = on and P.waterline() and not InCombatLockdown()
     local docked = free and P.page and not P.pageAway and DB.cookPage ~= false and true or false
     local up = on and DB.cookShown and P.waterline() and not InCombatLockdown()
-      and (P.view.frame:IsShown() or P.campOpen or not pole and DB.shown and not P.campAway and camp.busy())
+      and (P.view.frame:IsShown() or P.view.mini:IsShown() or P.campOpen or not pole and DB.shown and not P.campAway and camp.busy())
     P.campUp = up and true or false          -- there without the page too
     if docked ~= (P.docked or false) then
       P.docked = docked
       if docked then pagePlace() else P.campPlace() end
     end
-    local small = up and not docked and DB.mini and not pole and not P.view.mini:IsShown() and true or false
-    camp.mini:SetShown(small)
-    camp.frame:SetShown(docked or up and not small and (not DB.mini or P.campOpen) and true or false)
+    local small = P.campSmall()
+    local by = P.view.mini:IsShown()
+    if small and not docked and not DB.campMiniPos and (by ~= P.campBy or not camp.mini:IsShown()) then P.campPlace() end
+    P.campBy = by
+    camp.mini:SetShown((docked or up) and small and true or false)
+    camp.frame:SetShown((docked or up) and not small and true or false)
     local ok, err = pcall(camp.draw)
     if not ok and err ~= cookErr then cookErr = err; say("the Cooking window couldn't be drawn: " .. tostring(err)) end
   end
@@ -1882,11 +1893,11 @@ local function boot()
       if not P.campUp then used("cook"); update(); return end
     end
     P.campOpen = nil
-    if P.view.frame:IsShown() then DB.cookShown = false else P.campAway = true end
+    if P.view.frame:IsShown() or P.view.mini:IsShown() then DB.cookShown = false else P.campAway = true end
     used("cook"); update(); refresh()
   end
   function P.closeFish()
-    if P.camp and P.camp.frame:IsShown() then P.campOpen = true end         -- it closes by itself, not with this one
+    if P.camp and (P.camp.frame:IsShown() or P.camp.mini:IsShown()) then P.campOpen = true end         -- it closes by itself, not with this one
     DB.shown = false; used("fishing"); show(false); update()
   end
   function P.showing(which)
@@ -1937,28 +1948,32 @@ local function boot()
       gold = gold, itemIcon = itemIcon, say = say, step = P.step, close = P.closeFish, closeCamp = P.closeCamp,
       setKey = function(k) DB.key = k; say("the fishing key is " .. k .. "."); update() end,
       saved = function(field, f)
-        if field == "campPos" and P.docked then P.pageDragged(f) return end
+        if (field == "campPos" or field == "campMiniPos") and P.docked then P.pageDragged(f) return end
         local point, _, rel, x, y = f:GetPoint(1); DB[field] = { point, rel, x, y } end,
       place = function(field, f)
         local pos = DB[field]
         f:ClearAllPoints()
         if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
         elseif field == "pos" then f:SetPoint("RIGHT", UIParent, "RIGHT", -120, 0)
+        elseif field == "campMiniPos" then
+          if P.view.mini:IsShown() then f:SetPoint("RIGHT", P.view.mini, "LEFT", -10, 0) else P.placeAt("miniPos", f) end
         elseif field == "campPos" then f:SetPoint("TOPRIGHT", P.view.frame, "TOPLEFT", -6, 0)
         else f:SetPoint("CENTER", UIParent, "CENTER", 0, -160) end
       end,
     }
+    P.placeAt = api.place
+    function api.resize() setMini(not DB.mini) end
+    api.campResize = P.campResize
     function api.items(capture)
       local s = S()
       local function word(v) return v and "on" or "off" end
-      local alone = P.camp and not P.view.frame:IsShown() and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
+      local alone = P.camp and not P.view.frame:IsShown() and not P.view.mini:IsShown() and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
       local function cooking()
         if P.docked then P.closeCamp() return end
         P.campOpen = nil
         if alone then P.campAway = true
         else
           DB.cookShown = not DB.cookShown
-          if DB.mini then setMini(false) end
         end
         update(); refresh()
       end
@@ -1974,7 +1989,7 @@ local function boot()
         { "Cooking", word(DB.cookShown or P.docked), cooking },
         { "On the Cooking page", word(DB.cookPage ~= false), function() DB.cookPage = DB.cookPage == false; P.pageAway = nil; update() end }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
-        { DB.mini and "Full size" or "Mini", nil, function() if alone then DB.mini = not DB.mini; update() else setMini(not DB.mini) end end },
+        { (alone and P.campSmall() or not alone and DB.mini) and "Full size" or "Mini", nil, alone and P.campResize or api.resize },
         { "Close", nil, function()
           used(alone and "cook" or "fishing")
           P.campOpen = nil; P.pageAway = true; DB.shown = false; show(false)
@@ -1982,7 +1997,7 @@ local function boot()
         end },
       }
     end
-    function P.campPlace() api.place("campPos", P.camp.frame) end
+    function P.campPlace() api.place("campPos", P.camp.frame); api.place("campMiniPos", P.camp.mini) end
     P.view = FA.Waterline.New(api)
     if FA.Campfire and FA.Campfire.New then
       local more = { water = P.view, cooked = cookedValue, chef = masterChef, speed = function() return cookingGear() end, count = itemCount,
@@ -2033,9 +2048,10 @@ local function boot()
     end
   end
   setMini = function(v)
+    if DB.campMini == nil then DB.campMini = DB.mini and true or false end      -- the Cooking window stays as it is
     DB.mini = v and true or false
     DB.shown = true
-    show(hasPole() or not DB.mini)
+    show(hasPole() or P.waterline() or not DB.mini)
   end
 
   ------------------------------------------------------------------------
@@ -2718,7 +2734,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "campPos" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "campMini", "campMiniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "campPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

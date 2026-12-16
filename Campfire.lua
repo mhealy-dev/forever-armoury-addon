@@ -894,6 +894,7 @@ function Campfire.New(api)
     cover:Show()
   end
   win.restacked = lay
+  camp.size = FA.Waterline.Size(win, 0.28, api.campResize)
   camp.close = FA.Waterline.Close(win, 0.28, api.closeCamp)
   function camp.uncover() over, dragging = nil, nil; cover:Hide() end
   local function watch(part, name)
@@ -1161,7 +1162,7 @@ function Campfire.New(api)
   local mini = CreateFrame("Frame", "ForeverArmouryFishingCampfireMini", UIParent)
   mini:SetSize(64, 64); mini:Hide()
   camp.mini = mini
-  water.movable(mini, "miniPos")
+  water.movable(mini, "campMiniPos")
   camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 47, fire = 26, k = 0.56, away = 16.5,
                                  stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
   mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
@@ -1170,6 +1171,7 @@ function Campfire.New(api)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
   watch(mini)
   shore.oven(false); camp.small.oven(false)
+  camp.grow = FA.Waterline.Size(mini, 0, api.campResize, true)
   mini.close = FA.Waterline.Close(mini, 0, api.closeCamp)
   mini:SetScript("OnUpdate", tick)
   return camp

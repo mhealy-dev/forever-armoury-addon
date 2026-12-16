@@ -557,16 +557,16 @@ end
        place(field, frame)       puts it back there ]]
 --[[ A window's own X, in its top right corner: thin and faint, there once the mouse is on the window, bright under it.
      rest: how much of it shows with the mouse elsewhere. ]]
-function Waterline.Close(f, rest, act)
+local function corner(f, rest, act, strokes, point, x)
   local b = CreateFrame("Button", nil, f)
-  b:SetSize(22, 22); b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+  b:SetSize(22, 22); b:SetPoint(point, f, point, x, -3)
   b:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
   b:RegisterForClicks("LeftButtonUp")
   if b.CreateLine then
-    for _, d in ipairs({ 1, -1 }) do
+    for _, s in ipairs(strokes) do
       local l = b:CreateLine(nil, "OVERLAY", nil, 6)
-      l:SetTexture(TEX .. "limb"); l:SetThickness(1.8); l:SetVertexColor(1, 1, 1)
-      l:SetStartPoint("TOPLEFT", b, 7, -11 + 4 * d); l:SetEndPoint("TOPLEFT", b, 15, -11 - 4 * d)
+      l:SetTexture(TEX .. "limb"); l:SetThickness(strokes.thick); l:SetVertexColor(1, 1, 1)
+      l:SetStartPoint("TOPLEFT", b, s[1], -s[2]); l:SetEndPoint("TOPLEFT", b, s[3], -s[4])
     end
   end
   local on, alpha = false, rest
@@ -582,6 +582,17 @@ function Waterline.Close(f, rest, act)
   b:SetScript("OnLeave", function() on = false end)
   b:SetScript("OnClick", function() on = false; act() end)
   return b
+end
+function Waterline.Close(f, rest, act)
+  return corner(f, rest, act, { thick = 1.8, { 7, 7, 15, 15 }, { 7, 15, 15, 7 } }, "TOPRIGHT", -3)
+end
+-- The one beside it, as a program's window has it: two squares make the window Mini, one square makes Mini the window.
+function Waterline.Size(f, rest, act, small)
+  if small then
+    return corner(f, rest, act, { thick = 1.6, { 7, 7, 15, 7 }, { 15, 7, 15, 15 }, { 15, 15, 7, 15 }, { 7, 15, 7, 7 } }, "TOPLEFT", 3)
+  end
+  return corner(f, rest, act, { thick = 1.6, { 6, 9.5, 12.5, 9.5 }, { 12.5, 9.5, 12.5, 16 }, { 12.5, 16, 6, 16 }, { 6, 16, 6, 9.5 },
+                                { 9, 6.5, 15.5, 6.5 }, { 15.5, 6.5, 15.5, 13 }, { 9, 6.5, 9, 9 }, { 15.5, 13, 13, 13 } }, "TOPRIGHT", -25)
 end
 
 --[[ The windows and the portholes, the one behind first. Windows on one level are drawn as one, all their backgrounds
@@ -668,6 +679,7 @@ function Waterline.New(api)
   win:SetSize(W, H); win:Hide()
   movable(win, "pos")
   view.frame = win
+  view.size = Waterline.Size(win, 0.28, api.resize)
   view.close = Waterline.Close(win, 0.28, api.close)
   local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 15, bobX = BOB_X,
                                       angler = { x = 294, deck = 73, k = 1, from = 272, posts = { 278, 308 } } })
@@ -969,6 +981,7 @@ function Waterline.New(api)
     t:AddLine(mode and ("Next press: " .. NEXT_LONG[mode]) or "The fishing key does nothing now", 1, 1, 1)
     t:AddLine("Right-click for the menu", 0.6, 0.6, 0.6)
   end)
+  view.grow = Waterline.Size(mini, 0, api.resize, true)
   Waterline.Close(mini, 0, api.close)
   mini:SetScript("OnUpdate", tick)
 

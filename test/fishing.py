@@ -768,7 +768,7 @@ pick("Food"); check(DB.food == "off", "the food out of the key")
 pick("Line sound"); check(DB.water == false, "the line's sound off")
 pick("Cooking"); check(ForeverArmouryFishingCampfire:IsShown(), "Cooking beside the window")
 pick("Log"); check(ForeverArmouryFishingLog:IsShown() and ForeverArmouryFishingLog.parent == W, "the log beside it")
-pick("Mini"); check(M:IsShown() and not W:IsShown() and not ForeverArmouryFishingCampfire:IsShown() and not ForeverArmouryFishingCampfireMini:IsShown(), "the porthole alone")
+pick("Mini"); check(M:IsShown() and not W:IsShown() and ForeverArmouryFishingCampfire:IsShown(), "the porthole, Cooking as it was")
 rightClick(M); local r = menuLine("Full size"); r.scripts.OnClick(r); advance(0.6)
 check(W:IsShown() and not M:IsShown(), "the window again")
 pick("Reset"); check(next(DB.session.fish) == nil and shown("Nothing caught yet"), "reset")
@@ -1091,6 +1091,8 @@ x.scripts.OnClick(x); advance(0.3); check(not C:IsShown(), "closed there"); shut
 C.GetLeft = function() return 900 end; C.GetTop = function() return 300 end
 C.scripts.OnDragStop(C); check(at() == 900 - 689 and C.points[1][5] == -300 and not DB.campPos, "dragged: kept from the page"); shut(); open(185); check(at() == 211, "the next time too")
 C.GetLeft = function() return 750 end; C.GetTop = function() return 590 end; C.scripts.OnDragStop(C); check(at() == 56 and not DB.campPage, "let go near its place: back there")
+local grow; for _, k in ipairs(kids) do if k.kind == "frame" and k.w == 22 and k.scripts.OnClick and k.points[1][4] ~= -3 then if k.parent == C then k.scripts.OnClick(k); advance(0.3) elseif k.parent == CM then grow = k end end end
+check(CM:IsShown() and not C:IsShown() and CM.points[1][2] == ProfessionsFrame, "small at the page"); grow.scripts.OnClick(grow); advance(0.3); check(C:IsShown() and at() == 56, "and full")
 pick("On the Cooking page", C); check(not C:IsShown() and DB.cookPage == false, "turned off"); shut(); open(185); check(not C:IsShown(), "for good")
 ForeverArmoury.Fishing.Toggle("cook"); advance(0.3); check(C:IsShown() and not at(), "opened all the same, in its own place"); ForeverArmoury.Fishing.Toggle("cook"); advance(0.3)
 DB.cookPage = nil; DB.cookShown = false; shut()
@@ -1099,6 +1101,21 @@ inv[16] = 900; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1); pick("Cooking")
 open(185); check(at() == 56, "at the page"); shut(); check(C:IsShown() and not at(), "and back beside the Fishing window")
 C_TradeSkillUI.IsTradeSkillLinked = function() return true end; local n = #DB.cookbook; cookbook = { cookbook[1] }; open(185)
 check(not at() and #DB.cookbook == n, "somebody else's Cooking is left alone")
+""",
+"the button beside the X: full or Mini, each window by itself": r"""
+inv[16] = 900
+""" + CAMP + r"""
+M = ForeverArmouryFishingPorthole; nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
+-- the button of a window that isn't its X: beside it, or in a porthole's other corner
+local function size(f) for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == f and k.w == 22 and k.scripts.OnClick and k.points[1][4] ~= -3 then k.scripts.OnClick(k); advance(0.4) return end end error("no button") end
+size(W); check(M:IsShown() and not W:IsShown() and C:IsShown() and not CM:IsShown(), "Fishing small, Cooking as it was")
+size(C); check(CM:IsShown() and not C:IsShown() and M:IsShown(), "both small")
+check(CM.points[1][2] == M, "side by side, not on one spot")
+size(M); check(W:IsShown() and not M:IsShown() and CM:IsShown(), "Fishing full again")
+poleOff(); check(CM:IsShown() and not M:IsShown() and not W:IsShown(), "the pole off: Cooking stays small")
+size(CM); check(C:IsShown() and not CM:IsShown() and DB.campMini == false, "and full")
+DB.shown = true; ForeverArmoury.Fishing.Toggle("fishing"); advance(0.4); check(W:IsShown(), "Fishing without a pole")
+size(W); check(M:IsShown(), "small without one too"); size(M); check(W:IsShown(), "and back")
 """,
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
@@ -1215,7 +1232,7 @@ closeCook.scripts.OnClick(closeCook); advance(0.6); check(W:IsShown() and not C:
 B.scripts.OnClick(B, "RightButton"); advance(0.6); check(C:IsShown(), "and back")
 closeFish.scripts.OnClick(closeFish); poleOff(); check(C:IsShown() and not W:IsShown(), "open with nothing to cook and no pole")
 pickTool("Cooking Buddy"); check(not C:IsShown(), "put away from the menu")
-DB.mini = true; pickTool("Cooking Buddy"); check(CM:IsShown() and not C:IsShown(), "Mini when Mini is chosen"); DB.mini = false
+DB.campMini = true; pickTool("Cooking Buddy"); check(CM:IsShown() and not C:IsShown(), "Mini when Mini is chosen"); pickTool("Cooking Buddy"); DB.campMini = false; pickTool("Cooking Buddy")
 pickTool("Cooking Buddy"); ForeverArmoury.SetPart("fishing", false)
 check(line("Fishing Buddy").state.text == "off", "a part that is off")
 pickTool("Fishing Buddy"); check(ForeverArmoury.PartOn("fishing") and W:IsShown(), "a click turns it on and opens it")

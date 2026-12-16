@@ -5,7 +5,7 @@
 - Fishing: the splash is heard with other sounds quiet, even with the game in the background, and a reel clicks softly while the line is out. Each can be turned off.
 - Fishing: the catch is priced from your own auction searches, and a log keeps each day by place.
 - A minimap icon opens every tool of the addon. Right-click it for the one used last. `/fa minimap` hides it.
-- Fishing: the Fishing and Cooking windows have an X to close them.
+- Fishing: the Fishing and Cooking windows have an X to close them and beside it a button for Mini and back, each window by itself.
 - Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, or take the pole off and the fishing key lights a fire and cooks what pays best.
 - Fishing: the Cooking window stands beside the game's Cooking page while that is open. Right-click it and choose On the Cooking page to turn that off.
 - Fishing: the Cooking window also cooks what is already in your bags, meat included. The session's catch goes first.
