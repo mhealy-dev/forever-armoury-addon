@@ -597,6 +597,18 @@ function FA.SetupOptions()
     y = y - 48
   end
 
+  if FA.Minimap then
+    local cb = CreateFrame("CheckButton", nil, options, "UICheckButtonTemplate")
+    cb:SetPoint("TOPLEFT", 16, y)
+    cb:SetChecked(FA.Minimap.Shown())
+    cb:SetScript("OnClick", function(self) FA.Minimap.Set(self:GetChecked() and true or false) end)
+    local label = options:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+    label:SetText("Minimap icon")
+    options:HookScript("OnShow", function() cb:SetChecked(FA.Minimap.Shown()) end)
+    y = y - 40
+  end
+
   --[[ The strip's settings: where its view starts (the taken points above the next, the coming points kept in view below it)
        and how big its icons are. ]]
   local heading = options:CreateFontString(nil, "OVERLAY", "GameFontNormal")

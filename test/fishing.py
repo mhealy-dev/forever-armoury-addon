@@ -703,6 +703,7 @@ def run(body, waterline=False):
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
         load(read("Campfire.lua"), "Campfire.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
+    load(read("Minimap.lua"), "Minimap.lua")("ForeverArmoury", fa)
     lua.execute(body)
     return lua
 
@@ -1065,6 +1066,36 @@ lob.scripts.OnLeave(lob); check(lob.worth.text ~= "Cook 3", "and away")
 yel.scripts.OnEnter(yel); check(yel.worth.text == "Cook 2" and yel.dish.on, "cooked anyway if you want")
 yel.scripts.OnLeave(yel)
 click(lob); check(crafted[1] == "13933x3" and not lob.dish.on, "cooking: nothing to click")
+""",
+"the X: each window closes by itself, and the minimap icon brings it back": r"""
+Minimap = CreateFrame("Frame", "TheMinimap"); Minimap.GetWidth = function() return 140 end; Minimap.GetHeight = Minimap.GetWidth
+TalentMicroButton = CreateFrame("Button", "TalentMicroButton")
+inv[16] = 900
+""" + CAMP + r"""
+local B = ForeverArmouryMinimapButton
+function line(name) B.scripts.OnClick(B, "LeftButton"); for _, r in ipairs(ForeverArmouryMinimapMenu.rows) do if r.shown and r.name.text == name then return r end end end
+function pickTool(name) local r = line(name); check(r, "the menu has " .. name); r.scripts.OnClick(r); advance(0.6) end
+readBook(); pickTool("Cooking Buddy"); check(C:IsShown() and W:IsShown(), "Cooking beside Fishing")
+check(line("Fishing").state.text == "open" and line("Ledger").state.text == "", "what is open says so")
+check(ForeverArmouryMinimapTalents.shown and ForeverArmouryMinimapTalents.clickbutton == TalentMicroButton, "the game's own Talents button under the talents line")
+fire("PLAYER_REGEN_DISABLED"); check(not ForeverArmouryMinimapTalents.shown, "away in a fight"); ForeverArmoury.Minimap.Close()
+local x = ForeverArmoury.Fishing
+local closeFish, closeCook
+for _, k in ipairs(kids) do if k.kind == "frame" and k.scripts.OnClick and k.w == 22 then if k.parent == W then closeFish = k elseif k.parent == C then closeCook = k end end end
+check(closeFish and closeCook, "an X on both")
+closeFish.scripts.OnClick(closeFish); advance(0.6)
+check(not W:IsShown() and C:IsShown(), "Fishing closed, Cooking stays")
+check(binding == "ForeverArmouryFishingCast", "the key still fishes: " .. tostring(binding))
+B.scripts.OnClick(B, "RightButton"); advance(0.6); check(W:IsShown(), "a right-click brings back the last one")
+closeCook.scripts.OnClick(closeCook); advance(0.6); check(W:IsShown() and not C:IsShown(), "Cooking closed, Fishing stays")
+B.scripts.OnClick(B, "RightButton"); advance(0.6); check(C:IsShown(), "and back")
+closeFish.scripts.OnClick(closeFish); poleOff(); check(C:IsShown() and not W:IsShown(), "open with nothing to cook and no pole")
+pickTool("Cooking Buddy"); check(not C:IsShown(), "put away from the menu")
+DB.mini = true; pickTool("Cooking Buddy"); check(CM:IsShown() and not C:IsShown(), "Mini when Mini is chosen"); DB.mini = false
+pickTool("Cooking Buddy"); ForeverArmoury.SetPart("fishing", false)
+check(line("Fishing").state.text == "off", "a part that is off")
+pickTool("Fishing"); check(ForeverArmoury.PartOn("fishing") and W:IsShown(), "a click turns it on and opens it")
+slash2 = SlashCmdList.FOREVERARMOURY; slash2("minimap"); check(not B.shown, "hidden"); slash2("minimap"); check(B.shown, "and shown")
 """,
 "cooking buddy: a game that cooks only with its Cooking window open": r"""
 inv[16] = 900

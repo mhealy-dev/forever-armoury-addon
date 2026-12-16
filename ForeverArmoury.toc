@@ -2,6 +2,7 @@
 ## Title: Forever Armoury
 ## Notes: Your Forever Armoury talent builds, leveling gear route and Legacy plans in the game: paste them in and see what's next.
 ## OptionalDeps: Auctionator
+## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## Author: Forever Armoury
 ## Version: @project-version@
 ## SavedVariables: ForeverArmouryDB
@@ -28,3 +29,4 @@ LedgerUI.lua
 Waterline.lua
 Campfire.lua
 Fishing.lua
+Minimap.lua

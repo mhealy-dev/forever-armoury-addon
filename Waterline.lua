@@ -533,6 +533,41 @@ end
        setKey(key)
        saved(field, frame)       keeps a frame's place, dragged
        place(field, frame)       puts it back there ]]
+--[[ A window's own X, in its top right corner: thin and faint, there once the mouse is on the window, bright under it.
+     rest: how much of it shows with the mouse elsewhere. ]]
+function Waterline.Close(f, rest, act)
+  local b = CreateFrame("Button", nil, f)
+  b:SetSize(22, 22); b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+  b:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
+  b:RegisterForClicks("LeftButtonUp")
+  if b.CreateLine then
+    for _, d in ipairs({ 1, -1 }) do
+      local l = b:CreateLine(nil, "OVERLAY", nil, 6)
+      l:SetTexture(TEX .. "limb"); l:SetThickness(1.8); l:SetVertexColor(1, 1, 1)
+      l:SetStartPoint("TOPLEFT", b, 7, -11 + 4 * d); l:SetEndPoint("TOPLEFT", b, 15, -11 - 4 * d)
+    end
+  end
+  local on, alpha = false, rest
+  b:SetAlpha(rest)
+  b:SetScript("OnUpdate", function(_, dt)
+    local want = on and 1 or f:IsMouseOver() and 0.65 or rest
+    if want ~= alpha then
+      alpha = want > alpha and math.min(want, alpha + dt * 5) or math.max(want, alpha - dt * 3)
+      b:SetAlpha(alpha)
+    end
+  end)
+  b:SetScript("OnEnter", function(self)
+    on = true
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Close", 1, 1, 1)
+    if FA.Minimap and FA.Minimap.Shown() then GameTooltip:AddLine("The minimap icon brings it back", 0.6, 0.6, 0.6) end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() on = false; GameTooltip:Hide() end)
+  b:SetScript("OnClick", function() on = false; GameTooltip:Hide(); act() end)
+  return b
+end
+
 function Waterline.New(api)
   local view = {}
   local time_, castAt, pulled, pullName, capturing = 0, nil, nil, nil, false
@@ -604,6 +639,7 @@ function Waterline.New(api)
   win:SetSize(W, H); win:Hide()
   movable(win, "pos")
   view.frame = win
+  view.close = Waterline.Close(win, 0.28, api.close)
   local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 15, bobX = BOB_X,
                                       angler = { x = 294, deck = 73, k = 1, from = 272, posts = { 278, 308 } } })
 
@@ -891,6 +927,7 @@ function Waterline.New(api)
     t:AddLine(mode and ("Next press: " .. NEXT_LONG[mode]) or "The fishing key does nothing now", 1, 1, 1)
     t:AddLine("Right-click for the menu", 0.6, 0.6, 0.6)
   end)
+  Waterline.Close(mini, 0, api.close)
   mini:SetScript("OnUpdate", tick)
 
   -- the log beside this one, in its colours

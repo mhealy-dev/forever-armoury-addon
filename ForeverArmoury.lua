@@ -17,6 +17,7 @@
        Ledger.lua      the account's gold and trades, written down as they happen and read back (FA.Ledger)
        LedgerUI.lua    the Ledger window: Overview, Gold and Trades
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
+       Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
      Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
      and ForeverArmouryCharDB for the character (which build it follows, whether the panel's build list is open, and the
@@ -370,6 +371,7 @@ local HELP = {
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
+  "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
@@ -429,6 +431,11 @@ SlashCmdList.FOREVERARMOURY = function(msg)
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()
     FA.Print("The panels are back beside their windows.")
+  elseif cmd == "minimap" then
+    if FA.Minimap then
+      FA.Minimap.Set(not FA.Minimap.Shown())
+      FA.Print(FA.Minimap.Shown() and "The minimap icon is shown." or "The minimap icon is hidden. /fa minimap shows it again.")
+    end
   elseif cmd == "options" or cmd == "settings" then
     if FA.OpenOptions then FA.OpenOptions() end
   elseif cmd == "debug" and rest:lower() == "nodes" then
@@ -517,6 +524,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
     if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.Fishing then FA.Fishing.Login() end
+    if FA.Minimap then FA.Minimap.Login() end
     if FA.SetupOptions then FA.SetupOptions() end
   elseif FA.Ledger and FA.Ledger.Hears(event) then
     FA.Ledger.OnEvent(event, arg1, arg2, arg3)

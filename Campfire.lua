@@ -774,6 +774,8 @@ function Campfire.New(api)
     if InCombatLockdown() or dragging then return end
     local name = over and over.name and over.name()
     local macro = over and over.part:IsShown() and not (over.name and not name) and hob.macro(name) or nil
+    -- the window's X stays above the button that takes the clicks
+    for _, x in ipairs({ camp.close, camp.mini and camp.mini.close }) do x:SetFrameStrata(macro and "HIGH" or "MEDIUM") end
     if not macro then cover:Hide() return end
     local p = over.part
     cover:SetAttribute("macrotext1", macro)
@@ -781,6 +783,7 @@ function Campfire.New(api)
     cover:SetSize(p:GetWidth() or W, p:GetHeight() or 22)
     cover:Show()
   end
+  camp.close = FA.Waterline.Close(win, 0.28, api.closeCamp)
   function camp.uncover() over, dragging = nil, nil; cover:Hide() end
   local function watch(part, name)
     part:HookScript("OnEnter", function() over = { part = part, name = name }; lay() end)
@@ -1049,6 +1052,7 @@ function Campfire.New(api)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
   watch(mini)
   shore.oven(false); camp.small.oven(false)
+  mini.close = FA.Waterline.Close(mini, 0, api.closeCamp)
   mini:SetScript("OnUpdate", tick)
   return camp
 end

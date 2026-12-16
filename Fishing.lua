@@ -1797,9 +1797,10 @@ local function boot()
     if not camp then return end
     if pole then P.campAway = nil end
     local up = on and DB.cookShown and P.waterline() and not InCombatLockdown()
-      and (P.view.frame:IsShown() or not pole and DB.shown and not P.campAway and camp.busy())
-    camp.frame:SetShown(up and not DB.mini and true or false)
-    camp.mini:SetShown(up and DB.mini and not pole and not P.view.mini:IsShown() and true or false)
+      and (P.view.frame:IsShown() or P.campOpen or not pole and DB.shown and not P.campAway and camp.busy())
+    local small = up and DB.mini and not pole and not P.view.mini:IsShown() and true or false
+    camp.mini:SetShown(small)
+    camp.frame:SetShown(up and not small and (not DB.mini or P.campOpen) and true or false)
     local ok, err = pcall(camp.draw)
     if not ok and err ~= cookErr then cookErr = err; say("the Cooking window couldn't be drawn: " .. tostring(err)) end
   end
@@ -1814,6 +1815,37 @@ local function boot()
       return "ForeverArmouryFishingKit"
     end
     return (what == "cooking" or what == "cook" or what == "kit" or what == "open") and "ForeverArmouryFishingCook" or nil
+  end
+
+  --[[ The two windows put away with their X, and opened and put away from the minimap icon. A Cooking window opened there
+       (P.campOpen) stays until it is closed, with a pole on or not and with nothing to cook too. ]]
+  local function used(which) if FA.Minimap then FA.Minimap.Used(which) end end
+  function P.closeCamp()
+    P.campOpen = nil
+    if P.view.frame:IsShown() then DB.cookShown = false else P.campAway = true end
+    used("cook"); update(); refresh()
+  end
+  function P.closeFish()
+    if P.camp and P.camp.frame:IsShown() then P.campOpen = true end         -- it closes by itself, not with this one
+    DB.shown = false; used("fishing"); show(false); update()
+  end
+  function P.showing(which)
+    if which == "cook" then
+      if P.waterline() and P.camp then return P.camp.frame:IsShown() or P.camp.mini:IsShown() end
+      return cookFrame ~= nil and cookFrame:IsShown() and P.front():IsShown()
+    end
+    return P.front():IsShown() or (P.waterline() and P.view.mini or mini):IsShown()
+  end
+  function P.flip(which)
+    local up = P.showing(which)
+    if which ~= "cook" then
+      if up then P.closeFish() else DB.shown = true; show(true); update() end
+    elseif not (P.waterline() and P.camp) then
+      DB.cookShown = not up
+      if DB.cookShown and not P.front():IsShown() then DB.shown, DB.mini = true, false; show(true) end
+      refresh()
+    elseif up then P.closeCamp()
+    else DB.cookShown, P.campAway, P.campOpen = true, nil, true; used("cook"); update(); refresh() end
   end
 
   -- What the Waterline window shows and does, and its right-click menu.
@@ -1842,7 +1874,7 @@ local function boot()
       -- pressed just now, or still being put on (a stop halfway leaves applying set)
       luring = function() return applying and (GetTime() - (water.lureAt or 0) < 1 or UnitCastingInfo ~= nil and UnitCastingInfo("player") ~= nil) end,
       clock = function(sec) return sec < 3600 and ("%d:%02d"):format(math.floor(sec / 60), sec % 60) or clock(sec) end,
-      gold = gold, itemIcon = itemIcon, say = say, step = P.step,
+      gold = gold, itemIcon = itemIcon, say = say, step = P.step, close = P.closeFish, closeCamp = P.closeCamp,
       setKey = function(k) DB.key = k; say("the fishing key is " .. k .. "."); update() end,
       saved = function(field, f) local point, _, rel, x, y = f:GetPoint(1); DB[field] = { point, rel, x, y } end,
       place = function(field, f)
@@ -1859,6 +1891,7 @@ local function boot()
       local function word(v) return v and "on" or "off" end
       local alone = P.camp and not P.view.frame:IsShown() and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
       local function cooking()
+        P.campOpen = nil
         if alone then P.campAway = true
         else
           DB.cookShown = not DB.cookShown
@@ -1878,7 +1911,11 @@ local function boot()
         { "Cooking", word(DB.cookShown), cooking }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
         { DB.mini and "Full size" or "Mini", nil, function() if alone then DB.mini = not DB.mini; update() else setMini(not DB.mini) end end },
-        { "Close", nil, function() DB.shown = false; show(false); say("closed. /fa fishing brings it back.") end },
+        { "Close", nil, function()
+          used(alone and "cook" or "fishing")
+          P.campOpen = nil; DB.shown = false; show(false)
+          say("closed. " .. (FA.Minimap and FA.Minimap.Shown() and "The minimap icon" or "/fa fishing") .. " brings it back.")
+        end },
       }
     end
     P.view = FA.Waterline.New(api)
@@ -2548,7 +2585,7 @@ local function boot()
     end
   end
 
-  return { on = turnOn, off = turnOff, command = command }
+  return { on = turnOn, off = turnOff, command = command, toggle = P.flip, showing = P.showing }
 end
 
 local part          -- what boot() answered, once the part has been started
@@ -2624,6 +2661,14 @@ function Fishing.Login()
     FA.Print("The separate ForeverArmoury Fishing addon is loaded too, so the Fishing part here stays out of its way. Its settings and session are copied: turn that addon off in the AddOns list and this part carries on from them.")
   end
   Fishing.Sync()
+end
+
+--[[ A window of this part, "fishing" or "cook": whether it is up, and opened or put away (the minimap icon's menu). ]]
+function Fishing.Showing(which) return part ~= nil and FA.PartOn("fishing") and part.showing(which) and true or false end
+function Fishing.Toggle(which)
+  if Fishing.Standalone() or not part then Fishing.Command(which == "cook" and "cook" or "") return end
+  if InCombatLockdown() and which == "cook" then FA.Print("Cooking Buddy is away in a fight.") return end
+  part.toggle(which)
 end
 
 --[[ /fa fishing <words>, with the part on. ]]

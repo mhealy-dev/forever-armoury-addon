@@ -125,6 +125,8 @@ Every action takes a key press of your own; the part only decides what the next 
 
 **Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
 
+**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing, Cooking Buddy and the settings. An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself.
+
 **Cooking Buddy.** Right-click the window and choose Cooking, or `/fa fishing cook`: the angler at a campfire, with the catch on skewers, a kind each, browning as it is cooked. In the sky: what the catch is worth with what pays cooked (Master Chef's extra dishes counted at its chance), how much of that the cooking adds, and the time left. A kind that sells for more raw is grey.
 
 - Each line starts with the icon of the dish. A gold frame and a glow mean a click starts something: on a line it cooks all of that kind, on the scene (or Mini) it does the next step, whose icon is in the sky.
@@ -225,6 +227,7 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
+- `Minimap.lua`: the minimap icon and its menu of the tools.
 - `Campfire.lua`: Cooking Buddy, the Fishing part's Cooking window: what there is to cook, the cooking, and the campfire it is drawn as.
 - `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
 - `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.
