@@ -1066,6 +1066,40 @@ local x; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and 
 check(cover.shown and cover:GetFrameLevel() > l:GetFrameLevel() and cover:GetFrameLevel() < x:GetFrameLevel(), "the secure button over the skewers and under the X: " .. cover:GetFrameLevel())
 W.scripts.OnMouseDown(W); local top = span(W); check(not cover.shown or cover:GetFrameLevel() < top, "and never over the window in front")
 """,
+"cooking buddy: beside the game's Cooking page while it is open": r"""
+inv[16] = 100; inv[17] = nil
+UIParent.GetWidth = function() return 1400 end
+""" + CAMP + r"""
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame", UIParent); ProfessionsFrame:Hide()
+local page = CreateFrame("Frame", nil, ProfessionsFrame); ProfessionsFrame.CraftingPage = page
+page.IsVisible = function() return ProfessionsFrame.shown and page.shown end
+local tab = CreateFrame("Frame", nil, ProfessionsFrame); tab.GetWidth = function() return 50 end; ProfessionsFrame.ProfessionsOverviewTab = tab
+local left = 16
+ProfessionsFrame.GetLeft = function() return left end; ProfessionsFrame.GetRight = function() return left + 673 end; ProfessionsFrame.GetTop = function() return 600 end
+C.GetWidth = function() return 320 end
+function open(id) tradeSkill = id; ProfessionsFrame:Show(); fire("TRADE_SKILL_SHOW"); advance(0.7) end
+function shut() ProfessionsFrame:Hide(); tradeSkill = nil; fire("TRADE_SKILL_CLOSE"); advance(0.3) end
+local function at() local p = C.points[1]; return p[2] == ProfessionsFrame and p[4] or nil end
+check(not C:IsShown(), "away"); open(185)
+check(C:IsShown() and at() == 56 and C.points[1][5] == 0, "beside it, past the tabs: " .. tostring(at()))
+shut(); check(not C:IsShown() and at() == nil, "and away with it")
+open(164); check(not C:IsShown(), "not for another profession"); shut()
+left = 700; open(185); check(at() == -673 - 6 - 320, "no room at the right: the left: " .. tostring(at())); left = 16; shut()
+open(185); page:Hide(); page.scripts.OnHide(page); advance(0.1); check(not C:IsShown(), "another tab of the window"); page:Show(); advance(0.1); check(C:IsShown(), "and back")
+local x; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and k.w == 22 and k.scripts.OnClick then x = k end end
+x.scripts.OnClick(x); advance(0.3); check(not C:IsShown(), "closed there"); shut(); open(185); check(C:IsShown(), "until the page is opened again")
+C.GetLeft = function() return 900 end; C.GetTop = function() return 300 end
+C.scripts.OnDragStop(C); check(at() == 900 - 689 and C.points[1][5] == -300 and not DB.campPos, "dragged: kept from the page"); shut(); open(185); check(at() == 211, "the next time too")
+C.GetLeft = function() return 750 end; C.GetTop = function() return 590 end; C.scripts.OnDragStop(C); check(at() == 56 and not DB.campPage, "let go near its place: back there")
+pick("On the Cooking page", C); check(not C:IsShown() and DB.cookPage == false, "turned off"); shut(); open(185); check(not C:IsShown(), "for good")
+ForeverArmoury.Fishing.Toggle("cook"); advance(0.3); check(C:IsShown() and not at(), "opened all the same, in its own place"); ForeverArmoury.Fishing.Toggle("cook"); advance(0.3)
+DB.cookPage = nil; DB.cookShown = false; shut()
+-- a window that was up anyway goes back to its own place
+inv[16] = 900; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1); pick("Cooking"); check(C:IsShown() and not at(), "beside the Fishing window")
+open(185); check(at() == 56, "at the page"); shut(); check(C:IsShown() and not at(), "and back beside the Fishing window")
+C_TradeSkillUI.IsTradeSkillLinked = function() return true end; local n = #DB.cookbook; cookbook = { cookbook[1] }; open(185)
+check(not at() and #DB.cookbook == n, "somebody else's Cooking is left alone")
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""

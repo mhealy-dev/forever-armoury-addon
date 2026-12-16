@@ -135,6 +135,7 @@ Every action takes a key press of your own; the part only decides what the next 
 - Dishes like Lobster Stew and Grilled Squid are cooked at an Iron Oven, an item placed beside a campfire. With one in your bags it goes down after the fire, and stands by it in the window. A kind that wants one you don't have says so, and the key leaves it for the ones it can cook.
 - What else the bags hold is there too, fish from another day and meat: anything a recipe of yours is made of, spices, drinks and herbs aside. The session's catch comes first, for the key as well. By itself the window stays up only for the catch, or a kind you clicked; open it from the minimap icon to cook from the bags.
 - A fish you have no recipe for hangs at the bottom, faint ("no recipe"), at most three kinds. Hover it for the dish, its ingredients, the Cooking skill the recipe takes, what it costs and who sells or teaches it: your side's sellers, the ones in your zone first. A recipe learned counts at once.
+- While the game's Cooking page is open the window stands beside it, pole or no pole, at the page's left when the right has no room. Drag it and it keeps that place by the page; let go near its first place and it snaps back. Its X closes it until the page is opened again; "On the Cooking page" in the menu turns this off.
 - The addon reads your recipes when the game's Cooking window is open, so open that once. Each cook takes a click or a key press of your own.
 
 With `/fa fishing look classic` Cooking is the plain window from before:
