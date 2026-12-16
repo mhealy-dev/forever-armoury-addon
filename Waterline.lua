@@ -536,7 +536,7 @@ function Waterline.New(api)
   local function shortKey()
     return (api.db().key:gsub("ALT%-", "A-"):gsub("CTRL%-", "C-"):gsub("SHIFT%-", "S-"))
   end
-  local NEXT = { bobber = "Waiting...", lure = "Lure", food = "Eat", wait = "Eating", cast = "Cast" }
+  local NEXT = { bobber = "", lure = "Lure", food = "Eat", wait = "Eating", cast = "Cast" }
   local NEXT_LONG = { bobber = "reel in", lure = "put a lure on", food = "eat fishing food", wait = "eating", cast = "cast" }
 
   -- "Click to set a key": the next key pressed is the fishing key
@@ -723,12 +723,10 @@ function Waterline.New(api)
     big:SetTextColor(1, 1, 1, s.state == "running" and 1 or 0.65)
     hour:SetText(s.elapsed > 60 and (api.gold(total / s.elapsed * 3600) .. " an hour") or "")
     view.times()
-    local line = mode == "bobber"
     nextText:SetText(capturing and "Press a key" or db.key == "" and "Click to set a key"
-      or line and NEXT[mode] or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
-    nextText:ClearAllPoints()      -- clear of the line while that is out
-    if line then nextText:SetPoint("BOTTOM", win, "TOPLEFT", 200, -(SEA - 26))
-    elseif capturing or db.key == "" then nextText:SetPoint("BOTTOM", win, "TOPLEFT", 206, -(SEA - 5))
+      or mode == "bobber" and "" or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
+    nextText:ClearAllPoints()
+    if capturing or db.key == "" then nextText:SetPoint("BOTTOM", win, "TOPLEFT", 206, -(SEA - 5))
     else nextText:SetPoint("BOTTOM", win, "TOPLEFT", 222, -(SEA - 5)) end
     nextIcon:SetShown(icon ~= nil and not capturing and db.key ~= "")
     if icon then nextIcon:SetTexture(icon) end

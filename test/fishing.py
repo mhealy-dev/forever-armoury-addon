@@ -832,13 +832,13 @@ advance(1); local rest, high = x(), y()
 check(rest > 262 and high < 50, "idle: the bobber hangs from the rod: " .. rest .. ", " .. high)
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(0.25)
 check(x() > rest, "the rod swings back first: " .. x())
-advance(2); check(shown("Waiting...") and math.abs(x() - 222) < 1 and y() > 76, "then it is in the water: " .. x() .. ", " .. y())
+advance(2); check(not shown("F: Cast") and not shown("Waiting...") and math.abs(x() - 222) < 1 and y() > 76, "then it is in the water: " .. x() .. ", " .. y())
 channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620)
 fishingLoot = true; loot = { { 6358, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}
 advance(0.4); check(x() > 226 and x() < 270 and y() > 70, "reeled along the water: " .. x() .. ", " .. y())
 advance(2); check(x() > 262 and y() < 50 and shown("F: Cast"), "and up, ready for the next")
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(2)
-pick("Mini"); check(M.text.text == "Waiting...", "in mini too: " .. tostring(M.text.text))
+pick("Mini"); check(M.text.text == "", "and Mini says nothing while the line is out: " .. tostring(M.text.text))
 """,
 "without its file the classic window is used": r"""
 inv[16] = 900
