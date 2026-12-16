@@ -103,13 +103,6 @@ class Drawing:
             o = self.raw(o, "parent")
         return a
 
-    def depth(self, o):
-        n = 0
-        while o is not None:
-            n += 1
-            o = self.raw(o, "parent")
-        return n
-
     def image(self, path):
         if path not in _images:
             f = os.path.join(self.root, *str(path).split("\\")[3:]) + ("" if str(path).endswith(".tga") else ".tga")
@@ -148,7 +141,7 @@ class Drawing:
                     if top is not None and self.key(up) == self.key(top):
                         menu = True
                     up = self.raw(up, "parent")
-                order.append(((menu, self.depth(o), self.id[self.key(self.raw(o, "parent"))] if self.depth(o) > 2 else 0, LAYERS[self.raw(o, "layer")], self.raw(o, "sub") or 0, i), o, a))
+                order.append(((menu, self.raw(self.raw(o, "parent"), "level") or 0, LAYERS[self.raw(o, "layer")], self.raw(o, "sub") or 0, i), o, a))
         order.sort(key=lambda t: t[0])
         for _, o, alpha in order:
             c = list(self.raw(o, "colour").values()) if self.raw(o, "colour") else [1, 1, 1, 1]

@@ -227,6 +227,49 @@ def edges():
     save(Image.new("RGBA", (8, 8), (255, 255, 255, 255)), "plank")
 
 
+def white(name, a, size):
+    a = a.resize(size, Image.LANCZOS)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), name)
+
+
+def campfire():
+    """The Cooking window's: the night, the ground by the fire, a flame, its glow, the pan, a star and the grill's marks."""
+    for name, stops in (("sky_night", ("#0d1430", "#2b2a4e", "#7a4350")), ("embers", ("#6e3424", "#3c2021", "#150f14"))):
+        im = Image.new("RGBA", (8, 128))
+        a, b, c = (rgb(h) for h in stops)
+        for y in range(128):
+            t = y / 127
+            p, q, u = (a, b, t / 0.65) if t < 0.65 else (b, c, (t - 0.65) / 0.35)
+            for x in range(8):
+                im.putpixel((x, y), tuple(round(i + (j - i) * u) for i, j in zip(p, q)) + (255,))
+        save(im, name)
+    k = 8
+
+    def drawn(d, w, h):
+        im = Image.new("L", (w * k, h * k))
+        for poly in path(d):
+            ImageDraw.Draw(im).polygon([(x * k, y * k) for x, y in poly], fill=255)
+        return im
+    white("flame", drawn("M8 62 C2 40 24 34 33 1 C40 26 62 38 56 62 C44 64 20 64 8 62 Z", 64, 64), (64, 64))
+    white("pan", drawn("M1 1 L6 1 C10 7 54 7 58 1 L63 1 C60 15 48 15 32 15 C16 15 4 15 1 1 Z", 64, 16), (64, 16))
+    im = Image.new("L", (128, 128))
+    for y in range(128):
+        for x in range(128):
+            im.putpixel((x, y), round(255 * max(0, 1 - math.hypot(x - 63.5, y - 63.5) / 63) ** 1.6))
+    white("glow", im, (128, 128))
+    im = Image.new("L", (32 * k, 32 * k))
+    r = lambda i: k * (4.6 if i % 2 else 15)
+    ImageDraw.Draw(im).polygon([(16 * k + math.cos(i * math.pi / 4) * r(i), 16 * k + math.sin(i * math.pi / 4) * r(i)) for i in range(8)], fill=255)
+    white("star", im, (32, 32))
+    im = Image.new("L", (64 * k, 32 * k))
+    for x in (23, 32, 41):
+        ImageDraw.Draw(im).line([((x - 2) * k, 10 * k), ((x + 2) * k, 22 * k)], fill=220, width=3 * k)
+    w = Image.new("RGB", (64, 32), rgb("#4a2412"))
+    w.putalpha(im.resize((64, 32), Image.LANCZOS))
+    save(w, "sear")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     gradient("sky_day", "#3f7f97", "#cfe0d2", 64)
@@ -243,6 +286,19 @@ def main():
           marks=((-1.4, -0.5, 0.65),))
     shape("lobster", "M-12 -3.4 L-9 0 L-12 3.4 L-8 2 L-2 2.8 C1 3.2 3 2.6 4 1.6 L8 4.2 C9 6 12 5.6 13 3.4 L10 3.6 L12.4 1.8 C10.6 1 9 1.8 8.4 2.8 L5 0.6 L5 -0.6 L8.4 -2.8 C9 -1.8 10.6 -1 12.4 -1.8 L10 -3.6 L13 -3.4 C12 -5.6 9 -6 8 -4.2 L4 -1.6 C3 -2.6 1 -3.2 -2 -2.8 L-8 -2 Z",
           marks=((-6, -2, -6, 2), (-3.4, -2.4, -3.4, 2.4), (-0.8, -2.6, -0.8, 2.6)))
+    # the angler's hat and boot: worn when you wear fishing ones
+    shape("hat", "M-13 3.4 C-10 5.4 10 5.4 13 3.4 C13 2 9 1.6 6.4 1.2 C6 -3.6 4 -5.6 0.4 -5.2 C-4 -5.6 -6 -3.6 -6.4 1.2 C-9 1.6 -13 2 -13 3.4 Z",
+          marks=((-6.2, 0.2, 6.2, 0.2), (-6.2, 0.7, 6.2, 0.7)))
+    shape("boot", "M-5 -6.4 L1 -6.4 L1.2 1 C3 1.6 6.4 2 6.6 4.4 L6.6 6.2 L-5 6.2 Z", size=(32, 32),
+          marks=((-5, -4.6, 1, -4.6), (-5, 4.8, 6.6, 4.8)))
+    # Cookie's Stirring Rod, after the game's model: a crooked stick, its handle curled up in a knob; the tip to the left
+    mid = ((-27.5, 1, .4), (-25.5, -2.6, 1.1), (-21, -3.4, 1.5), (-17, -0.2, 1.6), (-11, 0.6, 1.7), (-5.5, -0.2, 1.8), (5, 3, 2.2), (20, 3.4, 2.6))
+    edge = [(x, y - r) for x, y, r in mid] + [(x, y + r) for x, y, r in reversed(mid)]
+    shape("rod", "M" + " L".join("%g %g" % p for p in edge) + " Z M14.6 0 C14.6 -8.4 27.6 -8.4 27.6 0 C27.6 8 14.6 8 14.6 0 Z", size=(128, 32),
+          marks=[(21.1 + (0.6 + 0.42 * a) * math.cos(a), (0.6 + 0.42 * a) * math.sin(a), 0.55) for a in (i * 0.16 for i in range(58))])
+    # meat on the bone, for what a skewer holds that never swam
+    shape("meat", "M-10 0 C-10 -5.4 -4 -6.6 0 -5 C3 -3.8 4.4 -1.4 7 -1.2 L9 -1.3 C9.2 -3.6 12.4 -3.4 12 -1 C13 0 12.6 2.6 10.8 2.4 C9.8 2.6 9.2 2 9 1.3 L7 1.2 C4.4 1.4 3 3.8 0 5 C-4 6.6 -10 5.4 -10 0 Z",
+          marks=((-5, -2.4, -1, -2.9), (-6, 0.4, -1, 0.2)))
     clam()
     for name, colours in PEARLS.items():
         pearl(name, *colours)
@@ -254,6 +310,7 @@ def main():
     ring("bubble", 13, 2.2, size=32)
     waves()
     edges()
+    campfire()
     mask_box()
     if len(sys.argv) > 1:
         from fontTools.ttLib import TTFont

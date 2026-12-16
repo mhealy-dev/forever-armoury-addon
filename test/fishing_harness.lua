@@ -43,7 +43,14 @@ local function obj(name, kind, parent, layer, sub)
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
     HookScript = function(self, n, f) local old = self.scripts[n]; self.scripts[n] = function(...) if old then old(...) end; f(...) end end,
-    Show = function(self) self.shown = true end,
+    Show = function(self) local was = self.shown; self.shown = true; if not was and self.scripts.OnShow then self.scripts.OnShow(self) end end,
+    -- as in the game: a frame is one level above its parent, and its children move with it
+    GetFrameLevel = function(self) return rawget(self, "level") or 0 end,
+    SetFrameLevel = function(self, n)
+      local by = n - (rawget(self, "level") or 0)
+      self.level = n
+      for _, k in ipairs(kids) do if k.kind == "frame" and rawget(k, "parent") == self then k:SetFrameLevel(k:GetFrameLevel() + by) end end
+    end,
     Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
     IsShown = function(self) return self.shown end,
     GetStringWidth = function() return 40 end,
@@ -86,7 +93,7 @@ local function obj(name, kind, parent, layer, sub)
   }
   return setmetatable(o, { __index = function(_, k) return methods[k] or function() end end })
 end
-function CreateFrame(_, name, parent) local f = obj(name, "frame", parent); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+function CreateFrame(_, name, parent) local f = obj(name, "frame", parent); f.level = (parent and rawget(parent, "level") or 0) + 1; frames[#frames + 1] = f; if name then _G[name] = f end return f end
 UIParent, WorldFrame, GameTooltip, UIErrorsFrame = obj(), obj(), obj(), obj()
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) printed[#printed + 1] = tostring(text) end }
 standalone = false     -- whether the addon the part began as is loaded too

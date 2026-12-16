@@ -19,6 +19,7 @@ local LANES = 10                        -- kinds of catch shown; more share the 
 local FISH = 7                          -- of a kind, at most, swimming
 local BOB_X = 222                       -- where the bobber sits
 local CAST, REEL = 0.95, 1.1            -- seconds: a cast from the backswing to the splash, and the reeling in
+local PROUD = 3.2                       -- seconds a catch is held up
 local FULL_LURE = 600                   -- a lure's ten minutes: the sun's day
 
 ------------------------------------------------------------------------
@@ -93,6 +94,10 @@ local function label(parent, size, heavy, justify)
   return fs
 end
 
+-- for the Cooking window (Campfire.lua) too; Round: a shape drawn as wide as it is high
+Waterline.Label = label
+function Waterline.Round(shape) return OWN[shape] ~= nil or shape == "bubble" end
+
 ------------------------------------------------------------------------
 -- the water, drawn in the window and in the small round view
 ------------------------------------------------------------------------
@@ -108,6 +113,46 @@ function Waterline.Stage(out, cast, pulled, doing)
   end
   if pulled and pulled < REEL then return "reel", pulled / REEL end
   return doing or "idle", 0
+end
+
+-- two bones of one length from a to b, bent to one side: where the joint is
+local function joint(x0, y0, x1, y1, len, side)
+  local dx, dy = x1 - x0, y1 - y0
+  local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+  local h = math.sqrt(math.max(0, len * len - d * d / 4))
+  return (x0 + x1) / 2 - dy / d * h * side, (y0 + y1) / 2 + dx / d * h * side
+end
+local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
+  local dx, dy = x1 - x0, y1 - y0
+  local d = math.sqrt(dx * dx + dy * dy)
+  local s = d > len * 2 and len * 2 / d or 1
+  return x0 + dx * s, y0 + dy * s
+end
+Waterline.Joint, Waterline.Reach = joint, reach
+
+--[[ What the figure wears, here and at the campfire: a hat and boots while you wear ones that add to Fishing.
+     Waterline.worn() says which: hat, boots (Fishing.lua's). The figure looks to the left. ]]
+Waterline.worn = function() return false, false end
+Waterline.rod = function() return false end      -- Cookie's Stirring Rod equipped: the cook's stick
+function Waterline.Dress(f, tex, k)
+  local hat, boots = tex("hat", "BORDER", 4), { tex("boot", "BORDER", 3), tex("boot", "BORDER", 3) }
+  hat:SetVertexColor(0.86, 0.68, 0.38); hat:SetSize(18 * k, 9 * k); hat:Hide()
+  for _, b in ipairs(boots) do b:SetVertexColor(0.66, 0.43, 0.22); b:SetSize(9 * k, 9 * k); b:SetTexCoord(1, 0, 0, 1); b:Hide() end
+  local d = {}
+  -- the middle of the head, in pixels from the frame's top left, and the body's lean
+  function d.head(x, y, lean)
+    d.hat, d.boots = Waterline.worn()
+    hat:SetShown(d.hat and true or false)
+    if not d.hat then return end
+    hat:ClearAllPoints(); hat:SetPoint("CENTER", f, "TOPLEFT", x, -(y - 4.1 * k))
+    if hat.SetRotation then hat:SetRotation(math.rad(math.max(-14, math.min(14, (lean or 0) * 1.6)))) end
+  end
+  function d.foot(i, x, y)
+    local b = boots[i]
+    b:SetShown(d.boots and true or false)
+    if d.boots then b:ClearAllPoints(); b:SetPoint("CENTER", f, "TOPLEFT", x - 0.9 * k, -(y - 2.4 * k)) end
+  end
+  return d
 end
 
 --[[ The angler: a stick figure on a jetty at the right, facing the water. Measured from between the feet, x towards the
@@ -149,6 +194,7 @@ local function angler(f, tex, o)
   plank:SetPoint("TOPLEFT", o.from, -deck); plank:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -(deck + math.max(2, 3 * k)))
   plank:SetVertexColor(INK[1], INK[2], INK[3])
   local head = tex("disc", "BORDER", 2)
+  local dress = Waterline.Dress(f, tex, k)
   head:SetSize(10 * k, 10 * k); head:SetVertexColor(INK[1], INK[2], INK[3])
 
   -- a limb: a line with a round end, so that a bent knee or elbow has no gap
@@ -168,21 +214,20 @@ local function angler(f, tex, o)
     if l.dot then l.dot:ClearAllPoints(); l.dot:SetPoint("CENTER", f, "TOPLEFT", bx, -by) end
     return l
   end
-  -- two bones of one length from a to b, bent to one side: where the joint is
-  local function joint(x0, y0, x1, y1, len, side)
-    local dx, dy = x1 - x0, y1 - y0
-    local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-    local h = math.sqrt(math.max(0, len * len - d * d / 4))
-    return (x0 + x1) / 2 - dy / d * h * side, (y0 + y1) / 2 + dx / d * h * side
+  -- what he holds up: its shape, colour and width (twice its height, or as wide as high when round)
+  local shine, prize = tex("glow", "BORDER", 1), tex("fish", "BORDER", 5)
+  shine:SetVertexColor(1, 0.86, 0.45); shine:Hide(); prize:Hide()
+  local prizeW, round = 24, false
+  function a.prize(shape, c, w, isRound)
+    prize:SetTexture(TEX .. shape); prize:SetVertexColor(c[1], c[2], c[3])
+    prizeW, round = w * k, isRound
+    prize:SetSize(prizeW, round and prizeW or prizeW / 2)
+    if prize.SetRotation then prize:SetRotation(round and 0 or 1.45) end
+    shine:SetSize(prizeW * 2.4, prizeW * 2.4)
   end
-  local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
-    local dx, dy = x1 - x0, y1 - y0
-    local d = math.sqrt(dx * dx + dy * dy)
-    local s = d > len * 2 and len * 2 / d or 1
-    return x0 + dx * s, y0 + dy * s
-  end
-
-  function a.move(t, dt, stage, q, pole)
+  -- up: how far a catch is held out to be seen, 0 to 1
+  function a.move(t, dt, stage, q, pole, up)
+    up = up or 0
     local name = stage
     if stage == "cast" then name = q < 0.36 and "back" or q < 0.72 and "throw" or "wait" end
     local to, rate = POSES[name], math.min(1, dt * RATE[name])
@@ -191,7 +236,7 @@ local function angler(f, tex, o)
     if stage ~= doing then doing, since0 = stage, t end
     local at0 = t - since0                               -- how long this has been going on
     local busy = stage == "cast" or stage == "reel"
-    local hands = busy or stage == "lure" or stage == "eat"
+    local hands = busy or stage == "lure" or stage == "eat" or up > 0
     -- down on the jetty with the legs out, and up again
     local sit = stage == "eat"
     if sit or feet[1] > -2.8 then
@@ -243,6 +288,7 @@ local function angler(f, tex, o)
       bite = bite * bite * (3 - 2 * bite)
       headY = headY - 0.6 * bite + (round > 0.45 and math.sin(at0 * 15) * 0.45 or 0)
     end
+    lean, headX, headY = lean - 1.6 * up, headX - 1.4 * up, headY + (0.6 + math.sin(t * 5) * 0.4) * up      -- he looks at it
     if stage == "reel" then rod = rod + math.sin(q * 19) * 7; lean = lean - math.sin(q * 19) end
     hy = hy + breath * 0.7
     n = 0
@@ -253,10 +299,12 @@ local function angler(f, tex, o)
       local up = 0.6 + (does == "step" and stepTo[1] == i and lift or i == 2 and toe or 0)
       local kx, ky = joint(hipX, hipY, foot, up, LEG, 1)
       limb(hipX, hipY, kx, ky, thick); limb(kx, ky, foot, up, thick)
+      dress.foot(i, at(foot, up))
     end
     limb(hipX, hipY, neckX, neckY, thick)
     local hdX, hdY = at(neckX + lean * 0.15 + 0.6 + headX, neckY + 5 + headY + breath * 0.2)
     head:ClearAllPoints(); head:SetPoint("CENTER", f, "TOPLEFT", hdX, -hdY)
+    dress.head(hdX, hdY, lean)
 
     -- both hands on the rod; without one they hang. Reeling, the near hand turns the reel.
     local c, s = math.cos(math.rad(rod)), math.sin(math.rad(rod))
@@ -272,9 +320,16 @@ local function angler(f, tex, o)
     if stage == "lure" then
       nx = mix(-2.5, 8.5 + math.cos(t * 9) * 0.8, took); ny = mix(hipY + 1, shY - 3.5 + math.sin(t * 9) * 0.8, took)
     elseif sit then nx = mix(4, neckX + headX + 3.6, bite); ny = mix(hipY + 4, neckY + 3.6 + headY, bite) end
+    nx, ny = mix(nx, shX - 12, up), mix(ny, shY + 5.5 + math.sin(t * 5) * 0.5 * up, up)
     nx, ny = reach(shX, shY, nx, ny, ARM)
     a.handX, a.handY = at(nx, ny)
     a.took = took
+    prize:SetShown(up > 0.05); shine:SetShown(up > 0.05)
+    if up > 0.05 then
+      local y = a.handY + (round and -prizeW * 0.3 or prizeW * 0.42)      -- by the mouth, hanging; a round one on the palm
+      prize:SetAlpha(math.min(1, up * 1.6)); shine:SetAlpha((0.5 + 0.15 * math.sin(t * 4)) * up)
+      for _, x in ipairs({ prize, shine }) do x:ClearAllPoints(); x:SetPoint("CENTER", f, "TOPLEFT", a.handX + (round and 0 or 1.5 * k), -y) end
+    end
     dab:SetShown(stage == "lure" and at0 > 0.3 or sit and at0 > 0.6)
     if stage == "lure" or sit then
       local left = sit and 1 - math.floor((at0 % 10.4) / 2.6 + 0.55) * 0.2 or 0.75       -- four bites to a piece
@@ -373,14 +428,14 @@ local function scene(f, w, h, sea, o)
   -- one moment: t the clock, dt since the last, what the angler is doing and how far through it, and whether a pole is on
   local wasPole
   local swing, speed, lastTip = 0, 0, nil        -- the bobber, hanging: how far out of plumb, and its speed
-  function s.move(t, dt, stage, q, pole)
+  function s.move(t, dt, stage, q, pole, up)
     s.scroll = (s.scroll + dt * 0.035) % 1
     local a = s.scroll
     for _, x in ipairs({ s.front.body, s.front.light }) do x:SetTexCoord(a, a + s.front.span, 0, 1) end
     local b = (1.37 - a * 2) % 1
     for _, x in ipairs({ s.back.body, s.back.light }) do x:SetTexCoord(b, b + s.back.span, 0, 1) end
     pole = pole or stage ~= "idle"
-    s.angler.move(t, dt, stage, q, pole)
+    s.angler.move(t, dt, stage, q, pole, up)
     if pole ~= wasPole then
       wasPole = pole
       s.bobber:SetShown(pole)
@@ -528,6 +583,57 @@ end
        setKey(key)
        saved(field, frame)       keeps a frame's place, dragged
        place(field, frame)       puts it back there ]]
+--[[ A window's own X, in its top right corner: thin and faint, there once the mouse is on the window, bright under it.
+     rest: how much of it shows with the mouse elsewhere. ]]
+local function corner(f, rest, act, strokes, point, x)
+  local b = CreateFrame("Button", nil, f)
+  b:SetSize(22, 22); b:SetPoint(point, f, point, x, -3)
+  b:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
+  b:RegisterForClicks("LeftButtonUp")
+  if b.CreateLine then
+    for _, s in ipairs(strokes) do
+      local l = b:CreateLine(nil, "OVERLAY", nil, 6)
+      l:SetTexture(TEX .. "limb"); l:SetThickness(strokes.thick); l:SetVertexColor(1, 1, 1)
+      l:SetStartPoint("TOPLEFT", b, s[1], -s[2]); l:SetEndPoint("TOPLEFT", b, s[3], -s[4])
+    end
+  end
+  local on, alpha = false, rest
+  b:SetAlpha(rest)
+  b:SetScript("OnUpdate", function(_, dt)
+    local want = on and 1 or f:IsMouseOver() and 0.65 or rest
+    if want ~= alpha then
+      alpha = want > alpha and math.min(want, alpha + dt * 5) or math.max(want, alpha - dt * 3)
+      b:SetAlpha(alpha)
+    end
+  end)
+  b:SetScript("OnEnter", function() on = true; GameTooltip:Hide() end)      -- the window's own, if it is still up
+  b:SetScript("OnLeave", function() on = false end)
+  b:SetScript("OnClick", function() on = false; act() end)
+  return b
+end
+function Waterline.Close(f, rest, act)
+  return corner(f, rest, act, { thick = 1.8, { 7, 7, 15, 15 }, { 7, 15, 15, 7 } }, "TOPRIGHT", -3)
+end
+-- The one beside it, as a program's window has it: two squares make the window Mini, one square makes Mini the window.
+function Waterline.Size(f, rest, act, small)
+  if small then
+    return corner(f, rest, act, { thick = 1.6, { 7, 7, 15, 7 }, { 15, 7, 15, 15 }, { 15, 15, 7, 15 }, { 7, 15, 7, 7 } }, "TOPLEFT", 3)
+  end
+  return corner(f, rest, act, { thick = 1.6, { 6, 9.5, 12.5, 9.5 }, { 12.5, 9.5, 12.5, 16 }, { 12.5, 16, 6, 16 }, { 6, 16, 6, 9.5 },
+                                { 9, 6.5, 15.5, 6.5 }, { 15.5, 6.5, 15.5, 13 }, { 9, 6.5, 9, 9 }, { 15.5, 13, 13, 13 } }, "TOPRIGHT", -25)
+end
+
+--[[ The windows and the portholes, the one behind first. Windows on one level are drawn as one, all their backgrounds
+     and then all their text; so each has levels of its own, and the one shown or clicked last is in front. ]]
+local stack = {}
+function Waterline.Front(f)
+  if stack[#stack] == f then return end
+  for i = #stack, 1, -1 do if stack[i] == f then table.remove(stack, i) end end
+  stack[#stack + 1] = f
+  for i, w in ipairs(stack) do w:SetFrameLevel(i * 40) end       -- the X is the highest in a window, 30 up
+  for _, w in ipairs(stack) do local moved = rawget(w, "restacked"); if moved then moved() end end
+end
+
 function Waterline.New(api)
   local view = {}
   local time_, castAt, pulled, pullName, capturing = 0, nil, nil, nil, false
@@ -568,11 +674,13 @@ function Waterline.New(api)
   -- a frame you can drag by any part of it and right-click anywhere
   local function movable(f, field)
     f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true); f:SetMovable(true)
+    Waterline.Front(f)
+    f:HookScript("OnShow", Waterline.Front)
     f.handle = function(part, click)
       part:EnableMouse(true); part:RegisterForDrag("LeftButton")
       part:SetScript("OnDragStart", function() GameTooltip:Hide(); f.dragged = true; f:StartMoving() end)
       part:SetScript("OnDragStop", function() f:StopMovingOrSizing(); api.saved(field, f) end)
-      part:SetScript("OnMouseDown", function() f.dragged = false end)
+      part:SetScript("OnMouseDown", function() f.dragged = false; Waterline.Front(f) end)
       part:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then openMenu() elseif not f.dragged and click then click() end
       end)
@@ -590,10 +698,17 @@ function Waterline.New(api)
   end
   local function pair(t, a, b) t:AddDoubleLine(a, b, 0.7, 0.8, 0.82, 1, 1, 1) end
 
+  -- for the Cooking window
+  view.movable, view.tip, view.shortKey = movable, tip, shortKey
+  function view.capturing() return capturing end
+  view.menu = openMenu
+
   local win = CreateFrame("Frame", "ForeverArmouryFishingWaterline", UIParent)
   win:SetSize(W, H); win:Hide()
   movable(win, "pos")
   view.frame = win
+  view.size = Waterline.Size(win, 0.28, api.resize)
+  view.close = Waterline.Close(win, 0.28, api.close)
   local sea = scene(win, W, H, SEA, { mask = TEX .. "mask_box", sun = 24, sunX = W / 2, sunTop = 18, bobber = 15, bobX = BOB_X,
                                       angler = { x = 294, deck = 73, k = 1, from = 272, posts = { 278, 308 } } })
 
@@ -683,6 +798,7 @@ function Waterline.New(api)
     return f
   end
 
+  local proudFor, proudUp = 0, 0             -- how long he still holds a catch up, and how far it is up
   local leap = { tex = sea.tex("fish", "ARTWORK", 5) }
   leap.tex:Hide()
 
@@ -779,7 +895,14 @@ function Waterline.New(api)
   end
 
   -- A fish landed (its name) or lost (nil): the angler reels in, and what was caught comes in on the line.
-  function view.strike(name)
+  -- proud: the catch to hold up after that, as a session's fish ({ link }), or nil.
+  function view.strike(name, proud)
+    if proud then
+      local shape, c, large = Waterline.Looks(api.looks(proud))
+      local own = OWN[shape] or shape == "bubble" and 13
+      for _, a in ipairs({ sea.angler, view.small.angler }) do a.prize(shape, c, own and own * 0.75 or 24 * large, own and true or false) end
+      proudFor = PROUD
+    end
     if not pulled or time_ - pulled > 0.5 then pulled = time_ end      -- the line coming in has started it already
     pullName = name
     local f = name and api.session().fish[name]
@@ -808,9 +931,14 @@ function Waterline.New(api)
     elseif not now and time_ > doneAt then doing = nil end
     local stage, q = Waterline.Stage(out, castAt and time_ - castAt, pulled and time_ - pulled, doing)
     local pole = api.hasPole()
-    if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole) end
+    -- held up while nothing else is in hand: a cast in between puts it off, so that it is seen however fast you fish
+    local holds = proudFor > 0 and pole and (stage == "idle" or stage == "wait")
+    if holds then proudFor = proudFor - dt end
+    proudUp = math.max(0, math.min(1, proudUp + (holds and 4 or -5) * dt))
+    local up = proudUp * proudUp * (3 - 2 * proudUp)
+    if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole, up) end
     if not win:IsShown() then return end
-    sea.move(time_, dt, stage, q, pole)
+    sea.move(time_, dt, stage, q, pole, up)
     local quiet = (stage == "reel" or stage == "cast") and 0 or 1
     nextText:SetAlpha(quiet); nextIcon:SetAlpha(quiet)
     for i = 1, shown do
@@ -881,9 +1009,11 @@ function Waterline.New(api)
     t:AddLine(mode and ("Next press: " .. NEXT_LONG[mode]) or "The fishing key does nothing now", 1, 1, 1)
     t:AddLine("Right-click for the menu", 0.6, 0.6, 0.6)
   end)
+  view.grow = Waterline.Size(mini, 0, api.resize, true)
+  Waterline.Close(mini, 0, api.close)
   mini:SetScript("OnUpdate", tick)
 
-  -- the Cooking window and the log beside this one, in its colours
+  -- the log beside this one, in its colours
   function view.skin(f)
     if not f.SetBackdrop then return end
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })

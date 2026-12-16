@@ -3,7 +3,18 @@
 ## Unreleased
 - Fishing has a new window, drawn as water: an angler on the jetty puts on lures, eats, casts and reels in with you, and what you caught swims below. Mini is a small round version. /fa fishing look classic brings the old window back.
 - Fishing: the splash is heard with other sounds quiet, even with the game in the background, and a reel clicks softly while the line is out. Each can be turned off.
-- Fishing: the catch is priced from your own auction searches, a Cooking window shows what it is worth cooked, and a log keeps each day by place.
+- Fishing: the catch is priced from your own auction searches, and a log keeps each day by place.
+- A minimap icon opens every tool of the addon. Right-click it for the one used last. `/fa minimap` hides it.
+- Fishing: the Fishing and Cooking windows have an X to close them and beside it a button for Mini and back, each window by itself.
+- Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, or take the pole off and the fishing key lights a fire and cooks what pays best.
+- Fishing: the Cooking window stands beside the game's Cooking page while that is open. Right-click it and choose On the Cooking page to turn that off.
+- Fishing: the Cooking window also cooks what is already in your bags, meat included. The session's catch goes first.
+- Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for the ingredients and who sells or teaches the recipe.
+- Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
+- Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
+- Cooking: with Cookie's Stirring Rod equipped, the cook stirs with it.
+- Fishing: the angler wears a fishing hat and fishing boots while you do.
+- Fishing: each of your characters has its own list of Cooking recipes.
 - Gold mailed between your characters is no longer counted as spent and earned when the game asks you to confirm the letter first (the Accept with a countdown). Mail already recorded is corrected.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.

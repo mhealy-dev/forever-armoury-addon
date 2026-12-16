@@ -108,7 +108,7 @@ Fishing is a part that is off until you turn it on: `/fa fishing on`, or its swi
 
 Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
 
-**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off; on the right, what the key does next. An angler on the jetty does what your line does: stands idle, puts a lure on, sits down to eat, casts, waits, and reels in what you caught. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. Mini is a small round porthole of the same.
+**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off; on the right, what the key does next. An angler on the jetty does what your line does: stands idle, puts a lure on, sits down to eat, casts, waits, and reels in what you caught. The first catch ever of a kind, and one worth more than any before, he holds up for a moment. While you wear a hat or boots that add to Fishing, he does too, here and at the campfire. With Cookie's Stirring Rod equipped, that is the stick he holds at the fire and stirs the pan with. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. Mini is a small round porthole of the same.
 
 **The classic window**, the one before it, is still there: `/fa fishing look classic`, and `/fa fishing look waterline` to come back. It shows with a fishing pole on:
 
@@ -125,7 +125,22 @@ Every action takes a key press of your own; the part only decides what the next 
 
 **Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
 
-**Cooking.** The window's **Cook** button opens the Cooking window (first beside the Fishing window; drag it anywhere and it stays there, close it with its X). It is slim: your Master Chef rank and its chance of an extra dish (from the Legacy tree and the perk's own tooltip), then one line for each kind of fish you can cook: its icon, the dishes to expect (Master Chef's extras counted at its chance) and what they fetch, in short gold (56.5g). Green: cooking pays; red: it sells for more raw; grey: the dish has no auction price yet. Hover a line for the dish and the raw price. At the bottom, just two things: the catch's worth (~56.5g) cooking what pays and selling the rest raw, and the time to cook it with the fastest cooking gear you have (worn or in your bags, read from its tooltip, such as a stirring rod). Hover it for the raw total, the number of cooks, the gear and gold an hour with the cooking time counted. Each kind is cooked by your recipe that makes the most of it, the recipe's other reagents taken off at their price. Your recipes and their cook times are read when you open your Cooking window, so open it once; a cook you make times that recipe for real.
+**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing Buddy, Cooking Buddy and the settings. An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself. The button beside the X makes the window Mini; on Mini it is in the top left corner and brings the window back. Fishing and Cooking each keep their own size.
+
+**Cooking Buddy.** Right-click the window and choose Cooking, or `/fa fishing cook`: the angler at a campfire, with the catch on skewers, a kind each, browning as it is cooked. In the sky: what the catch is worth with what pays cooked (Master Chef's extra dishes counted at its chance), how much of that the cooking adds, and the time left. A kind that sells for more raw is grey.
+
+- Each line starts with the icon of the dish. A gold frame and a glow mean a click starts something: on a line it cooks all of that kind, on the scene (or Mini) it does the next step, whose icon is in the sky.
+- Click a fish to cook all of that kind you have, as far as the materials go. What a kind is short of is at the end of its skewer; hover it for the dish and its ingredients, have and need, and hover the worth for all that is still needed.
+- With the pole off the window stays up while there is something to cook, and the fishing key does the next thing: makes a Basic Campfire Kit from Simple Wood if you have no kit, lights the fire (then click the ground beside you), places the oven, and cooks what pays best. Close it from its menu to have the key back. The key lights no fire in an inn or a city.
+- Dishes like Lobster Stew and Grilled Squid are cooked at an Iron Oven, an item placed beside a campfire. With one in your bags it goes down after the fire, and stands by it in the window. A kind that wants one you don't have says so, and the key leaves it for the ones it can cook.
+- What else the bags hold is there too, fish from another day and meat: anything a recipe of yours is made of, spices, drinks and herbs aside. The session's catch comes first, for the key as well. By itself the window stays up only for the catch, or a kind you clicked; open it from the minimap icon to cook from the bags.
+- A fish you have no recipe for hangs at the bottom, faint ("no recipe"), at most three kinds. Hover it for the dish, its ingredients, the Cooking skill the recipe takes, what it costs and who sells or teaches it: your side's sellers, the ones in your zone first. A recipe learned counts at once.
+- While the game's Cooking page is open the window stands beside it, pole or no pole, at the page's left when the right has no room. Drag it and it keeps that place by the page; let go near its first place and it snaps back. Its X closes it until the page is opened again; "On the Cooking page" in the menu turns this off.
+- The addon reads your recipes when the game's Cooking window is open, so open that once. Each cook takes a click or a key press of your own.
+
+With `/fa fishing look classic` Cooking is the plain window from before:
+
+**Cooking, classic.** The window's **Cook** button opens the Cooking window (first beside the Fishing window; drag it anywhere and it stays there, close it with its X). It is slim: your Master Chef rank and its chance of an extra dish (from the Legacy tree and the perk's own tooltip), then one line for each kind of fish you can cook: its icon, the dishes to expect (Master Chef's extras counted at its chance) and what they fetch, in short gold (56.5g). Green: cooking pays; red: it sells for more raw; grey: the dish has no auction price yet. Hover a line for the dish and the raw price. At the bottom, just two things: the catch's worth (~56.5g) cooking what pays and selling the rest raw, and the time to cook it with the fastest cooking gear you have (worn or in your bags, read from its tooltip, such as a stirring rod). Hover it for the raw total, the number of cooks, the gear and gold an hour with the cooking time counted. Each kind is cooked by your recipe that makes the most of it, the recipe's other reagents taken off at their price. Your recipes and their cook times are read when you open your Cooking window, so open it once; a cook you make times that recipe for real.
 
 **Luremaster.** Under the skill, the window shows your Luremaster rank and its chance of an extra fish with a lure on, and how often this session's catches with a lure on actually brought in two or more fish in all.
 
@@ -156,6 +171,7 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
 | `/fa fishing look waterline` / `classic` | which window |
+| `/fa fishing cook` | the Cooking window |
 | `/fa fishing start` / `stop` / `reset` | the session |
 | `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |
 
@@ -205,6 +221,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `TalentUI.lua`: the build's side of the strip and the panel beside the talent window, Apply's confirm, the import box, the settings page.
 - `GearCode.lua`: the gear route code, read and written.
 - `Data/Routes.lua`: the leveling gear routes the addon ships, written by `tools/routes.py` from the site's route files.
+- `Data/Recipes.lua`: the recipes for fish and clams and where each is learned, written by `tools/recipes.py` from the site's profession files.
+- `tools/recipes.py`: writes `Data/Recipes.lua` (`python tools/recipes.py --site PATH`); not part of the release zip.
 - `tools/routes.py`: writes `Data/Routes.lua`; not part of the release zip.
 - `Gear.lua`: the shipped and the saved gear routes, the character's route (its side and spec), what it wears and carries, and the next pieces at its level (`FA.Gear.Plan`).
 - `GearUI.lua`: the panel beside the character window.
@@ -214,6 +232,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
+- `Minimap.lua`: the minimap icon and its menu of the tools.
+- `Campfire.lua`: Cooking Buddy, the Fishing part's Cooking window: what there is to cook, the cooking, and the campfire it is drawn as.
 - `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
 - `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.
 - `test/fishing.py`, `test/fishing_harness.lua`: the Fishing part's checks, against a game stub of their own. `python test/run.py` runs them with the rest.
