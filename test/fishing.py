@@ -1184,6 +1184,62 @@ local i = M.go.icon.points[1]
 top = 64 - i[5] - (M.go.icon.h or 18) / 2 - 2
 check(lowest > 0 and top > lowest + 4, "the fire down to " .. lowest .. ", the icon from " .. top)
 """,
+"the angler's pole looks like the one you have on": "inv[16] = 900\n" + WATER + r"""
+DB.gear = false
+local own, plain
+for _, k in ipairs(kids) do if k.parent == W and k.w == 46 and k.h == 11.5 then own = k end end
+check(own, "there is one to show"); if not own then return end
+inv[16] = 900; advance(0.2); check(not own.shown, "a plain pole is the plain line")
+for id, look in pairs({ [6366] = "darkwood", [6367] = "iron", [19022] = "pagle", [19970] = "arcanite" }) do
+  items[id] = items[id] or { look, "INVTYPE_2HWEAPON", 2, 20, {} }
+  inv[16] = id; advance(0.2); check(own.shown and own.texture:find("pole_" .. look, 1, true), look .. ": " .. tostring(own.texture))
+end
+inv[16] = 900; advance(0.2); check(not own.shown, "and plain again")
+""",
+"cooking buddy: only the icon takes the click, the rest of the window is to drag it by": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff(); advance(1)
+local sky, hit, mini
+for _, k in ipairs(kids) do
+  if k.kind == "frame" then
+    if k.parent == C and k.w and k.w > 118 and k.points[1] and k.points[1][2] == 118 then sky = k end
+    if k.w == 28 and k.h == 28 then hit = k elseif k.w == 22 and k.h == 22 and k.parent == CM then mini = k end
+  end
+end
+check(sky and hit and mini, "the sky, the icon and Mini's icon")
+click(sky); click(CM); check(#crafted == 0, "a click beside it cooks nothing")
+local moved = 0; C.StartMoving = function() moved = moved + 1 end
+for _, part in ipairs({ sky, hit }) do part.scripts.OnMouseDown(part); part.scripts.OnDragStart(part); part.scripts.OnMouseUp(part, "LeftButton") end
+check(moved == 2 and #crafted == 0, "both drag the window, and a drag is no click: " .. moved)
+check(hit.shown and over(sky):find("Click the icon", 1, true), "the sky says where: " .. tipText())
+click(hit); check(#crafted == 1, "the icon cooks: " .. #crafted)
+""",
+"the menu stays open on what is on or off, and shows the change": "inv[16] = 900\n" + WATER + r"""
+local away
+local function hit(label) local r = menuLine(label); check(r, "the menu has " .. label); r.scripts.OnClick(r) end
+local function says(label) return menuLine(label).right:GetText() end
+rightClick(W); away = ForeverArmouryFishingMenu.parent; check(away:IsShown(), "open")
+for _, label in ipairs({ "Lure", "Food", "Splash", "Line sound", "On the Cooking page", "Cooking", "Log" }) do
+  local was = says(label); hit(label); advance(0.5)
+  check(away:IsShown() and says(label) ~= was and (says(label) == "on" or says(label) == "off"), label .. " changed and the menu is still there: " .. was .. " to " .. tostring(says(label)))
+  hit(label); advance(0.5); check(away:IsShown() and says(label) == was, label .. " and back")
+end
+hit("Reset"); check(not away:IsShown(), "a thing it does closes it")
+""",
+"the menu, with only the Cooking window there": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff(); advance(1)
+W:Hide(); DB.shown = false; advance(0.6)
+if C:IsShown() and not W:IsShown() then
+  rightClick(C); check(menuLine("Cooking").right:GetText() == "on", "Cooking is there, so it is on")
+  menuLine("Cooking").scripts.OnClick(menuLine("Cooking")); advance(1)
+  check(not C:IsShown() and menuLine("Cooking").right:GetText() == "off" and ForeverArmouryFishingMenu.parent:IsShown(), "off, and the menu is still there")
+  menuLine("Cooking").scripts.OnClick(menuLine("Cooking")); advance(1)
+  check(C:IsShown() and menuLine("Cooking").right:GetText() == "on", "and on again")
+else error("the scene isn't set: " .. tostring(C:IsShown()) .. tostring(W:IsShown())) end
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""

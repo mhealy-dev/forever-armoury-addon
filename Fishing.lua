@@ -263,6 +263,7 @@ local function boot()
     end
     if FA.Waterline then
       FA.Waterline.worn = function() return wornFor(1), wornFor(8) end
+      FA.Waterline.pole = function() return GetInventoryItemID("player", 16) end
       FA.Waterline.rod = function() return GetInventoryItemID("player", 18) == 5198 end      -- a wand
     end
   end
@@ -1988,14 +1989,14 @@ local function boot()
     function api.items(capture)
       local s = S()
       local function word(v) return v and "on" or "off" end
-      local alone = P.camp and not P.view.frame:IsShown() and not P.view.mini:IsShown() and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
+      local fishing = P.view.frame:IsShown() or P.view.mini:IsShown()
+      local camp = P.camp and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
+      local alone = camp and not fishing
       local function cooking()
         if P.docked then P.closeCamp() return end
-        P.campOpen = nil
-        if alone then P.campAway = true
-        else
-          DB.cookShown = not DB.cookShown
-        end
+        if fishing then P.campOpen = nil; DB.cookShown = not DB.cookShown
+        elseif camp then P.campOpen = nil; P.campAway = true
+        else P.campOpen = true; P.campAway = nil; DB.cookShown = true end
         update(); refresh()
       end
       local function open(field) return function() DB[field] = not DB[field]; if DB.mini then setMini(false) end; refresh() end end
@@ -2007,7 +2008,7 @@ local function boot()
         { hasPole() and DB.worn and "Put your own gear back" or "Put fishing gear on", nil, function() gearToggle() end }, false,
         { "Splash", word(DB.splash), function() setSplash(not DB.splash) end },
         { "Line sound", word(DB.water), function() water.set(not DB.water) end }, false,
-        { "Cooking", word(DB.cookShown or P.docked), cooking },
+        { "Cooking", word(P.docked or alone or fishing and DB.cookShown), cooking },
         { "On the Cooking page", word(DB.cookPage ~= false), function() DB.cookPage = DB.cookPage == false; P.pageAway = nil; update() end }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
         { (alone and P.campSmall() or not alone and DB.mini) and "Full size" or "Mini", nil, alone and P.campResize or api.resize },

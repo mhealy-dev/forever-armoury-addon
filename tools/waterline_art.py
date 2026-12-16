@@ -87,6 +87,43 @@ def shape(name, d, size=(64, 32), scale=2.25, marks=()):
     save(im, name)
 
 
+def pole(name, body, wrap, band, bow=3.2, bands=(0.18, 0.36, 0.56), twigs=(), reel=None):
+    """A fishing pole after its icon: bowed, thick at the end in the hand with cloth wound round it. The tip is at the left
+    end, the butt at the right, both on the middle line, 43 units apart (what the angler's rod measures)."""
+    n, w, h = 8, 128, 32
+    k = w * n / 46
+    at = lambda x, y: (w * n / 2 + x * k, h * n / 2 + y * k)
+    curve = lambda u: (-21.5 + 43 * u, -4 * bow * u ** 0.8 * (1 - u))        # u: 0 the tip, 1 the butt
+    half = lambda u: 0.36 + 0.84 * u ** 0.9
+    im = Image.new("RGBA", (w * n, h * n), tuple(body) + (0,))
+    dr = ImageDraw.Draw(im)
+    lit = lambda c, f: tuple(min(255, round(v * f)) for v in c) + (255,)
+
+    def stretch(a, b, c, fat=1.0):                          # a length of it, lit from above
+        us = [a + (b - a) * i / 24 for i in range(25)]
+        for j in range(8):
+            lo, hi = -1 + j / 4, -1 + (j + 1.2) / 4
+            edge = [at(curve(u)[0], curve(u)[1] + half(u) * fat * lo) for u in us]
+            edge += [at(curve(u)[0], curve(u)[1] + half(u) * fat * min(1, hi)) for u in reversed(us)]
+            dr.polygon(edge, fill=lit(c, 1.18 - 0.075 * j))
+    for u, dx, dy in twigs:
+        x, y = curve(u)
+        dr.polygon([at(x - 0.8, y), at(x + dx, y + dy), at(x + 0.8, y)], fill=lit(body, 0.95))
+    stretch(0, 1, body)
+    for u in bands:
+        stretch(u - 0.014, u + 0.014, band, 1.35)
+    if reel:
+        x, y = curve(0.66)
+        for r, c in ((1.9, lit(reel, 0.75)), (1.4, lit(reel, 1.1)), (0.6, lit(reel, 0.5))):
+            (cx, cy), r = at(x, y + 2.3), r * k
+            dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c)
+    stretch(0.74, 0.97, wrap, 1.35)
+    for u in (0.79, 0.84, 0.89, 0.94):                      # the turns of the cloth
+        x, y = curve(u)
+        dr.line([at(x - 0.5, y - half(u) * 1.35), at(x + 0.5, y + half(u) * 1.35)], fill=lit(wrap, 0.6), width=round(0.35 * k))
+    save(im.resize((w, h), Image.LANCZOS), name)
+
+
 def ring(name, r, width, size=64, squash=1.0, blur=0):
     n = size * 4
     im = Image.new("L", (n, n))
@@ -291,6 +328,12 @@ def main():
           marks=((-6.2, 0.2, 6.2, 0.2), (-6.2, 0.7, 6.2, 0.7)))
     shape("boot", "M-5 -6.4 L1 -6.4 L1.2 1 C3 1.6 6.4 2 6.6 4.4 L6.6 6.2 L-5 6.2 Z", size=(32, 32),
           marks=((-5, -4.6, 1, -4.6), (-5, 4.8, 6.6, 4.8)))
+    # the better poles. The game has one icon for the three best, a white tusk bound in red, and a branch bound in blue for
+    # the others, so the three are that tusk, each in what it is made of
+    pole("pole_iron", (134, 144, 158), (150, 42, 40), (70, 76, 88))
+    pole("pole_pagle", (238, 232, 208), (178, 46, 44), (226, 172, 60), reel=(226, 172, 60))
+    pole("pole_arcanite", (150, 214, 238), (178, 46, 44), (240, 250, 255), bands=(0.12, 0.24, 0.38, 0.54))
+    pole("pole_darkwood", (132, 78, 48), (62, 78, 168), (206, 206, 200), bow=1.9, bands=(0.2, 0.5), twigs=((0.34, -2.8, -3.2), (0.62, 0.8, -3.6)))
     # Cookie's Stirring Rod, after the game's model: a crooked stick, its handle curled up in a knob; the tip to the left
     mid = ((-27.5, 1, .4), (-25.5, -2.6, 1.1), (-21, -3.4, 1.5), (-17, -0.2, 1.6), (-11, 0.6, 1.7), (-5.5, -0.2, 1.8), (5, 3, 2.2), (20, 3.4, 2.6))
     edge = [(x, y - r) for x, y, r in mid] + [(x, y + r) for x, y, r in reversed(mid)]

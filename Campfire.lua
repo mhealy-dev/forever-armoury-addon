@@ -921,7 +921,7 @@ function Campfire.New(api)
     local p = over.part
     cover:SetAttribute("macrotext1", macro)
     -- above the window's parts, under its X and whatever lies in front of the window
-    cover:SetFrameLevel((p == camp.mini and p or win):GetFrameLevel() + 20)
+    cover:SetFrameLevel(p.home:GetFrameLevel() + 20)
     cover:ClearAllPoints(); cover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", p:GetLeft() or 0, p:GetBottom() or 0)
     cover:SetSize(p:GetWidth() or W, p:GetHeight() or 22)
     cover:Show()
@@ -944,7 +944,7 @@ function Campfire.New(api)
   cover:SetScript("OnDragStop", function(...) pass("OnDragStop")(...); if not InCombatLockdown() then camp.uncover() end end)
   cover:SetScript("PreClick", function(_, button)
     if not over then return end
-    FA.Waterline.Front(over.part == camp.mini and camp.mini or win)
+    FA.Waterline.Front(over.part.home)
     if button ~= "LeftButton" then return end
     if over.name then hob.choose(over.name()) end
     hob.placing()
@@ -971,10 +971,11 @@ function Campfire.New(api)
       if #buy > 8 then t:AddLine("and " .. #buy - 8 .. " more", 0.6, 0.6, 0.6) end
     end
   end
-  local function nextTip(t)
+  -- on: the mouse is on the icon, which is what takes the click
+  local function nextTip(t, on)
     local what, row = hob.next()
     if SAY[what] then
-      t:AddLine("Click: " .. (what == "cook" and ("cook %s x%d"):format(row.name, row.can * row.need) or (SAY[what]:gsub("^%u", string.lower))), 1, 1, 1)
+      t:AddLine((on and "Click: " or "Click the icon: ") .. (what == "cook" and ("cook %s x%d"):format(row.name, row.can * row.need) or (SAY[what]:gsub("^%u", string.lower))), 1, 1, 1)
       if api.keyed() then t:AddLine("So does " .. api.db().key, 0.6, 0.6, 0.6)
       elseif api.pole() then t:AddLine("The fishing key cooks once the pole is off", 0.6, 0.6, 0.6) end
       if what == "light" then t:AddLine("Then click the ground beside you", 0.6, 0.6, 0.6) end
@@ -989,10 +990,18 @@ function Campfire.New(api)
     return a
   end
   area(0, 118, nil, totals)
-  local sky = area(118, W - 118, act, nextTip)
-  watch(sky)
-  sky:HookScript("OnEnter", function() goOver = true; camp.draw() end)
-  sky:HookScript("OnLeave", function() goOver = false; camp.draw() end)
+  local sky = area(118, W - 118, nil, function(t) nextTip(t) end)
+  -- The icon of the next step takes the click, and nothing around it: the rest is there to drag the window by.
+  local function button(parent, home, icon, size, fill)
+    local b = CreateFrame("Frame", nil, parent)
+    b:SetSize(size, size); b:SetPoint("CENTER", icon); b:Hide()
+    b.home = home
+    home.handle(b, act); water.tip(b, fill); watch(b)
+    return b
+  end
+  camp.hit = button(sky, win, go.icon, 28, function(t) nextTip(t, true) end)
+  camp.hit:HookScript("OnEnter", function() goOver = true; camp.draw() end)
+  camp.hit:HookScript("OnLeave", function() goOver = false; camp.draw() end)
 
   -- a skewer a kind: click it to cook all of that kind
   local lanes = {}
@@ -1009,6 +1018,7 @@ function Campfire.New(api)
     l.count = label(l, 15); l.count:SetPoint("LEFT", 40, 0)
     l.worth = label(l, 15, false, "RIGHT"); l.worth:SetPoint("RIGHT", -13, 0)
     l.mat = l:CreateTexture(nil, "OVERLAY"); l.mat:SetSize(16, 16); l.mat:SetPoint("RIGHT", -13, 0); l.mat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    l.home = win
     win.handle(l, function() if l.data and not l.data.learn then hob.step(l.data.name) end end)
     water.tip(l, function(t)
       local d = l.data
@@ -1066,6 +1076,7 @@ function Campfire.New(api)
     local icon = not aim and stepIcon(what, row, item) or nil
     camp.mini.go.set(icon, true)
     go.set(not water.capturing() and icon or nil, true, goOver)
+    camp.hit:SetShown(go.on); camp.mini.hit:SetShown(icon ~= nil)
     if not win:IsShown() then return end
     nextText:SetText(water.capturing() and "Press a key" or (SAY[what] and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
     local rows = hob.rows()
@@ -1200,9 +1211,8 @@ function Campfire.New(api)
                                  stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
   mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -4)
   mini.go = badge(mini, 18, 1.7); mini.go.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 7)      -- in the sand, below the camp
-  mini.handle(mini, act)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
-  watch(mini)
+  mini.hit = button(mini, mini, mini.go.icon, 22, function(t) totals(t); nextTip(t, true) end)
   shore.oven(false); camp.small.oven(false)
   camp.grow = FA.Waterline.Size(mini, 0, api.campResize, true)
   mini.close = FA.Waterline.Close(mini, 0, api.closeCamp)
