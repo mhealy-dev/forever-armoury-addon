@@ -700,6 +700,7 @@ def run(body, waterline=False):
       FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
     """)
     if waterline:
+        load(read("BiteWatch.lua"), "BiteWatch.lua")("ForeverArmoury", fa)
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
     lua.execute(body)
@@ -801,6 +802,61 @@ check(ForeverArmouryFishingLog.parent == ForeverArmouryFishingWindow, "its log i
 slash("look waterline"); advance(0.5)
 check(W:IsShown() and not ForeverArmouryFishingWindow:IsShown(), "Waterline again")
 check(ForeverArmouryFishingLog.parent == W, "with the log beside it")
+""",
+"big fish, clams and pearls each look like themselves": r"""
+inv[16] = 900
+""" + WATER + r"""
+local looks = ForeverArmoury.Waterline.Looks
+for id, want in pairs({ [6295] = "fish", [13901] = "slim", [13907] = "lobster", [13914] = "fish", [5524] = "clam", [7974] = "clam",
+                        [13926] = "pearl_gold", [7971] = "pearl_black", [5498] = "pearl_white", [5500] = "pearl_iridescent", [4611] = "pearl_blue" }) do
+  local shape, colour, size = looks(id, false, id == 7971 and 7 or 15)
+  check(shape == want, id .. " is drawn as " .. shape)
+  check((want == "fish" or want == "slim" or want == "lobster") == (size > 1), id .. "'s size")
+  if want:find("pearl") then check(colour[1] == 1 and colour[2] == 1 and colour[3] == 1, "a pearl keeps its own colours") end
+end
+check(looks(13888, false, 7) == "lobster" and select(3, looks(13888, false, 7)) == 1, "an ordinary one is its usual size")
+check(looks(6352, "open") == "crate", "a crate")
+""",
+"waiting, then a fish on, then in": r"""
+inv[16] = 900
+local unit = UnitName
+UnitName = function(u) if u == "softinteract" then return "Fishing Bobber" end return unit and unit(u) end
+""" + WATER + r"""
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
+check(shown("Waiting..."), "the line is out")
+fire("CHAT_MSG_MONSTER_EMOTE", "%s snaps at you.", "Murloc"); advance(0.5)
+check(shown("Waiting...") and not shown("F: Fish on!"), "someone else's emote is no bite")
+fire("CHAT_MSG_MONSTER_EMOTE", "%s splashes.", "Fishing Bobber"); advance(0.5)
+check(shown("F: Fish on!") and not shown("Waiting..."), "the bobber's own is")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); advance(1)
+check(shown("F: Cast"), "and then the next cast")
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
+check(shown("Waiting..."), "which waits again")
+pick("Mini"); advance(0.5)
+check(M.text.text == "Waiting...", "in mini too: " .. tostring(M.text.text))
+fire("CHAT_MSG_MONSTER_EMOTE", "%s splashes.", "Fishing Bobber"); advance(0.5)
+check(M.text.text == "Fish on!", "and the bite: " .. tostring(M.text.text))
+""",
+"the recorder keeps what the game says over ten casts, and nobody's chat": r"""
+inv[16] = 900
+""" + WATER + r"""
+catch(6358, 1); check(ForeverArmouryDB.biteWatch == nil, "nothing is kept unasked")
+slash("watch")
+for i = 1, 11 do
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
+  for _, k in ipairs(kids) do
+    if i == 1 and k.scripts.OnUpdate and k.scripts.OnEvent then
+      k.scripts.OnEvent(k, "SOME_EVENT", 1, "two"); k.scripts.OnEvent(k, "CHAT_MSG_WHISPER", "a secret", "Friend")
+    end
+  end
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); advance(2)
+end
+local kept = ForeverArmouryDB.biteWatch
+check(#kept == 10, "ten casts: " .. #kept)
+local all = ""
+for _, e in ipairs(kept[1]) do all = all .. e[2] .. "\n" end
+check(all:find("SOME_EVENT | 1 | two", 1, true) and all:find("line in", 1, true), "what was heard: " .. all)
+check(not all:find("a secret", 1, true), "no whispers")
 """,
 "without its file the classic window is used": r"""
 inv[16] = 900

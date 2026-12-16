@@ -5,8 +5,8 @@
      nothing here acts on its own or runs when the file is loaded. The window from before this one is still in Fishing.lua:
      /fa fishing look classic, /fa fishing look waterline.
 
-     The game doesn't tell an addon when a fish bites, so the bobber floats while the line is out and goes under as you
-     pull it in. ]]
+     The game has no event for a fish biting. view.bite() is the step for it, "Fish on!"; Fishing.lua calls it when the
+     bobber itself emotes, the one sign there might be (BiteWatch.lua looks for others). Until then: "Waiting...". ]]
 
 local ADDON, FA = ...
 local Waterline = {}
@@ -28,7 +28,24 @@ local SHAPE = {
   [13760] = "slim", [13889] = "slim", [13759] = "fish", [13758] = "slim", [13756] = "fish",
   [7080] = "drop", [7079] = "drop", [7070] = "drop",
   [5523] = "clam", [5524] = "clam", [7973] = "clam", [15874] = "clam",
+  [5503] = "clam", [5504] = "clam", [7974] = "clam", [4655] = "clam",            -- their meat
+  [7971] = "pearl_black", [5500] = "pearl_iridescent", [5498] = "pearl_white", [13926] = "pearl_gold", [4611] = "pearl_blue",
 }
+-- The big ones, "15 Pound Mud Snapper" and the like, look like their kind and are half as big again.
+local BIG = {
+  { "fish", { 0.66, 0.60, 0.42 }, 6292, 6294, 6295 },                                    -- Mud Snapper
+  { "fish", { 0.52, 0.56, 0.60 }, 6309, 6310, 6311, 6363, 6364 },                        -- Catfish
+  { "fish", { 0.90, 0.78, 0.36 }, 13876, 13877, 13878, 13879, 13880 },                   -- Yellowtail
+  { "slim", { 0.80, 0.42, 0.36 }, 13882, 13883, 13884, 13885, 13886, 13887 },            -- Redgill
+  { "slim", { 0.88, 0.64, 0.51 }, 13901, 13902, 13903, 13904, 13905, 13906 },            -- Salmon
+  { "lobster", { 0.78, 0.44, 0.33 }, 13907, 13908, 13909, 13910, 13911, 13912, 13913 },  -- Lobster
+  { "fish", { 0.36, 0.62, 0.64 }, 13914, 13915, 13916, 13917 },                          -- Mightfish
+}
+local big = {}
+for _, b in ipairs(BIG) do for i = 3, #b do big[b[i]] = b end end
+-- Drawn in their own colours, as wide as they are high; the rest are twice as wide as high. Their width in pixels.
+local OWN = { clam = 24, pearl_black = 15, pearl_iridescent = 15, pearl_white = 14, pearl_gold = 16, pearl_blue = 14 }
+local STILL = { crate = true, drop = true, bubble = true }
 local COLOUR = {
   [13888] = { 0.78, 0.44, 0.33 }, [13755] = { 0.58, 0.55, 0.68 }, [13893] = { 0.36, 0.62, 0.64 }, [13754] = { 0.36, 0.62, 0.64 },
   [13760] = { 0.88, 0.64, 0.51 }, [7080] = { 0.62, 0.86, 0.95 },
@@ -36,16 +53,18 @@ local COLOUR = {
 local COLOURS = { { 0.78, 0.52, 0.36 }, { 0.50, 0.68, 0.58 }, { 0.85, 0.72, 0.46 }, { 0.52, 0.64, 0.80 }, { 0.76, 0.50, 0.55 },
                   { 0.66, 0.72, 0.50 }, { 0.64, 0.58, 0.74 }, { 0.44, 0.66, 0.70 } }
 
--- The item's shape and colour. kind: "open" or "locked" for a clam, a crate or a chest, false otherwise.
+-- The item's shape, colour and size (1 the usual). kind: "open" or "locked" for a clam, a crate or a chest, false otherwise.
 function Waterline.Looks(id, kind, class)
   id = id or 0
+  if big[id] then return big[id][1], big[id][2], 1.5 end
   local shape = SHAPE[id]
+  if OWN[shape] then return shape, { 1, 1, 1 }, 1 end
   if not shape then
     if kind then shape = "crate"
     elseif class == 7 or class == 0 then shape = (id % 3 == 0) and "slim" or "fish"      -- fish are trade goods or food
     else shape = "bubble" end
   end
-  return shape, COLOUR[id] or COLOURS[id % #COLOURS + 1]
+  return shape, COLOUR[id] or COLOURS[id % #COLOURS + 1], 1
 end
 
 local function mix(a, b, t) return a + (b - a) * t end
@@ -248,7 +267,7 @@ end
 --[[ api, all functions:
        db() session()            the part's saved variables and its session
        next()                    what the key does next: mode ("bobber", "lure", "food", "wait", "cast" or nil), its item
-       hasPole() out()           a pole is on; the line is out
+       hasPole() out() hooked()  a pole is on; the line is out; a fish has bitten
        value()                   total, kinds at the vendor's price, to open, locked, and each kind's { each, from }
        looks(f)                  a caught kind's id, "open" | "locked" | false, and item class
        skill()                   your Fishing, { gear, lure, buffs }, Luremaster { rank, max, chance, known }; nil unlearned
@@ -261,13 +280,14 @@ end
        place(field, frame)       puts it back there ]]
 function Waterline.New(api)
   local view = {}
-  local time_, pulled, pullName, capturing = 0, nil, nil, false
+  local time_, pulled, pullName, bitten, capturing = 0, nil, nil, nil, false
   local menu
 
   local function shortKey()
     return (api.db().key:gsub("ALT%-", "A-"):gsub("CTRL%-", "C-"):gsub("SHIFT%-", "S-"))
   end
-  local NEXT = { bobber = "Reel in", lure = "Lure", food = "Eat", wait = "Eating", cast = "Cast" }
+  local NEXT = { bobber = "Waiting...", lure = "Lure", food = "Eat", wait = "Eating", cast = "Cast" }
+  local function step(mode) return mode == "bobber" and api.hooked() and "Fish on!" or NEXT[mode] end
   local NEXT_LONG = { bobber = "reel in", lure = "put a lure on", food = "eat fishing food", wait = "eating", cast = "cast" }
 
   -- "Click to set a key": the next key pressed is the fishing key
@@ -360,7 +380,7 @@ function Waterline.New(api)
     local rank, b, lm = api.skill()
     if rank then
       t:AddLine("Fishing " .. (rank + b.gear + b.lure + b.buffs), 1, 0.85, 0.5)
-      pair(t, "Yours", rank); pair(t, "Gear", "+" .. b.gear); pair(t, "Lure", "+" .. b.lure); pair(t, "Food and buffs", "+" .. b.buffs)
+      pair(t, "Level", rank); pair(t, "Gear", "+" .. b.gear); pair(t, "Lure", "+" .. b.lure); pair(t, "Food and buffs", "+" .. b.buffs)
     end
     local sec = api.lure()
     pair(t, "Lure left", db.lure == "off" and "off" or (sec and view.ms(sec) or "none on"))
@@ -448,7 +468,7 @@ function Waterline.New(api)
     local icon = (mode == "lure" or mode == "food" or mode == "wait") and api.itemIcon(item) or nil
     view.mini.icon:SetShown(icon ~= nil)
     if icon then view.mini.icon:SetTexture(icon) end
-    view.mini.text:SetText(capturing and "Press a key" or db.key == "" and "Set key" or mode and NEXT[mode] or not api.hasPole() and "No pole" or "Key off")
+    view.mini.text:SetText(capturing and "Press a key" or db.key == "" and "Set key" or mode and step(mode) or not api.hasPole() and "No pole" or "Key off")
     if not win:IsShown() then return end
 
     local list, total, s = rowsOf()
@@ -458,7 +478,10 @@ function Waterline.New(api)
     view.times()
     local line = mode == "bobber"
     nextText:SetText(capturing and "Press a key" or db.key == "" and "Click to set a key"
-      or line and "" or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
+      or line and (api.hooked() and shortKey() .. ": Fish on!" or step(mode)) or mode and (shortKey() .. ": " .. NEXT[mode]) or (api.hasPole() and "Key off" or "No pole on"))
+    nextText:ClearAllPoints()      -- clear of the bobber and its line while that is out
+    if line then nextText:SetPoint("BOTTOM", win, "TOPLEFT", BOB_X, -(SEA - 24)) else nextText:SetPoint("BOTTOM", win, "TOPLEFT", BOB_X + 14, -(SEA - 5)) end
+    nextText:SetTextColor(1, line and api.hooked() and 0.91 or 1, line and api.hooked() and 0.65 or 1)
     nextIcon:SetShown(icon ~= nil and not capturing and db.key ~= "")
     if icon then nextIcon:SetTexture(icon) end
 
@@ -486,13 +509,13 @@ function Waterline.New(api)
         l:Show()
         local id, kind, class = nil, false, nil
         if not d.more then id, kind, class = api.looks(d.f) end
-        local shape, c = Waterline.Looks(id, kind, class)
+        local shape, c, large = Waterline.Looks(id, kind, class)
         local n = d.more and 0 or math.min(FISH, math.ceil(math.sqrt(d.n) / 1.4))
         for k = 1, math.max(n, swimmers[i] and #swimmers[i] or 0) do
           local f = swimmer(i, k)
           if k <= n then
             if f.shape ~= shape then f.shape = shape; f.tex:SetTexture(TEX .. shape) end
-            f.still = shape == "crate" or shape == "clam" or shape == "drop" or shape == "bubble"
+            f.still, f.large = STILL[shape] or OWN[shape], large
             f.tex:SetVertexColor(c[1], c[2], c[3]); f.tex:Show()
           else f.tex:Hide() end
           f.on = k <= n
@@ -513,12 +536,17 @@ function Waterline.New(api)
     if sec and sec < 60 and db.lure ~= "off" then lure:SetTextColor(1, 0.62, 0.5) else lure:SetTextColor(1, 1, 1) end
   end
 
+  -- A fish has bitten: the bobber is tugged under, again and again, until the line comes in.
+  function view.bite() bitten = time_; view.draw() end
+
   -- A fish landed (its name) or lost (nil): the bobber goes under, and what was caught jumps in.
   function view.strike(name)
-    pulled, pullName = time_, name
+    pulled, pullName, bitten = time_, name, nil
     local f = name and api.session().fish[name]
     if f then
-      local shape, c = Waterline.Looks(api.looks(f))
+      local shape, c, large = Waterline.Looks(api.looks(f))
+      leap.w = OWN[shape] or shape == "bubble" and 13 or 38 * large
+      leap.h = (OWN[shape] or shape == "bubble") and leap.w or leap.w / 2
       leap.tex:SetTexture(TEX .. shape); leap.tex:SetVertexColor(c[1], c[2], c[3])
       leap.on = true
     end
@@ -530,10 +558,11 @@ function Waterline.New(api)
     local pull = pulled and (time_ - pulled) / PULL or nil
     if pull and pull >= 1 then pull = nil; if time_ - pulled > 1.6 then pulled = nil end end
     local out = api.out()
+    if out and api.hooked() and bitten and not pull then pull = ((time_ - bitten) / PULL) % 1 end
     if view.mini:IsShown() then view.small.move(time_, dt, out, pull) end
     if not win:IsShown() then return end
     sea.move(time_, dt, out, pull)
-    nextText:SetAlpha(pull and 0 or 1); nextIcon:SetAlpha(pull and 0 or 1)
+    nextText:SetAlpha(pulled and pull and 0 or 1); nextIcon:SetAlpha(pulled and pull and 0 or 1)
     for i = 1, shown do
       local l = lanes[i]
       local new = pulled and l.data and l.data.name == pullName
@@ -544,11 +573,12 @@ function Waterline.New(api)
       for _, f in ipairs(swimmers[i] or {}) do
         if f.on then
           f.x = f.x + f.v * dt * (f.still and 0.35 or 1)
-          if f.x > 1.08 then f.x = -0.08 elseif f.x < -0.08 then f.x = 1.08 end
+          if f.still then      -- it drifts to and fro, so that a lone pearl is always in sight
+            if f.x > 0.85 then f.x, f.v = 0.85, -math.abs(f.v) elseif f.x < 0.15 then f.x, f.v = 0.15, math.abs(f.v) end
+          elseif f.x > 1.08 then f.x = -0.08 elseif f.x < -0.08 then f.x = 1.08 end
           local edge = math.max(0, math.min(1, math.min(f.x, 1 - f.x) * 7))
-          local w = 36 * f.size
-          f.tex:SetSize(w, f.shape == "bubble" and w * 0.4 or w / 2)
-          if f.shape == "bubble" then f.tex:SetSize(13 * f.size, 13 * f.size) end
+          local w = (OWN[f.shape] or f.shape == "bubble" and 13 or 36 * f.large) * f.size
+          f.tex:SetSize(w, (OWN[f.shape] or f.shape == "bubble") and w or w / 2)
           if f.v < 0 and not f.still then f.tex:SetTexCoord(1, 0, 0, 1) else f.tex:SetTexCoord(0, 1, 0, 1) end
           f.tex:SetAlpha(edge * (1 - (i - 1) * 0.05) * 0.95)
           f.tex:ClearAllPoints()
@@ -561,7 +591,7 @@ function Waterline.New(api)
       if not pulled or q >= 1 then leap.on = false; leap.tex:Hide()
       else
         -- up out of the water beside the bobber and down again
-        leap.tex:SetSize(38, 19); leap.tex:SetTexCoord(1, 0, 0, 1)
+        leap.tex:SetSize(leap.w, leap.h); leap.tex:SetTexCoord(1, 0, 0, 1)
         if leap.tex.SetRotation then leap.tex:SetRotation((q - 0.5) * 1.5) end
         leap.tex:SetAlpha(math.min(1, (1 - q) * 4))
         leap.tex:ClearAllPoints()

@@ -2,7 +2,8 @@
 
     python tools/waterline_art.py [folder with the BarlowSemiCondensed .woff2 files]
 
-Needs Pillow, and fontTools with brotli for the font. Every shape is white or grey: the addon tints it."""
+Needs Pillow, and fontTools with brotli for the font. The fish are white or grey and the addon tints
+them; the clam and the pearls have their own colours, after their icons in the game."""
 import math
 import os
 import re
@@ -123,6 +124,68 @@ def bobber():
     save(im.resize((32, 32), Image.LANCZOS), "bobber")
 
 
+def clam():
+    """An open clam as the game's icons have it: a ridged shell raised off its other half, the hinge at the right."""
+    n = 1024
+    im = Image.new("RGBA", (n, n))
+    hinge = (900, 640)
+
+    def oval(length, width, tilt, wavy=0.0):
+        """An egg shape with its narrow end at the hinge, leaning up by tilt."""
+        pts = []
+        for k in range(181):
+            a = k / 180 * 2 * math.pi
+            r = 1 + wavy * math.sin(a * 11)
+            x = -length * (1 - math.cos(a)) / 2 * r
+            y = width / 2 * math.sin(a) * (0.55 + 0.45 * (1 - math.cos(a)) / 2) * r
+            c, q = math.cos(tilt), math.sin(tilt)
+            pts.append((hinge[0] + x * c - y * q, hinge[1] + x * q + y * c))
+        return pts
+    d = ImageDraw.Draw(im)
+    # the lower half, from its edge to the dark inside
+    d.polygon(oval(850, 400, -0.10, 0.018), fill=(226, 212, 204, 255))
+    d.polygon(oval(800, 330, -0.06, 0.014), fill=(150, 126, 122, 255))
+    d.polygon(oval(740, 260, -0.02), fill=(48, 34, 38, 255))
+    # the upper half: ridge after ridge, down to the hinge
+    ridges = 6
+    for k in range(ridges):
+        f = 1 - k / ridges * 0.86
+        lean = 0.50 + 0.05 * k
+        d.polygon(oval(860 * f, 540 * f, lean, 0.012), fill=(112, 84, 88, 255))
+        d.polygon(oval(822 * f, 500 * f, lean, 0.012), fill=(236 - 4 * k, 206 - 7 * k, 200 - 6 * k, 255))
+        d.polygon(oval(770 * f, 440 * f, lean - 0.04, 0.012), fill=(206 - 4 * k, 168 - 6 * k, 166 - 5 * k, 255))
+    save(im.resize((64, 64), Image.LANCZOS), "clam")
+
+
+# the dark of the pearl, its body, the light on it and its rim
+PEARLS = {
+    "pearl_black": ("#1a1440", "#3b2a6e", "#f1d3ee", "#a78fd0"),
+    "pearl_iridescent": ("#b08f96", "#e6d3d0", "#ffffff", "#f3dbe6"),
+    "pearl_white": ("#6d8a98", "#c4d3d8", "#ffffff", "#e4eef0"),
+    "pearl_gold": ("#b98714", "#f0c636", "#fff9c8", "#ffe98a"),
+    "pearl_blue": ("#1c6d8e", "#58bdd6", "#eaffff", "#9be2ee"),
+}
+
+
+def pearl(name, dark, body, light, rim):
+    n = 128
+    dark, body, light, rim = (rgb(c) for c in (dark, body, light, rim))
+    im = Image.new("RGBA", (n, n))
+    mix = lambda a, b, t: tuple(round(p + (q - p) * max(0, min(1, t))) for p, q in zip(a, b))
+    for y in range(n):
+        for x in range(n):
+            u, v = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+            r = math.hypot(u, v) / 0.94
+            if r > 1:
+                continue
+            far = math.hypot(u + 0.22, v + 0.26)               # from where the light falls
+            c = mix(body, dark, (far - 0.45) / 0.75)
+            c = mix(light, c, far / 0.55)
+            c = mix(c, rim, (r - 0.84) / 0.16 * 0.8)
+            im.putpixel((x, y), c + (255,))
+    save(im.resize((32, 32), Image.LANCZOS), name)
+
+
 def waves():
     """The water's edge, 256 wide and repeating: the water below it, and the light along it."""
     w, h, k = 256, 16, 8
@@ -169,8 +232,9 @@ def main():
           marks=((-1.4, -0.5, 0.65),))
     shape("lobster", "M-12 -3.4 L-9 0 L-12 3.4 L-8 2 L-2 2.8 C1 3.2 3 2.6 4 1.6 L8 4.2 C9 6 12 5.6 13 3.4 L10 3.6 L12.4 1.8 C10.6 1 9 1.8 8.4 2.8 L5 0.6 L5 -0.6 L8.4 -2.8 C9 -1.8 10.6 -1 12.4 -1.8 L10 -3.6 L13 -3.4 C12 -5.6 9 -6 8 -4.2 L4 -1.6 C3 -2.6 1 -3.2 -2 -2.8 L-8 -2 Z",
           marks=((-6, -2, -6, 2), (-3.4, -2.4, -3.4, 2.4), (-0.8, -2.6, -0.8, 2.6)))
-    shape("clam", "M-9 2 C-9 -5 -4 -7 0 -7 C4 -7 9 -5 9 2 C5 5.4 -5 5.4 -9 2 Z",
-          marks=((0, -6, 0, 3.4), (-4, -5, -2.4, 3.2), (4, -5, 2.4, 3.2), (-9, 2, 9, 2)))
+    clam()
+    for name, colours in PEARLS.items():
+        pearl(name, *colours)
     shape("crate", "M-8 -6 L8 -6 L8 6 L-8 6 Z", marks=((-8, -2, 8, -2), (-8, 2, 8, 2), (-5, -6, -5, 6), (5, -6, 5, 6)))
     shape("drop", "M0 -7 C4 -1 5 1 5 3 C5 5.8 2.8 7 0 7 C-2.8 7 -5 5.8 -5 3 C-5 1 -4 -1 0 -7 Z")
     bobber()
