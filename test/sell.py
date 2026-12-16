@@ -436,7 +436,7 @@ eq(rows[1].rec.name, "Copper Ore", "the one to cancel first"); eq(rows[1].cancel
 local bloom, gem
 for _, r in ipairs(rows) do if r.rec.id == 2447 then bloom = r elseif r.rec.id == 1210 then gem = r end end
 eq(bloom.cancel, false, "peacebloom stays up"); eq(bloom.why, "Left up: lowest under floor", "why")
-eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: yours sells first", "why")
+eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: they posted before you", "why")
 FA.ShowSellTab(true); Sell.Check(false)
 eq((FA.SellBar("undercut")).act, "Cancel 20 Copper Ore at 2s", "the button")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
@@ -861,8 +861,15 @@ eq(royal.rec.ahead, 7, "seven of another seller's ahead of the mageroyal")
 check(royal.cancel == true and royal.why == "Matched by a later seller", "matched and behind in the order: undercut, at the first look")
 local bloom = of(765)
 eq(bloom.rec.ahead, 0, "nothing ahead of the peacebloom")
-check(bloom.cancel == false and bloom.why == "Matched: yours sells first", "matched and first in the order: left up, and says why")
+check(bloom.cancel == false and bloom.why == "Matched: they posted before you", "matched and first in the order: left up, and says why")
 eq(of(2770), nil, "the ore: only an alt at its price, nobody under it")
+-- listed behind, but put up after (a higher auction id): undercut all the same
+market[765] = { { price = 300, qty = 5, own = "me", auction = 2 }, { price = 300, qty = 9, auction = 50 } }
+FA.Ledger.CheckNow(); advance(6)
+bloom = of(765); eq(bloom.rec.ahead, 0, "still nothing ahead")
+check(bloom.cancel == true and bloom.standing == "undercut" and bloom.why == "Matched by a later seller", "posted after: undercut")
+market[765][2].auction = 1; FA.Ledger.CheckNow(); advance(6)
+eq(of(765).cancel, false, "posted before: left up")
 -- the other seller's sold: nothing ahead any more
 market[2447] = { { price = 200, qty = 20, own = "me", auction = 1 }, { price = 250, qty = 50 } }
 FA.Ledger.CheckNow(); advance(6)
@@ -1082,7 +1089,7 @@ local by = ahead()
 eq(by[1], 40, "the first stack"); eq(by[2], 130, "the second"); eq(by[3], 130, "the third"); eq(by[4], 1, "a formula"); eq(by[5], 1, "and the other"); eq(by[6], 0, "first at its price")
 local n = 0
 for _, r in ipairs(Sell.Undercut()) do if r.standing == "undercut" then n = n + 1 end end
-eq(n, 5, "all five that others sell ahead of")
+eq(n, 6, "the five that others sell ahead of, and the one a later seller matched")
 -- a search of somebody else's, with everybody at a price as one row: the sellers there are still seen
 C_AuctionHouse.SendSearchQuery({ itemID = 765 }, {}, false); C_AuctionHouse.SendSearchQuery({ itemID = 2565 }, {}, false); advance(1)
 for _, r in ipairs(FA.Ledger.Live(FA.Ledger.Char())) do if r.id ~= 2770 then eq(r.low, r.price, r.name .. ": somebody else is at its price") end end

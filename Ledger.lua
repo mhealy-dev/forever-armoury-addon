@@ -893,30 +893,36 @@ end
      character's own auctions there (by its auction id), how many of other sellers' items stand ahead of it. A seller
      at the same price who came later stands ahead. Of an item with versions only the same version counts; another
      character of the account's is not counted. { [auctionID] = items ahead }, and the same by version and price, for a row
-     that holds several of the character's auctions and names one; nothing for a row shared with other sellers. ]]
+     that holds several of the character's auctions and names one; nothing for a row shared with other sellers. Third,
+     the highest auction id of another seller's by version and price: ids rise as auctions are put up. ]]
 local function aheadOf(count, get, suffix)
-  local ahead, by, at = {}, {}, {}
+  local ahead, by, at, newest = {}, {}, {}, {}
   for i = 1, count or 0 do
     local r = get(i)
     if r then
       local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
       ahead[s] = ahead[s] or 0
-      local others = Ledger.Others(r)
+      local others, price = Ledger.Others(r), tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
       if r.containsOwnerItem and others == 0 then
         if r.auctionID then by[r.auctionID] = ahead[s] end
-        local price = tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
         if price then at[s .. ":" .. price] = ahead[s] end
+      elseif others > 0 and not r.containsOwnerItem and price and type(r.auctionID) == "number" then
+        newest[s .. ":" .. price] = math.max(newest[s .. ":" .. price] or 0, r.auctionID)
       end
       ahead[s] = ahead[s] + others
     end
   end
-  return by, at
+  return by, at, newest
 end
 --[[ What a search found of where the character's auctions of an item stand: rec.ahead = other sellers' items that sell
-     before it, nil for an auction the answer didn't hold. ]]
-local function standings(itemID, by, at)
+     before it, nil for an auction the answer didn't hold; rec.later = another seller at its price put theirs up after it. ]]
+local function standings(itemID, by, at, newest)
   for _, rec in ipairs(data().auctions) do
-    if rec.id == itemID and not rec.out then rec.ahead = by[rec.a] or at[((rec.k and rec.k[3]) or 0) .. ":" .. tostring(rec.price)] end
+    if rec.id == itemID and not rec.out then
+      local here = ((rec.k and rec.k[3]) or 0) .. ":" .. tostring(rec.price)
+      rec.ahead = by[rec.a] or at[here]
+      rec.later = (newest[here] or 0) > (rec.a or 0) or nil
+    end
   end
 end
 local function lowestOther(count, get)

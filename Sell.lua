@@ -1016,15 +1016,15 @@ function Sell.Undercut()
     local standing, by = Ledger.Standing(rec)
     if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
-      -- A seller at the same price who came after is sold before this auction: that is being undercut. They came
-      -- after when the auction went up under everybody's price, or was once seen with nobody at its price.
-      -- The search's own order says who sells first (rec.ahead: other sellers' items ahead of this auction); where
-      -- the answer didn't hold the auction, the two signs above stand in.
+      -- A seller at the same price who came after counts as undercutting, wherever the search lists them (the
+      -- player's rule, 2026-12-15 and 16): rec.later, by the auctions' ids. So does one listed ahead, who sells first
+      -- (rec.ahead). Where the answer didn't hold the auction, two signs stand in: it went up under everybody's
+      -- price, or was once seen with nobody at its price.
       local later
-      if rec.ahead ~= nil then later = standing == "matched" and rec.ahead > 0
+      if rec.later or rec.ahead ~= nil then later = standing == "matched" and (rec.later == true or rec.ahead > 0)
       else later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a)) end
       if later then row.standing, row.matched = "undercut", true end
-      if standing == "matched" and not later then row.why = rec.ahead == 0 and "Matched: yours sells first" or "Matched by another seller"
+      if standing == "matched" and not later then row.why = rec.ahead == 0 and "Matched: they posted before you" or "Matched by another seller"
       elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Scan undercuts"
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
