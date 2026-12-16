@@ -520,7 +520,8 @@ end
 ------------------------------------------------------------------------
 -- the right-click menu
 ------------------------------------------------------------------------
--- One small frame of lines: { label, value, what it does }, or false for a rule. A click anywhere else closes it.
+-- One small frame of lines: { label, value, what it does }, or false for a rule. A click anywhere else closes it, and so
+-- does a line that does something; one that is on or off changes and leaves it open for the next.
 local function menuFrame()
   local away = CreateFrame("Button", nil, UIParent)
   away:SetAllPoints(UIParent); away:SetFrameStrata("FULLSCREEN_DIALOG"); away:Hide()
@@ -533,6 +534,7 @@ local function menuFrame()
   bg:SetAllPoints(); bg:SetColorTexture(0.04, 0.13, 0.17, 1)
   away:SetScript("OnClick", function() away:Hide() end)
   m.rows, m.rules = {}, {}
+  local source, fill, read, wide = nil, nil, 0, 0         -- what gives the lines; seconds since they were read; the widest yet
   local function row(i)
     local r = m.rows[i]
     if r then return r end
@@ -543,13 +545,18 @@ local function menuFrame()
     r.right = label(r, 14, false, "RIGHT"); r.right:SetPoint("RIGHT", -12, 0); r.right:SetTextColor(0.55, 0.70, 0.72)
     r:SetScript("OnEnter", function(self) self.hl:Show() end)
     r:SetScript("OnLeave", function(self) self.hl:Hide() end)
-    r:SetScript("OnClick", function(self) self.hl:Hide(); away:Hide(); self.act() end)
+    r:SetScript("OnClick", function(self)
+      local value = self.right:GetText()
+      if value == "on" or value == "off" then self.act(); fill() return end
+      self.hl:Hide(); away:Hide(); self.act()
+    end)
     m.rows[i] = r
     return r
   end
-  function m.open(items)
-    local y, n, k, wide = 6, 0, 0, 0
-    for _, it in ipairs(items) do
+  function fill()
+    local y, n, k = 6, 0, 0
+    read = 0
+    for _, it in ipairs(source()) do
       if it then
         n = n + 1
         local r = row(n)
@@ -568,6 +575,14 @@ local function menuFrame()
     for i = n + 1, #m.rows do m.rows[i]:Hide() end
     for i = k + 1, #m.rules do m.rules[i]:Hide() end
     m:SetSize(math.max(150, wide + 48), y + 6)
+  end
+  m:SetScript("OnUpdate", function(_, dt)                  -- what a click changed may take a moment to show
+    read = read + dt
+    if read > 0.2 and source then fill() end
+  end)
+  function m.open(items)
+    source, wide = items, 0
+    fill()
     local scale = UIParent:GetEffectiveScale()
     local x, cy = GetCursorPosition()
     m:ClearAllPoints(); m:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale, cy / scale)
@@ -680,7 +695,7 @@ function Waterline.New(api)
   local function openMenu()
     GameTooltip:Hide()
     menu = menu or menuFrame()
-    menu.open(api.items(function() capture(true) end))
+    menu.open(function() return api.items(function() capture(true) end) end)
   end
 
   -- a frame you can drag by any part of it and right-click anywhere

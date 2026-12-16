@@ -13,6 +13,7 @@
 - Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
 - Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
 - Cooking: with Cookie's Stirring Rod equipped, the cook stirs with it.
+- Fishing: the right-click menu stays open when you turn something on or off.
 - Fishing: the angler holds the pole you have on. Darkwood, Big Iron, Nat Pagle's Extreme Angler and Arcanite each have their own look.
 - Fishing: the angler wears a fishing hat and fishing boots while you do.
 - Fishing: each of your characters has its own list of Cooking recipes.

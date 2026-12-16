@@ -1215,6 +1215,31 @@ check(moved == 2 and #crafted == 0, "both drag the window, and a drag is no clic
 check(hit.shown and over(sky):find("Click the icon", 1, true), "the sky says where: " .. tipText())
 click(hit); check(#crafted == 1, "the icon cooks: " .. #crafted)
 """,
+"the menu stays open on what is on or off, and shows the change": "inv[16] = 900\n" + WATER + r"""
+local away
+local function hit(label) local r = menuLine(label); check(r, "the menu has " .. label); r.scripts.OnClick(r) end
+local function says(label) return menuLine(label).right:GetText() end
+rightClick(W); away = ForeverArmouryFishingMenu.parent; check(away:IsShown(), "open")
+for _, label in ipairs({ "Lure", "Food", "Splash", "Line sound", "On the Cooking page", "Cooking", "Log" }) do
+  local was = says(label); hit(label); advance(0.5)
+  check(away:IsShown() and says(label) ~= was and (says(label) == "on" or says(label) == "off"), label .. " changed and the menu is still there: " .. was .. " to " .. tostring(says(label)))
+  hit(label); advance(0.5); check(away:IsShown() and says(label) == was, label .. " and back")
+end
+hit("Reset"); check(not away:IsShown(), "a thing it does closes it")
+""",
+"the menu, with only the Cooking window there": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff(); advance(1)
+W:Hide(); DB.shown = false; advance(0.6)
+if C:IsShown() and not W:IsShown() then
+  rightClick(C); check(menuLine("Cooking").right:GetText() == "on", "Cooking is there, so it is on")
+  menuLine("Cooking").scripts.OnClick(menuLine("Cooking")); advance(1)
+  check(not C:IsShown() and menuLine("Cooking").right:GetText() == "off" and ForeverArmouryFishingMenu.parent:IsShown(), "off, and the menu is still there")
+  menuLine("Cooking").scripts.OnClick(menuLine("Cooking")); advance(1)
+  check(C:IsShown() and menuLine("Cooking").right:GetText() == "on", "and on again")
+else error("the scene isn't set: " .. tostring(C:IsShown()) .. tostring(W:IsShown())) end
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
