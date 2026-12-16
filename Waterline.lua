@@ -988,21 +988,22 @@ function Waterline.New(api)
   win:SetScript("OnUpdate", tick)
   win:SetScript("OnHide", function() if capturing then capture(false) end end)
 
-  -- Mini: a porthole. The angler and the line, or what the key puts on next.
+  -- Mini: a porthole. The angler and the line, and below them what the key puts on next.
   local mini = CreateFrame("Frame", "ForeverArmouryFishingPorthole", UIParent)
   mini:SetSize(64, 64); mini:Hide()
   view.mini = mini
   movable(mini, "miniPos")
   view.small = scene(mini, 64, 64, 42, { mask = TEX .. "disc", sun = 11, sunX = 17, sunTop = 19, bobber = 9, bobX = 14,
                                          angler = { x = 43, deck = 39, k = 0.5, from = 33, posts = { 36, 52 } } })
-  mini.icon = mini:CreateTexture(nil, "OVERLAY"); mini.icon:SetSize(26, 26); mini.icon:SetPoint("CENTER")
+  mini.icon = mini:CreateTexture(nil, "OVERLAY"); mini.icon:SetSize(18, 18)
+  mini.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 7)      -- in the water, below the angler
   mini.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   if mini.CreateMaskTexture and mini.icon.AddMaskTexture then
     local round = mini:CreateMaskTexture()
     round:SetTexture(TEX .. "disc", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); round:SetAllPoints(mini.icon)
     mini.icon:AddMaskTexture(round)
   end
-  mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
+  mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -4)
   mini.handle(mini, function() if api.db().key == "" then capture(true) end end)
   tip(mini, function(t)
     local mode = api.next()

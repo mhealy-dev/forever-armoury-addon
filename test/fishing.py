@@ -1161,6 +1161,29 @@ inv[18] = 5198; advance(0.2); check(rod.shown, "by the fire")
 press("ForeverArmouryFishingCook"); advance(1); check(rod.shown, "and while he cooks")
 inv[18] = nil; advance(0.2); check(not rod.shown, "put away")
 """,
+"waterline, Mini: the lure's icon is below the angler": WATER + r"""
+pick("Mini"); advance(1)
+local i, jetty = M.icon.points[1], 0
+for _, k in ipairs(kids) do
+  local t, p = k.parent == M and rawget(k, "texture"), rawget(k, "points")
+  if t and tostring(t):find("\\plank$") and p and p[1] then jetty = math.max(jetty, -p[1][3]) end
+end
+check(jetty > 0 and 64 - i[5] - 9 > jetty + 5, "the jetty at " .. jetty .. ", the icon from " .. (64 - i[5] - 9))
+""",
+"cooking buddy, Mini: the icon is below the camp": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
+DB.campMini = true; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1)
+local M, lowest, top = ForeverArmouryFishingCampfireMini, 0, nil
+for _, k in ipairs(kids) do
+  local t, p = k.parent == M and rawget(k, "texture"), rawget(k, "points")
+  if t and tostring(t):find("\\flame$") and k.shown and p and p[1] then lowest = math.max(lowest, -p[1][5]) end
+end
+local i = M.go.icon.points[1]
+top = 64 - i[5] - (M.go.icon.h or 18) / 2 - 2
+check(lowest > 0 and top > lowest + 4, "the fire down to " .. lowest .. ", the icon from " .. top)
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
