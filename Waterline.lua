@@ -93,6 +93,10 @@ local function label(parent, size, heavy, justify)
   return fs
 end
 
+-- for the Cooking window (Campfire.lua) too; Round: a shape drawn as wide as it is high
+Waterline.Label = label
+function Waterline.Round(shape) return OWN[shape] ~= nil or shape == "bubble" end
+
 ------------------------------------------------------------------------
 -- the water, drawn in the window and in the small round view
 ------------------------------------------------------------------------
@@ -109,6 +113,21 @@ function Waterline.Stage(out, cast, pulled, doing)
   if pulled and pulled < REEL then return "reel", pulled / REEL end
   return doing or "idle", 0
 end
+
+-- two bones of one length from a to b, bent to one side: where the joint is
+local function joint(x0, y0, x1, y1, len, side)
+  local dx, dy = x1 - x0, y1 - y0
+  local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+  local h = math.sqrt(math.max(0, len * len - d * d / 4))
+  return (x0 + x1) / 2 - dy / d * h * side, (y0 + y1) / 2 + dx / d * h * side
+end
+local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
+  local dx, dy = x1 - x0, y1 - y0
+  local d = math.sqrt(dx * dx + dy * dy)
+  local s = d > len * 2 and len * 2 / d or 1
+  return x0 + dx * s, y0 + dy * s
+end
+Waterline.Joint, Waterline.Reach = joint, reach
 
 --[[ The angler: a stick figure on a jetty at the right, facing the water. Measured from between the feet, x towards the
      water and y up, in the window's pixels (k makes it smaller). A pose is where the hands hold the rod, the rod's angle
@@ -168,20 +187,6 @@ local function angler(f, tex, o)
     if l.dot then l.dot:ClearAllPoints(); l.dot:SetPoint("CENTER", f, "TOPLEFT", bx, -by) end
     return l
   end
-  -- two bones of one length from a to b, bent to one side: where the joint is
-  local function joint(x0, y0, x1, y1, len, side)
-    local dx, dy = x1 - x0, y1 - y0
-    local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-    local h = math.sqrt(math.max(0, len * len - d * d / 4))
-    return (x0 + x1) / 2 - dy / d * h * side, (y0 + y1) / 2 + dx / d * h * side
-  end
-  local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
-    local dx, dy = x1 - x0, y1 - y0
-    local d = math.sqrt(dx * dx + dy * dy)
-    local s = d > len * 2 and len * 2 / d or 1
-    return x0 + dx * s, y0 + dy * s
-  end
-
   function a.move(t, dt, stage, q, pole)
     local name = stage
     if stage == "cast" then name = q < 0.36 and "back" or q < 0.72 and "throw" or "wait" end
@@ -590,6 +595,10 @@ function Waterline.New(api)
   end
   local function pair(t, a, b) t:AddDoubleLine(a, b, 0.7, 0.8, 0.82, 1, 1, 1) end
 
+  -- for the Cooking window
+  view.movable, view.tip, view.shortKey = movable, tip, shortKey
+  function view.capturing() return capturing end
+
   local win = CreateFrame("Frame", "ForeverArmouryFishingWaterline", UIParent)
   win:SetSize(W, H); win:Hide()
   movable(win, "pos")
@@ -883,7 +892,7 @@ function Waterline.New(api)
   end)
   mini:SetScript("OnUpdate", tick)
 
-  -- the Cooking window and the log beside this one, in its colours
+  -- the log beside this one, in its colours
   function view.skin(f)
     if not f.SetBackdrop then return end
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })

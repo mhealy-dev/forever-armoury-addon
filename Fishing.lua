@@ -497,8 +497,12 @@ local function boot()
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
     mode, modeItem = nil, nil
-    if not on or not DB.enabled or DB.key == "" or not hasPole() then
-      if refresh then refresh() end
+    local pole = hasPole()
+    if water.campSync then water.campSync(pole) end
+    if not on or not DB.enabled or DB.key == "" or not pole then
+      -- no pole on, and the Cooking window up with something to do: the key cooks
+      if water.campKey and water.campKey(pole) then SetOverrideBindingClick(owner, true, DB.key, "ForeverArmouryFishingCook") end
+      if refresh then refresh(true) end
       return
     end
     local key = DB.key
@@ -526,7 +530,7 @@ local function boot()
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingCast")
       end
     end
-    if refresh then refresh() end
+    if refresh then refresh(true) end
   end
 
   -- Actions happen on the key press. The buttons get a click when the key goes down and another when
@@ -1016,7 +1020,7 @@ local function boot()
             local made = cooks * r.outN * (1 + (chance or 0))
             local value = made * (dish or 0) - cooks * others + (f.n - cooks * need) * (each or 0)
             if not best or value > best.cooked then
-              best = { cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor", recipe = r.recipe, cooks = cooks }
+              best = { id = id, need = need, reagents = r.reagents, cooked = value, into = itemNameOf(r.out), made = made, unpriced = from == "vendor", recipe = r.recipe, cooks = cooks }
             end
           end
         end
@@ -1049,7 +1053,7 @@ local function boot()
     GameTooltip:Show()
   end
   drawCook = function()
-    if not P.front() then return end
+    if not P.front() or P.camp and P.waterline() then return end      -- the Waterline look has Campfire.lua's
     if not DB.cookShown then if cookFrame then cookFrame:Hide() end return end
     if not cookFrame then
       -- a window of its own: drag it anywhere (the place is kept), close it with its X; it goes with the Fishing window
@@ -1308,7 +1312,10 @@ local function boot()
   -- refresh() only asks, and the window is drawn at most every REDRAW_EVERY seconds.
   local REDRAW_EVERY = 0.25
   local redrawWanted = false
-  refresh = function() redrawWanted = true end
+  refresh = function(same)      -- same: nothing about the catch has changed
+    redrawWanted = true
+    if not same and P.camp then P.camp.hob.stale() end
+  end
 
   -- The mini view: one icon, what the next press of the key does, with the key on it.
   local FISHING_ICON = "Interface\\Icons\\Trade_Fishing"
@@ -1349,6 +1356,7 @@ local function boot()
     if P.waterline() then
       P.view.draw()
       if P.view.frame:IsShown() then P.beside() end
+      water.campSync(hasPole())
       return
     end
     if mini and mini:IsShown() then drawMini() end
@@ -1778,6 +1786,29 @@ local function boot()
     if P.view then P.view.frame:Hide(); P.view.mini:Hide() end
     if P.waterline() then big, small = P.view.frame, P.view.mini end
     if v then (DB.mini and small or big):Show(); redraw() end
+    water.campSync(hasPole())
+  end
+
+  --[[ The Cooking window: beside the Fishing one, and after the pole comes off for as long as there is something to cook;
+       with Mini, in the porthole's place once the pole is off. Closed without a pole it stays away until the next one. ]]
+  function water.campSync(pole)
+    local camp = P.camp
+    if not camp then return end
+    if pole then P.campAway = nil end
+    local up = on and DB.cookShown and P.waterline() and not InCombatLockdown()
+      and (P.view.frame:IsShown() or not pole and DB.shown and not P.campAway and camp.busy())
+    camp.frame:SetShown(up and not DB.mini and true or false)
+    camp.mini:SetShown(up and DB.mini and not pole and not P.view.mini:IsShown() and true or false)
+    local ok, err = pcall(camp.draw)
+    if not ok and err ~= cookErr then cookErr = err; say("the Cooking window couldn't be drawn: " .. tostring(err)) end
+  end
+  -- does the fishing key cook now?
+  function water.campKey(pole)
+    local camp = P.camp
+    if pole or not camp or not on or not DB.enabled or DB.key == "" then return false end
+    if not (camp.frame:IsShown() or camp.mini:IsShown()) then return false end
+    local what = camp.hob.next()
+    return what == "cooking" or what == "cook" or what == "light" or what == "open"
   end
 
   -- What the Waterline window shows and does, and its right-click menu.
@@ -1814,12 +1845,22 @@ local function boot()
         f:ClearAllPoints()
         if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
         elseif field == "pos" then f:SetPoint("RIGHT", UIParent, "RIGHT", -120, 0)
+        elseif field == "campPos" then f:SetPoint("TOPRIGHT", P.view.frame, "TOPLEFT", -6, 0)
         else f:SetPoint("CENTER", UIParent, "CENTER", 0, -160) end
       end,
     }
     function api.items(capture)
       local s = S()
       local function word(v) return v and "on" or "off" end
+      local alone = P.camp and not P.view.frame:IsShown() and (P.camp.frame:IsShown() or P.camp.mini:IsShown())
+      local function cooking()
+        if alone then P.campAway = true
+        else
+          DB.cookShown = not DB.cookShown
+          if DB.mini then setMini(false) end
+        end
+        update(); refresh()
+      end
       local function open(field) return function() DB[field] = not DB[field]; if DB.mini then setMini(false) end; refresh() end end
       return {
         { s.state == "running" and "Stop" or "Start", nil, function() s.state = s.state == "running" and "stopped" or "running"; refresh() end },
@@ -1829,13 +1870,21 @@ local function boot()
         { hasPole() and DB.worn and "Put your own gear back" or "Put fishing gear on", nil, function() gearToggle() end }, false,
         { "Splash", word(DB.splash), function() setSplash(not DB.splash) end },
         { "Line sound", word(DB.water), function() water.set(not DB.water) end }, false,
-        { "Cooking", word(DB.cookShown), open("cookShown") }, { "Log", word(DB.logShown), open("logShown") }, false,
+        { "Cooking", word(DB.cookShown), cooking }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
-        { DB.mini and "Full size" or "Mini", nil, function() setMini(not DB.mini) end },
+        { DB.mini and "Full size" or "Mini", nil, function() if alone then DB.mini = not DB.mini; update() else setMini(not DB.mini) end end },
         { "Close", nil, function() DB.shown = false; show(false); say("closed. /fa fishing brings it back.") end },
       }
     end
     P.view = FA.Waterline.New(api)
+    if FA.Campfire and FA.Campfire.New then
+      local more = { water = P.view, cooked = cookedValue, chef = masterChef, speed = function() return cookingGear() end, count = itemCount,
+                     itemName = itemName, pole = hasPole, keyed = function() return water.campKey(hasPole()) end, update = update }
+      P.camp = FA.Campfire.New(setmetatable(more, { __index = api }))
+      local btn = CreateFrame("Button", "ForeverArmouryFishingCook", UIParent)
+      btn:RegisterForClicks("AnyDown")
+      btn:SetScript("OnClick", function(_, _, down) if down ~= false then P.camp.hob.step() end end)
+    end
     water.landed = function(name) if P.waterline() then P.view.strike(name) end end
   end
   setMini = function(v)
@@ -2191,14 +2240,30 @@ local function boot()
         lureTries = 0
         if applying then applying = false; cue("done") end
       end
+      if P.camp and e == "BAG_UPDATE_DELAYED" then P.camp.hob.stale() end
       if not channeling then update() end      -- update() looks at the meal
     elseif e == "UNIT_SPELLCAST_START" then
       if a3 and isRecipe(a3) and UnitCastingInfo then          -- a cook: its real time
         local _, _, _, from, to = UnitCastingInfo("player")
         if tonumber(from) and tonumber(to) then cookTimeSeen(a3, (to - from) / 1000, true) end
+        if P.camp then P.camp.hob.began(a3, from, to); update() end
       end
+    elseif e == "UNIT_SPELLCAST_SUCCEEDED" or e == "UNIT_SPELLCAST_INTERRUPTED" then
+      if a3 and P.camp and isRecipe(a3) then
+        P.camp.hob.ended(a3, e == "UNIT_SPELLCAST_SUCCEEDED")
+        C_Timer.After(0.9, update)
+      end
+    elseif e == "TRADE_SKILL_CLOSE" then
+      if P.camp then P.camp.hob.window(false); update() end
     elseif e == "TRADE_SKILL_SHOW" or e == "TRADE_SKILL_LIST_UPDATE" then
-      C_Timer.After(0.5, readCookbook)
+      C_Timer.After(0.5, function()
+        readCookbook()
+        if P.camp and e == "TRADE_SKILL_SHOW" then
+          local ok, base = pcall(C_TradeSkillUI.GetBaseProfessionInfo)
+          P.camp.hob.window(ok and type(base) == "table" and (base.professionID == COOKING or base.parentProfessionID == COOKING))
+          update()
+        end
+      end)
     elseif e == "SKILL_LINES_CHANGED" then
       refresh()
     elseif e == "LOOT_READY" then
@@ -2225,9 +2290,10 @@ local function boot()
     if on then return end
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
+                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "LOOT_READY", "LOOT_CLOSED",
                             "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
-    for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_INVENTORY_CHANGED",
+    for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
+                            "UNIT_SPELLCAST_INTERRUPTED", "UNIT_INVENTORY_CHANGED",
                             "UNIT_AURA" }) do pcall(ev.RegisterUnitEvent, ev, name, "player") end
     enterWorld()
   end
@@ -2343,6 +2409,11 @@ local function boot()
       DB.shown = true; show(true)
       say("the " .. arg .. " window. /fa fishing look " .. (arg == "classic" and "waterline" or "classic") .. " for the other.")
     elseif cmd == "look" then say("look: " .. DB.look .. ". /fa fishing look waterline | classic")
+    elseif cmd == "cook" or cmd == "cooking" then
+      DB.cookShown = not DB.cookShown
+      P.campAway = nil
+      if DB.cookShown and not P.front():IsShown() then DB.shown, DB.mini = true, false; show(true) end
+      update(); refresh()
     elseif cmd == "show" then DB.shown = true; show(true)
     elseif cmd == "hide" then DB.shown = false; show(false)
     elseif cmd == "start" then S().state = "running"; refresh()
@@ -2457,6 +2528,7 @@ local function boot()
       out("  /fa fishing look waterline | classic - which window")
       out("  /fa fishing log [n] - the last n lines of the fishing log (10 if not said): day, place, skill, casts, got away, worth")
       out("  /fa fishing mini [on | off] - just one icon, what the key does next (right-click it for the window)")
+      out("  /fa fishing cook - the Cooking window: what the catch is worth cooked, and cooking it: click a fish, or the key with the pole off")
       out("  /fa fishing start | stop | reset - the session")
       out("  /fa fishing add <how many> <item> - add to the session's catch (under 0 takes away)")
     end
@@ -2476,7 +2548,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookShown", "cookPos", "cookTimes", "campPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

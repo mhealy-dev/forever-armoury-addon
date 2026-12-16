@@ -227,6 +227,49 @@ def edges():
     save(Image.new("RGBA", (8, 8), (255, 255, 255, 255)), "plank")
 
 
+def white(name, a, size):
+    a = a.resize(size, Image.LANCZOS)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), name)
+
+
+def campfire():
+    """The Cooking window's: the night, the ground by the fire, a flame, its glow, the pan, a star and the grill's marks."""
+    for name, stops in (("sky_night", ("#0d1430", "#2b2a4e", "#7a4350")), ("embers", ("#6e3424", "#3c2021", "#150f14"))):
+        im = Image.new("RGBA", (8, 128))
+        a, b, c = (rgb(h) for h in stops)
+        for y in range(128):
+            t = y / 127
+            p, q, u = (a, b, t / 0.65) if t < 0.65 else (b, c, (t - 0.65) / 0.35)
+            for x in range(8):
+                im.putpixel((x, y), tuple(round(i + (j - i) * u) for i, j in zip(p, q)) + (255,))
+        save(im, name)
+    k = 8
+
+    def drawn(d, w, h):
+        im = Image.new("L", (w * k, h * k))
+        for poly in path(d):
+            ImageDraw.Draw(im).polygon([(x * k, y * k) for x, y in poly], fill=255)
+        return im
+    white("flame", drawn("M8 62 C2 40 24 34 33 1 C40 26 62 38 56 62 C44 64 20 64 8 62 Z", 64, 64), (64, 64))
+    white("pan", drawn("M1 1 L6 1 C10 7 54 7 58 1 L63 1 C60 15 48 15 32 15 C16 15 4 15 1 1 Z", 64, 16), (64, 16))
+    im = Image.new("L", (128, 128))
+    for y in range(128):
+        for x in range(128):
+            im.putpixel((x, y), round(255 * max(0, 1 - math.hypot(x - 63.5, y - 63.5) / 63) ** 1.6))
+    white("glow", im, (128, 128))
+    im = Image.new("L", (32 * k, 32 * k))
+    r = lambda i: k * (4.6 if i % 2 else 15)
+    ImageDraw.Draw(im).polygon([(16 * k + math.cos(i * math.pi / 4) * r(i), 16 * k + math.sin(i * math.pi / 4) * r(i)) for i in range(8)], fill=255)
+    white("star", im, (32, 32))
+    im = Image.new("L", (64 * k, 32 * k))
+    for x in (23, 32, 41):
+        ImageDraw.Draw(im).line([((x - 2) * k, 10 * k), ((x + 2) * k, 22 * k)], fill=220, width=3 * k)
+    w = Image.new("RGB", (64, 32), rgb("#4a2412"))
+    w.putalpha(im.resize((64, 32), Image.LANCZOS))
+    save(w, "sear")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     gradient("sky_day", "#3f7f97", "#cfe0d2", 64)
@@ -254,6 +297,7 @@ def main():
     ring("bubble", 13, 2.2, size=32)
     waves()
     edges()
+    campfire()
     mask_box()
     if len(sys.argv) > 1:
         from fontTools.ttLib import TTFont

@@ -701,6 +701,7 @@ def run(body, waterline=False):
     """)
     if waterline:
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
+        load(read("Campfire.lua"), "Campfire.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
     lua.execute(body)
     return lua
@@ -763,9 +764,9 @@ pick("Lure"); check(DB.lure == "off" and not shown("Lure off"), "the lure out of
 pick("Lure"); check(DB.lure == "auto", "and back")
 pick("Food"); check(DB.food == "off", "the food out of the key")
 pick("Line sound"); check(DB.water == false, "the line's sound off")
-pick("Cooking"); check(ForeverArmouryFishingCooking:IsShown(), "Cooking beside the window")
+pick("Cooking"); check(ForeverArmouryFishingCampfire:IsShown(), "Cooking beside the window")
 pick("Log"); check(ForeverArmouryFishingLog:IsShown() and ForeverArmouryFishingLog.parent == W, "the log beside it")
-pick("Mini"); check(M:IsShown() and not W:IsShown() and not ForeverArmouryFishingCooking:IsShown(), "the porthole alone")
+pick("Mini"); check(M:IsShown() and not W:IsShown() and not ForeverArmouryFishingCampfire:IsShown() and not ForeverArmouryFishingCampfireMini:IsShown(), "the porthole alone")
 rightClick(M); local r = menuLine("Full size"); r.scripts.OnClick(r); advance(0.6)
 check(W:IsShown() and not M:IsShown(), "the window again")
 pick("Reset"); check(next(DB.session.fish) == nil and shown("Nothing caught yet"), "reset")
@@ -846,6 +847,154 @@ inv[16] = 900
 check(ForeverArmouryFishingWindow:IsShown(), "classic")
 """,
 }
+
+# Cooking Buddy (Campfire.lua): a game where recipes cook. needsWindow: only with the Cooking window open; nearFire: a fire
+# is there; every extraEvery-th dish is a double one.
+CAMP = START + CATCH + r"""
+W, C, CM = ForeverArmouryFishingWaterline, ForeverArmouryFishingCampfire, ForeverArmouryFishingCampfireMini
+items[13888] = { "Darkclaw Lobster", "", 7, 0, {} }; items[13933] = { "Lobster Stew", "", 0, 0, {} }; items[159] = { "Refreshing Spring Water", "", 0, 0, {} }
+items[4603] = { "Raw Spotted Yellowtail", "", 7, 0, {} }; items[6887] = { "Spotted Yellowtail", "", 0, 0, {} }
+items[13755] = { "Winter Squid", "", 7, 0, {} }; items[13928] = { "Grilled Squid", "", 0, 0, {} }; items[3713] = { "Soothing Spices", "", 0, 0, {} }
+items[4470] = { "Simple Wood", "", 7, 0, {} }; items[279981] = { "Basic Campfire", "", 0, 0, {} }
+for id, p in pairs({ [13888] = 1000, [13933] = 2000, [159] = 5, [4603] = 500, [6887] = 300, [13755] = 400, [13928] = 900, [3713] = 20 }) do prices[id] = p end
+cookbook = {
+  { recipe = 13933, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 }, { 159, 1 } } },
+  { recipe = 6887, name = "Spotted Yellowtail", learned = true, out = 6887, reagents = { { 4603, 1 } } },
+  { recipe = 13928, name = "Grilled Squid", learned = true, out = 13928, reagents = { { 13755, 1 }, { 3713, 1 } } },
+  { recipe = 1229737, name = "Basic Campfire", learned = true, out = 279981, reagents = { { 4470, 1 } } },
+}
+crafted, windowOpened, needsWindow, nearFire, extraEvery, dishes = {}, 0, false, false, nil, 0
+held = {}                                   -- stacks: what the bags hold, by item
+local slots = C_Item.GetItemCount
+C_Item.GetItemCount = function(id) return held[id] or slots(id) end
+function has(id, n) held[id] = n; fire("BAG_UPDATE_DELAYED") end
+C_TradeSkillUI.IsNearProfessionSpellFocus = function(p) return p == 5 and nearFire end
+C_TradeSkillUI.OpenTradeSkill = function(id) windowOpened = windowOpened + 1; tradeSkill = id; fire("TRADE_SKILL_SHOW"); return true end
+C_TradeSkillUI.CraftRecipe = function(id, n)
+  crafted[#crafted + 1] = id .. "x" .. n
+  if needsWindow and tradeSkill ~= 185 then return end
+  local recipe; for _, r in ipairs(cookbook) do if r.recipe == id then recipe = r end end
+  if id ~= 1229737 and not nearFire then return end
+  local function one(left)
+    for _, g in ipairs(recipe.reagents) do if (held[g[1]] or 0) < g[2] then return end end
+    casting = { GetTime() * 1000, GetTime() * 1000 + 3000 }
+    fire("UNIT_SPELLCAST_START", "player", "guid", id)
+    local this = {}; stopCook = function() this.off = true; casting = nil; fire("UNIT_SPELLCAST_INTERRUPTED", "player", "guid", id) end
+    C_Timer.After(3, function()
+      if this.off then return end
+      casting = nil
+      fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id)
+      for _, g in ipairs(recipe.reagents) do held[g[1]] = held[g[1]] - g[2] end
+      if id == 1229737 then nearFire = true
+      else dishes = dishes + 1; held[recipe.out] = (held[recipe.out] or 0) + ((extraEvery and dishes % extraEvery == 0) and 2 or 1) end
+      fire("BAG_UPDATE_DELAYED")
+      if left > 1 then C_Timer.After(0.1, function() one(left - 1) end) end
+    end)
+  end
+  one(n)
+end
+function readBook() tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(0.7); tradeSkill = nil; fire("TRADE_SKILL_CLOSE"); advance(0.3) end
+function fished(id, n) catch(id, n); has(id, (held[id] or 0) + n); advance(0.5) end
+function poleOff() inv[16] = 100; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1) end
+function lane(name) for _, l in ipairs(C == nil and {} or kids) do local d = rawget(l, "data"); if type(d) == "table" and d.name == name and d.mats then return l end end end
+function click(f) f.scripts.OnMouseDown(f); f.scripts.OnMouseUp(f, "LeftButton"); advance(0.3) end
+"""
+WATERLINE.update({
+"cooking buddy: the key lights a fire, then cooks what pays best, all of it": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking")
+check(C:IsShown() and W:IsShown() and shown("Nothing to cook yet"), "beside the Fishing window")
+fished(13888, 3); fished(4603, 2); has(159, 20); has(4470, 2); advance(1)
+check(binding == "ForeverArmouryFishingCast", "with the pole on the key fishes: " .. tostring(binding))
+check(shown("sell raw"), "the yellowtail sells for more raw")
+poleOff()
+check(C:IsShown() and not W:IsShown(), "the pole off: the fire stays up alone")
+check(binding == "ForeverArmouryFishingCook" and shown("F: Light a fire"), "and the key lights it: " .. tostring(binding))
+press(binding); advance(1); check(crafted[1] == "1229737x1" and #crafted == 1, "a fire: " .. tostring(crafted[1]))
+press(binding); check(#crafted == 1, "a press while it is being lit does nothing")
+advance(3.5); check(shown("F: Cook"), "then cook")
+press(binding); advance(1); check(crafted[2] == "13933x3", "all the lobster: " .. tostring(crafted[2]))
+advance(6); check(DB.session.cooked["Darkclaw Lobster"] == 2 and lane("Darkclaw Lobster").count.text == "x1", "two done, one to go")
+advance(5); check(DB.session.cooks == 3 and shown("Done"), "all three")
+check(binding == nil and held[4603] == 2, "nothing else pays: the key is free, the yellowtail left raw")
+advance(14); check(not C:IsShown(), "and the window goes by itself")
+""",
+"cooking buddy: a click on a fish cooks all of it, as far as the materials go": r"""
+inv[16] = 100
+""" + CAMP + r"""
+inv[16] = 900; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1); readBook(); pick("Cooking")
+fished(13888, 5); fished(4603, 4); fished(13755, 6); has(159, 2); nearFire = true; advance(1)
+check(lane("Darkclaw Lobster").worth.text == "needs 3", "three waters short: " .. lane("Darkclaw Lobster").worth.text)
+check(lane("Winter Squid").worth.text == "needs 6", "no spices at all")
+local tip = over(lane("Darkclaw Lobster"))
+check(tip:find("Refreshing Spring Water: 2 / 5", 1, true) and tip:find("Click: cook 2", 1, true), "have and need on the tooltip: " .. tip)
+local sky; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and k.w == 118 then sky = k end end
+tip = over(sky); check(tip:find("Still needed", 1, true) and tip:find("Refreshing Spring Water: x3", 1, true) and tip:find("Soothing Spices: x6", 1, true), "what to buy: " .. tip)
+click(lane("Winter Squid")); check(#crafted == 0 and lastSaid():find("Grilled Squid needs Soothing Spices x6, and you have 0", 1, true), "a click says what is missing: " .. lastSaid())
+click(lane("Raw Spotted Yellowtail")); check(crafted[1] == "6887x4", "a kind that doesn't pay is cooked when clicked: " .. tostring(crafted[1]))
+click(lane("Darkclaw Lobster")); check(#crafted == 1, "one at a time")
+advance(14); check(DB.session.cooked["Raw Spotted Yellowtail"] == 4, "all four")
+click(lane("Darkclaw Lobster")); check(crafted[2] == "13933x2", "as many as there is water for: " .. tostring(crafted[2]))
+advance(8); check(lane("Darkclaw Lobster").count.text == "x3", "three left")
+has(159, 9); advance(1); check(lane("Darkclaw Lobster").worth.text ~= "needs 3", "bought: nothing missing")
+-- dragging is not a click
+local l = lane("Darkclaw Lobster"); l.scripts.OnMouseDown(l); l.scripts.OnDragStart(l); l.scripts.OnDragStop(l); l.scripts.OnMouseUp(l, "LeftButton"); advance(0.3)
+check(#crafted == 2 and DB.campPos, "a drag moves it and cooks nothing")
+""",
+"cooking buddy: the fish that was clicked is the one cooked once the fire is lit": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking"); fished(13888, 2); fished(4603, 3); has(159, 9); has(4470, 1); advance(1)
+click(lane("Raw Spotted Yellowtail")); check(crafted[1] == "1229737x1", "the fire first")
+advance(4); poleOff(); press(binding); check(crafted[2] == "6887x3", "then the kind that was picked: " .. tostring(crafted[2]))
+advance(1.5); stopCook(); advance(1.5)
+check((DB.session.cooked or {})["Raw Spotted Yellowtail"] == nil, "a cook broken off cooks nothing")
+press(binding); check(crafted[3] == "13933x2", "and the key goes back to what pays: " .. tostring(crafted[3]))
+""",
+"cooking buddy: Master Chef's extra dishes are counted": r"""
+inv[16] = 900
+""" + CAMP + r"""
+extraEvery = 2; nearFire = true
+readBook(); pick("Cooking"); fished(13888, 4); has(159, 9); has(13933, 7); poleOff(); press(binding); advance(16)
+check(DB.session.cooks == 4 and DB.session.extras == 2, "two extra in four: " .. tostring(DB.session.extras))
+""",
+"cooking buddy: a game that cooks only with its Cooking window open": r"""
+inv[16] = 900
+""" + CAMP + r"""
+needsWindow, nearFire = true, true
+readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff()
+press(binding); advance(1.5); check(#crafted == 1 and shown("F: Open Cooking"), "the cook didn't start: the next press opens the window")
+press(binding); advance(1); check(windowOpened == 1 and shown("F: Cook"), "opened")
+press(binding); advance(8); check(DB.session.cooks == 2, "and it cooks: " .. tostring(DB.session.cooks))
+""",
+"cooking buddy: cooking that never starts doesn't hold the key": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff()
+for _ = 1, 5 do if binding then press(binding); advance(1.5) end end
+check(binding == nil and allSaid():find("didn't start after 3 tries", 1, true), "let go after three: " .. tostring(binding))
+""",
+"cooking buddy: closed it frees the key until the next pole; Mini; a fight; no key set": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff()
+check(binding == "ForeverArmouryFishingCook", "the key cooks")
+combat = true; fire("PLAYER_REGEN_DISABLED"); check(binding == nil, "not in a fight")
+combat = false; fire("PLAYER_REGEN_ENABLED"); advance(1); check(binding == "ForeverArmouryFishingCook", "and again after it")
+rightClick(C); local r = menuLine("Mini"); r.scripts.OnClick(r); advance(1)
+check(CM:IsShown() and not C:IsShown() and not W:IsShown() and CM.text.text == "Cook", "Mini")
+rightClick(CM); r = menuLine("Full size"); r.scripts.OnClick(r); advance(1)
+check(C:IsShown() and not CM:IsShown() and not W:IsShown(), "full size")
+rightClick(C); r = menuLine("Cooking"); r.scripts.OnClick(r); advance(1)
+check(not C:IsShown() and binding == nil and DB.cookShown, "closed, the key free")
+inv[16] = 900; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1); check(C:IsShown(), "back with the pole")
+poleOff(); check(C:IsShown() and binding, "and at the fire after it")
+slash("key off"); check(binding == nil, "with the key off it is free")
+click(lane("Darkclaw Lobster")); check(crafted[1] == "13933x2", "and a click still cooks")
+slash("off"); check(not C:IsShown(), "the part off: gone")
+""",
+})
 
 
 class FishingPart(unittest.TestCase):

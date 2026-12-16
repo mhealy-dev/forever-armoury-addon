@@ -3,7 +3,8 @@
 ## Unreleased
 - Fishing has a new window, drawn as water: an angler on the jetty puts on lures, eats, casts and reels in with you, and what you caught swims below. Mini is a small round version. /fa fishing look classic brings the old window back.
 - Fishing: the splash is heard with other sounds quiet, even with the game in the background, and a reel clicks softly while the line is out. Each can be turned off.
-- Fishing: the catch is priced from your own auction searches, a Cooking window shows what it is worth cooked, and a log keeps each day by place.
+- Fishing: the catch is priced from your own auction searches, and a log keeps each day by place.
+- Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, or take the pole off and the fishing key lights a fire and cooks what pays best.
 - Gold mailed between your characters is no longer counted as spent and earned when the game asks you to confirm the letter first (the Accept with a countdown). Mail already recorded is corrected.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.
