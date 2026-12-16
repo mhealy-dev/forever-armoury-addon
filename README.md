@@ -108,15 +108,28 @@ Fishing is a part that is off until you turn it on: `/fa fishing on`, or its swi
 
 Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
 
-**The window** shows with a fishing pole on (`/fa fishing` brings it up without one):
+**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off; on the right, what the key does next. An angler on the jetty does what your line does: stands idle, puts a lure on, sits down to eat, casts, waits, and reels in what you caught. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. Mini is a small round porthole of the same.
+
+**The classic window**, the one before it, is still there: `/fa fishing look classic`, and `/fa fishing look waterline` to come back. It shows with a fishing pole on:
 
 - The session's timer with Stop and Reset. The first cast starts it.
-- Lure and food buff countdowns, and a sound when a lure or a meal starts and another when it is done.
+- **Lure** and **Food** buttons with the lure's and the food buff's countdowns: click one to take that step out of the key (grey, "off") or back in. A lure or food you chose is kept through off and on. A sound plays when a lure or a meal starts and another when it is done.
 - Your Fishing skill with what gear, the lure, and food and buffs add.
-- Casts, Caught, Got away and Per hour.
-- The session's value and value per hour, from Auctionator's prices when that addon is installed (the vendor's price for what it has no price for).
+- Caught, Got away and Per hour.
+- The session's value and value per hour (priced as under **Value** below).
 - Total caught: everything the line brought in, clams and crates included. What is inside them counts toward the value, not the total, and an unopened one adds nothing to the value.
-- One icon per kind of catch with the session's count, and a list of totals.
+- One icon per kind of catch with the session's count, and a list of totals with what all of each kind fetch on the right (the auction price; grey: the vendor's; "to open" for a clam or crate). A locked chest is worth its auction price if it has one; otherwise it says "locked", adds nothing and is noted on the Total caught line, since it has to be unlocked, often on another character.
+- Every line has its width: text that doesn't fit ends in "..." instead of running past the edge.
+
+**Log.** Every cast goes into the fishing log: one line a day, place (zone and subzone) and Fishing skill, with its casts, the fish that got away and what the catch was worth. The skill is what you fished at: your own plus the pole and gear, the lure, and food or buffs, so when a lure runs out mid-day the casts after it are a line of their own. Reset clears the session, never the log; a year of it is kept. The window's **Log** button shows the last 16 lines beside the window (hover a line for the skill's parts and the items with no auction price, marked *); `/fa fishing log [n]` says the last n in the chat. A change on the server shows as a step between two days at the same place and skill.
+
+**Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
+
+**Cooking.** The window's **Cook** button opens the Cooking window (first beside the Fishing window; drag it anywhere and it stays there, close it with its X). It is slim: your Master Chef rank and its chance of an extra dish (from the Legacy tree and the perk's own tooltip), then one line for each kind of fish you can cook: its icon, the dishes to expect (Master Chef's extras counted at its chance) and what they fetch, in short gold (56.5g). Green: cooking pays; red: it sells for more raw; grey: the dish has no auction price yet. Hover a line for the dish and the raw price. At the bottom, just two things: the catch's worth (~56.5g) cooking what pays and selling the rest raw, and the time to cook it with the fastest cooking gear you have (worn or in your bags, read from its tooltip, such as a stirring rod). Hover it for the raw total, the number of cooks, the gear and gold an hour with the cooking time counted. Each kind is cooked by your recipe that makes the most of it, the recipe's other reagents taken off at their price. Your recipes and their cook times are read when you open your Cooking window, so open it once; a cook you make times that recipe for real.
+
+**Luremaster.** Under the skill, the window shows your Luremaster rank and its chance of an extra fish with a lure on, and how often this session's catches with a lure on actually brought in two or more fish in all.
+
+**Mini.** The window's **Mini** button (or `/fa fishing mini`) swaps the window for one icon of what the key does next: the lure or the food it will use, the Fishing icon to cast, the same with a green border when the bobber is out, the food greyed while you eat. The key is under it. Drag it to move it; right-click it for the full window. The choice is kept.
 
 **Fishing gear.** When the pole goes on, anything in your bags that adds more Fishing than what you wear in the same place goes on with it: a hat, boots, gloves with a Fishing enchant. The bonus is read from each item's tooltip, enchant included. What you wore is put back when the pole comes off. The changes are made one at a time, and in a fight they wait until it ends. **Gear** in the window puts the pole and the rest on, or, with them on, puts your own gear back.
 
@@ -134,7 +147,15 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing loot on` / `off` | loot the catch by itself |
 | `/fa fishing sound on` / `off` / `test` | sounds for lures and meals |
 | `/fa fishing sound start <name>` / `done <name>` | pick them: bag, click, ping, coin, quest, auction, ready |
+| `/fa fishing splash on` / `off` | (or the speaker button by the window's title) with a pole on (on by default): the bobber is heard while the game is in the background, and music, ambience, voices, emotes and pets go quiet; your settings come back when the pole comes off |
+| `/fa fishing splash volume <0-100>` / `off` | the master volume while a pole is on (off: left as you set it) |
+| `/fa fishing line on` / `off` | (or right-click the speaker button) a sound while your line is out (on by default), quiet when it comes in, so you know by ear whether you are fishing. It uses the voices' channel: with a pole on, its volume is this sound's, and yours comes back when the pole comes off |
+| `/fa fishing line reel` / `lake` / `stream` / `river` / `sea` | which sound: the soft clicks of a fly reel ([recorded](https://freesound.org/people/paulprit/packs/28410/) by paulprit, CC0), about once a second with a pause now and then, or one of the game's own water sounds (the lake is the quietest); a few seconds of it play as you pick |
+| `/fa fishing line volume <0-100>` | how loud, next to the splash (50 to start with) |
+| `/fa fishing log [n]` | the last n lines of the fishing log (10 if not said): day, place, skill and its parts, casts, got away, worth |
+| `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
+| `/fa fishing look waterline` / `classic` | which window |
 | `/fa fishing start` / `stop` / `reset` | the session |
 | `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |
 
@@ -193,6 +214,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
+- `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
+- `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.
 - `test/fishing.py`, `test/fishing_harness.lua`: the Fishing part's checks, against a game stub of their own. `python test/run.py` runs them with the rest.
 - `docs/gear-route.md`: the leveling gear part's design: the code, what the site adds, and what is still to check in the beta.
 - `test/run.py`: everything checked in the game's Lua 5.1 (LuaJIT when lupa has it) against a stub of the game: both talent APIs, the trait system's staging with tier gates, commit, a commit failed late, and rollback, dual spec, combat, Talented, the gear route code read and written (a whole route of the site's round-trips), the next pieces at a level against what is worn and carried, and a Legacy plan code read and written (the site's sample byte for byte) and bought across a stub of the three Legacy configs (the cap, the points, a refused purchase and a failed commit rolling back one tree, combat, the window's staged changes, a plan from another build), and the panels drawn against a mock of the frame API. `pip install lupa`, then `python test/run.py`; it passes under any locale, and with `LC_ALL=C`.

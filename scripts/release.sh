@@ -119,10 +119,10 @@ say "Checking the zip"
 NAMES=$(unzip -Z1 "$ZIP")
 TOP=$(echo "$NAMES" | sed 's#/.*##' | sort -u)
 [ "$TOP" = "$ADDON" ] || fail "the zip should hold the one folder $ADDON/, but holds: $(echo $TOP)"
-EXPECT=$(cd "$ROOT" && git ls-files -- ':(glob)*.lua' ':(glob)Data/*.lua' ':(glob)*.toc' LICENSE CHANGELOG.md | sed "s#^#$ADDON/#" | sort)
+EXPECT=$(cd "$ROOT" && git ls-files -- ':(glob)*.lua' ':(glob)Data/*.lua' ':(glob)Sounds/*.mp3' ':(glob)Textures/*.tga' ':(glob)Fonts/*' ':(glob)*.toc' LICENSE CHANGELOG.md | sed "s#^#$ADDON/#" | sort)
 GOT=$(echo "$NAMES" | grep -v '/$' | sort)
 if [ "$GOT" != "$EXPECT" ]; then
-  fail "the zip's files aren't the .toc, Lua files, Data/, LICENSE and CHANGELOG.md:
+  fail "the zip's files aren't the .toc, Lua files, Data/, Sounds/, Textures/, Fonts/, LICENSE and CHANGELOG.md:
 zip has, repo doesn't: $(comm -23 <(echo "$GOT") <(echo "$EXPECT") | tr '\n' ' ')
 repo has, zip doesn't: $(comm -13 <(echo "$GOT") <(echo "$EXPECT") | tr '\n' ' ')"
 fi

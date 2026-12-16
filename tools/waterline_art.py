@@ -1,0 +1,266 @@
+"""Draws the Waterline fishing window's textures (Textures/*.tga) and turns its font into the .ttf the game reads.
+
+    python tools/waterline_art.py [folder with the BarlowSemiCondensed .woff2 files]
+
+Needs Pillow, and fontTools with brotli for the font. The fish are white or grey and the addon tints
+them; the clam and the pearls have their own colours, after their icons in the game."""
+import math
+import os
+import re
+import sys
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "Textures")
+S = 16      # drawn this much larger, then brought down
+
+
+def rgb(h):
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def save(im, name):
+    im.convert("RGBA").save(os.path.join(OUT, name + ".tga"), compression="tga_rle")
+
+
+def gradient(name, top, bottom, h=128):
+    im = Image.new("RGBA", (8, h))
+    a, b = rgb(top), rgb(bottom)
+    for y in range(h):
+        t = y / (h - 1)
+        for x in range(8):
+            im.putpixel((x, y), tuple(round(p + (q - p) * t) for p, q in zip(a, b)) + (255,))
+    save(im, name)
+
+
+def path(d):
+    """The outlines of an SVG path of M, L, C and Z, as lists of points."""
+    tok = re.findall(r"[MLCZ]|-?\d*\.?\d+", d)
+    out, cur, i, cmd = [], None, 0, None
+    while i < len(tok):
+        if tok[i] in "MLCZ":
+            cmd = tok[i]
+            i += 1
+            if cmd == "Z":
+                continue
+        n = {"M": 2, "L": 2, "C": 6}[cmd]
+        v = [float(x) for x in tok[i:i + n]]
+        i += n
+        if cmd == "M":
+            cur = [(v[0], v[1])]
+            out.append(cur)
+            cmd = "L"
+        elif cmd == "L":
+            cur.append((v[0], v[1]))
+        else:
+            p0 = cur[-1]
+            for k in range(1, 25):
+                t = k / 24
+                u = 1 - t
+                cur.append(tuple(u ** 3 * p0[j] + 3 * u * u * t * v[j] + 3 * u * t * t * v[2 + j] + t ** 3 * v[4 + j] for j in (0, 1)))
+    return out
+
+
+def shape(name, d, size=(64, 32), scale=2.25, marks=()):
+    """A catch, facing right: lit from above, with darker marks (an eye, a gill)."""
+    w, h = size[0] * S // 2, size[1] * S // 2
+    k = scale * S / 2
+    at = lambda p: (w / 2 + p[0] * k, h / 2 + p[1] * k)
+    mask = Image.new("L", (w, h))
+    dr = ImageDraw.Draw(mask)
+    for poly in path(d):
+        dr.polygon([at(p) for p in poly], fill=255)
+    light = Image.new("L", (1, h))
+    for y in range(h):
+        light.putpixel((0, y), round(255 - 95 * min(1, max(0, (y / h - 0.22) / 0.56))))
+    body = light.resize((w, h))
+    dr = ImageDraw.Draw(body)
+    for m in marks:
+        if len(m) == 3:
+            x, y = at(m[:2])
+            r = m[2] * k
+            dr.ellipse((x - r, y - r, x + r, y + r), fill=30)
+        else:
+            dr.line([at(m[:2]), at(m[2:4])], fill=110, width=round(0.5 * k))
+    im = Image.merge("RGBA", (body, body, body, mask)).resize(size, Image.LANCZOS)
+    save(im, name)
+
+
+def ring(name, r, width, size=64, squash=1.0, blur=0):
+    n = size * 4
+    im = Image.new("L", (n, n))
+    c = n / 2
+    ImageDraw.Draw(im).ellipse((c - r * 4, c - r * 4 * squash, c + r * 4, c + r * 4 * squash), outline=255, width=round(width * 4))
+    if blur:
+        im = im.filter(ImageFilter.GaussianBlur(blur * 4))
+    a = im.resize((size, size), Image.LANCZOS)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), name)
+
+
+def disc(name, r, size=64):
+    n = size * 4
+    im = Image.new("L", (n, n))
+    c = n / 2
+    ImageDraw.Draw(im).ellipse((c - r * 4, c - r * 4, c + r * 4, c + r * 4), fill=255)
+    a = im.resize((size, size), Image.LANCZOS)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), name)
+
+
+def bobber():
+    n = 512
+    im = Image.new("RGBA", (n, n))
+    d = ImageDraw.Draw(im)
+    c, r = n / 2, 168
+    d.rounded_rectangle((c - 20, 4, c + 20, 120), 18, fill=(150, 40, 28, 255))
+    d.ellipse((c - r, c - r + 30, c + r, c + r + 30), fill=(246, 241, 228, 255))
+    d.pieslice((c - r, c - r + 30, c + r, c + r + 30), 180, 360, fill=(207, 63, 44, 255))
+    d.rectangle((c - r + 1, c + 24, c + r - 1, c + 36), fill=(120, 36, 26, 255))
+    shine = Image.new("RGBA", (n, n))
+    ImageDraw.Draw(shine).ellipse((c - 105, c - 90, c - 35, c - 20), fill=(255, 255, 255, 120))
+    im = Image.alpha_composite(im, shine.filter(ImageFilter.GaussianBlur(14)))
+    save(im.resize((32, 32), Image.LANCZOS), "bobber")
+
+
+def clam():
+    """An open clam as the game's icons have it: a ridged shell raised off its other half, the hinge at the right."""
+    n = 1024
+    im = Image.new("RGBA", (n, n))
+    hinge = (900, 640)
+
+    def oval(length, width, tilt, wavy=0.0):
+        """An egg shape with its narrow end at the hinge, leaning up by tilt."""
+        pts = []
+        for k in range(181):
+            a = k / 180 * 2 * math.pi
+            r = 1 + wavy * math.sin(a * 11)
+            x = -length * (1 - math.cos(a)) / 2 * r
+            y = width / 2 * math.sin(a) * (0.55 + 0.45 * (1 - math.cos(a)) / 2) * r
+            c, q = math.cos(tilt), math.sin(tilt)
+            pts.append((hinge[0] + x * c - y * q, hinge[1] + x * q + y * c))
+        return pts
+    d = ImageDraw.Draw(im)
+    # the lower half, from its edge to the dark inside
+    d.polygon(oval(850, 400, -0.10, 0.018), fill=(226, 212, 204, 255))
+    d.polygon(oval(800, 330, -0.06, 0.014), fill=(150, 126, 122, 255))
+    d.polygon(oval(740, 260, -0.02), fill=(48, 34, 38, 255))
+    # the upper half: ridge after ridge, down to the hinge
+    ridges = 6
+    for k in range(ridges):
+        f = 1 - k / ridges * 0.86
+        lean = 0.50 + 0.05 * k
+        d.polygon(oval(860 * f, 540 * f, lean, 0.012), fill=(112, 84, 88, 255))
+        d.polygon(oval(822 * f, 500 * f, lean, 0.012), fill=(236 - 4 * k, 206 - 7 * k, 200 - 6 * k, 255))
+        d.polygon(oval(770 * f, 440 * f, lean - 0.04, 0.012), fill=(206 - 4 * k, 168 - 6 * k, 166 - 5 * k, 255))
+    save(im.resize((64, 64), Image.LANCZOS), "clam")
+
+
+# the dark of the pearl, its body, the light on it and its rim
+PEARLS = {
+    "pearl_black": ("#1a1440", "#3b2a6e", "#f1d3ee", "#a78fd0"),
+    "pearl_iridescent": ("#b08f96", "#e6d3d0", "#ffffff", "#f3dbe6"),
+    "pearl_white": ("#6d8a98", "#c4d3d8", "#ffffff", "#e4eef0"),
+    "pearl_gold": ("#b98714", "#f0c636", "#fff9c8", "#ffe98a"),
+    "pearl_blue": ("#1c6d8e", "#58bdd6", "#eaffff", "#9be2ee"),
+}
+
+
+def pearl(name, dark, body, light, rim):
+    n = 128
+    dark, body, light, rim = (rgb(c) for c in (dark, body, light, rim))
+    im = Image.new("RGBA", (n, n))
+    mix = lambda a, b, t: tuple(round(p + (q - p) * max(0, min(1, t))) for p, q in zip(a, b))
+    for y in range(n):
+        for x in range(n):
+            u, v = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+            r = math.hypot(u, v) / 0.94
+            if r > 1:
+                continue
+            far = math.hypot(u + 0.22, v + 0.26)               # from where the light falls
+            c = mix(body, dark, (far - 0.45) / 0.75)
+            c = mix(light, c, far / 0.55)
+            c = mix(c, rim, (r - 0.84) / 0.16 * 0.8)
+            im.putpixel((x, y), c + (255,))
+    save(im.resize((32, 32), Image.LANCZOS), name)
+
+
+def waves():
+    """The water's edge, 256 wide and repeating: the water below it, and the light along it."""
+    w, h, k = 256, 16, 8
+    body, line = Image.new("L", (w * k, h * k)), Image.new("L", (w * k, h * k))
+    pts = []
+    for x in range(-k, w * k + k + 1, 4):
+        a = x / (w * k) * 2 * math.pi
+        pts.append((x, (5.5 + math.sin(a * 2) * 1.9 + math.sin(a * 5 + 1) * 0.9) * k))
+    ImageDraw.Draw(body).polygon(pts + [(w * k + k, h * k + 9), (-k, h * k + 9)], fill=255)
+    ImageDraw.Draw(line).line(pts, fill=255, width=round(1.5 * k), joint="curve")
+    one = Image.new("L", (w, h), 255)
+    save(Image.merge("RGBA", (one, one, one, body.resize((w, h), Image.LANCZOS))), "wave")
+    save(Image.merge("RGBA", (one, one, one, line.resize((w, h), Image.LANCZOS))), "wave_light")
+
+
+def mask_box(w=320, h=226, r=10):
+    n = 2048
+    im = Image.new("L", (n, n))
+    d = ImageDraw.Draw(im)
+    rx, ry = r * n / w, r * n / h
+    d.rectangle((rx, 0, n - rx, n), fill=255)
+    d.rectangle((0, ry, n, n - ry), fill=255)
+    for x in (0, n - 2 * rx):
+        for y in (0, n - 2 * ry):
+            d.ellipse((x, y, x + 2 * rx, y + 2 * ry), fill=255)
+    a = im.resize((256, 256), Image.LANCZOS)
+    w_ = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w_, w_, w_, a)), "mask_box")
+
+
+def edges():
+    """The angler's limbs and the jetty: white, the limb's two long edges soft so a slanted line isn't jagged."""
+    a = Image.new("L", (32, 8), 255)
+    for x in range(32):
+        a.putpixel((x, 0), 0)
+        a.putpixel((x, 7), 0)
+    w = Image.new("L", a.size, 255)
+    save(Image.merge("RGBA", (w, w, w, a)), "limb")
+    save(Image.new("RGBA", (8, 8), (255, 255, 255, 255)), "plank")
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    gradient("sky_day", "#3f7f97", "#cfe0d2", 64)
+    gradient("sky_dusk", "#1b2a42", "#c9744f", 64)
+    gradient("sea_day", "#2f8a94", "#0a2734")
+    gradient("sea_dusk", "#2c5a6e", "#0a2734")
+    shape("fish", "M12 0 C8 -6 0 -7 -6 -2 L-12 -6 C-11 -2 -11 2 -12 6 L-6 2 C0 7 8 6 12 0 Z M1 -5 L-3 -8 L-5 -2.6 Z",
+          marks=((8.2, -1.3, 0.75), (5, -3, 4.6, 2.6)))
+    shape("slim", "M12 0 C8 -3.8 0 -4.2 -6 -1.2 L-12 -4.6 C-10.8 -1.5 -10.8 1.5 -12 4.6 L-6 1.2 C0 4.2 8 3.8 12 0 Z M1 -3 L-3 -5.4 L-4 -1.6 Z",
+          marks=((8.6, -0.8, 0.6), (6, -2, 5.7, 1.8)))
+    shape("eel", "M13 -1 C10 -4 6 -3.6 2 -0.6 C-1 1.6 -4 1.6 -7 -0.4 C-9 -1.8 -11 -2 -13 -1 C-11 -0.4 -10 0.6 -8 2 C-4 4.6 0 4.2 3 1.8 C6 -0.4 9 1.4 13 -1 Z",
+          marks=((10, -1.7, 0.55),))
+    shape("squid", "M13 0 L6 -4.4 L3 -3.4 C0 -2.8 -2 -2.5 -3 -2.2 L-12 -4.4 L-5 -1.3 L-13 -0.8 L-13 0.8 L-5 1.3 L-12 4.4 L-3 2.2 C-2 2.5 0 2.8 3 3.4 L6 4.4 Z",
+          marks=((-1.4, -0.5, 0.65),))
+    shape("lobster", "M-12 -3.4 L-9 0 L-12 3.4 L-8 2 L-2 2.8 C1 3.2 3 2.6 4 1.6 L8 4.2 C9 6 12 5.6 13 3.4 L10 3.6 L12.4 1.8 C10.6 1 9 1.8 8.4 2.8 L5 0.6 L5 -0.6 L8.4 -2.8 C9 -1.8 10.6 -1 12.4 -1.8 L10 -3.6 L13 -3.4 C12 -5.6 9 -6 8 -4.2 L4 -1.6 C3 -2.6 1 -3.2 -2 -2.8 L-8 -2 Z",
+          marks=((-6, -2, -6, 2), (-3.4, -2.4, -3.4, 2.4), (-0.8, -2.6, -0.8, 2.6)))
+    clam()
+    for name, colours in PEARLS.items():
+        pearl(name, *colours)
+    shape("crate", "M-8 -6 L8 -6 L8 6 L-8 6 Z", marks=((-8, -2, 8, -2), (-8, 2, 8, 2), (-5, -6, -5, 6), (5, -6, 5, 6)))
+    shape("drop", "M0 -7 C4 -1 5 1 5 3 C5 5.8 2.8 7 0 7 C-2.8 7 -5 5.8 -5 3 C-5 1 -4 -1 0 -7 Z")
+    bobber()
+    disc("disc", 30)
+    ring("ripple", 30, 2, squash=0.24)
+    ring("bubble", 13, 2.2, size=32)
+    waves()
+    edges()
+    mask_box()
+    if len(sys.argv) > 1:
+        from fontTools.ttLib import TTFont
+        for weight in ("Medium", "SemiBold"):
+            f = TTFont(os.path.join(sys.argv[1], "BarlowSemiCondensed-%s.woff2" % weight))
+            f.flavor = None
+            f.save(os.path.join(ROOT, "Fonts", "BarlowSemiCondensed-%s.ttf" % weight))
+
+
+main()

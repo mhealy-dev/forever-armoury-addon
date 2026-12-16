@@ -6,7 +6,10 @@ strings = {}
 function shown(text) for _, t in ipairs(strings) do if type(t.text) == 'string' and t.text:find(text, 1, true) then return t.text end end end
 combat, channel = false, nil
 cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
-          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1" }
+          SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1",
+          -- the sound settings the splash changes; Sound_EnablePetSounds is missing on purpose: a setting this game lacks
+          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1", Sound_DialogVolume = "1",
+          Sound_EnableEmoteSounds = "1", Sound_SFXVolume = "0.5", Sound_MasterVolume = "0.1" }
 binding = nil
 buffList = {}          -- { name=, expires=, tip= }
 lureOnPole = false
@@ -31,11 +34,15 @@ cursor = nil
 loot = {}
 refuseOffhandWithTwoHand = true
 
-local function obj(name)
-  local o = { scripts = {}, heard = {}, shown = true, name = name }
+-- Frames and what is drawn on them keep their place, size, texture and colour, for test/draw.py to make a picture of.
+kids = {}             -- every frame, texture, line and text, in the order made
+local function obj(name, kind, parent, layer, sub)
+  local o = { scripts = {}, heard = {}, shown = true, name = name, kind = kind, parent = parent, layer = layer, sub = sub, points = {}, masks = {}, alpha = 1 }
+  kids[#kids + 1] = o
   local methods = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
+    HookScript = function(self, n, f) local old = self.scripts[n]; self.scripts[n] = function(...) if old then old(...) end; f(...) end end,
     Show = function(self) self.shown = true end,
     Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
     IsShown = function(self) return self.shown end,
@@ -45,8 +52,32 @@ local function obj(name)
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetAttribute = function(self, k, v) self[k] = v end,
-    CreateFontString = function() local t = obj(); strings[#strings + 1] = t; return t end,
-    CreateTexture = function() return obj() end,
+    CreateFontString = function(self, _, layer) local t = obj(nil, "text", self, layer or "ARTWORK", 0); strings[#strings + 1] = t; return t end,
+    CreateTexture = function(self, _, layer, _, sub) return obj(nil, "texture", self, layer or "ARTWORK", sub or 0) end,
+    CreateMaskTexture = function(self) return obj(nil, "mask", self) end,
+    CreateLine = function(self, _, layer, _, sub) return obj(nil, "line", self, layer or "ARTWORK", sub or 0) end,
+    SetPoint = function(self, ...) self.points[#self.points + 1] = { n = select("#", ...), ... } end,
+    ClearAllPoints = function(self) self.points = {} end,
+    SetAllPoints = function(self, to) self.points = { { n = 1, all = to or self.parent or false } } end,
+    SetSize = function(self, w, h) self.w, self.h = w, h end,
+    SetWidth = function(self, w) self.w = w end,
+    SetHeight = function(self, h) self.h = h end,
+    SetShown = function(self, v) if v then self:Show() else self:Hide() end end,
+    SetTexture = function(self, t) self.texture, self.solid = t, nil end,
+    SetColorTexture = function(self, r, g, b, a) self.solid = { r, g, b, a or 1 } end,
+    SetVertexColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetTextColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetAlpha = function(self, a) self.alpha = a end,
+    SetRotation = function(self, a) self.rotation = a end,
+    SetTexCoord = function(self, l, r, t, b) self.coord = { l, r, t, b } end,
+    AddMaskTexture = function(self, m) self.masks[#self.masks + 1] = m end,
+    SetFont = function(self, file, size) self.font, self.size = file, size; return true end,
+    SetJustifyH = function(self, j) self.justify = j end,
+    SetStartPoint = function(self, _, _, x, y) self.from = { x, y } end,
+    SetEndPoint = function(self, _, _, x, y) self.to = { x, y } end,
+    SetThickness = function(self, t) self.thick = t end,
+    SetClipsChildren = function(self, v) self.clips = v end,
+    GetEffectiveScale = function() return 1 end,
     RegisterEvent = function(self, e) self.heard[e] = true end,
     RegisterUnitEvent = function(self, e) self.heard[e] = true end,
     UnregisterEvent = function(self, e) self.heard[e] = nil end,
@@ -55,7 +86,7 @@ local function obj(name)
   }
   return setmetatable(o, { __index = function(_, k) return methods[k] or function() end end })
 end
-function CreateFrame(_, name) local f = obj(name); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+function CreateFrame(_, name, parent) local f = obj(name, "frame", parent); frames[#frames + 1] = f; if name then _G[name] = f end return f end
 UIParent, WorldFrame, GameTooltip, UIErrorsFrame = obj(), obj(), obj(), obj()
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) printed[#printed + 1] = tostring(text) end }
 standalone = false     -- whether the addon the part began as is loaded too
@@ -67,6 +98,14 @@ function hooksecurefunc(a, b, c)
 end
 function print(...) local t = {}; for i = 1, select("#", ...) do t[i] = tostring(select(i, ...)) end; printed[#printed + 1] = table.concat(t, " ") end
 function GetTime() return now end
+function GetCursorPosition() return 500, 400 end
+tipLines = {}         -- the tooltip's lines, since it was last given an owner
+GameTooltip.SetOwner = function() tipLines = {} end
+GameTooltip.AddLine = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.AddDoubleLine = function(_, a, b) tipLines[#tipLines + 1] = tostring(a) .. ": " .. tostring(b) end
+GameTooltip.SetText = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.SetHyperlink = function(_, t) tipLines[#tipLines + 1] = t end
+function tipText() return table.concat(tipLines, "\n") end
 function InCombatLockdown() return combat end
 C_Timer = { After = function(d, f) timers[#timers + 1] = { at = now + d, f = f } end }
 C_CVar = { GetCVar = function(n) return cvars[n] end, SetCVar = function(n, v) cvars[n] = tostring(v) end }
@@ -138,7 +177,25 @@ function GetProfessions() return nil, nil, nil, 1 end
 function GetProfessionInfo() return "Fishing", 1, 300, 300, 0, 0, 356, 0 end
 function UnitLevel() return 60 end
 function UnitChannelInfo() return channel end
-function PlaySound() end
+-- the sounds playing: handle -> { kit, channel }; loops on until StopSound
+playing, lastHandle = {}, 0
+function PlaySound(kit, channel) lastHandle = lastHandle + 1; playing[lastHandle] = { kit, channel }; return true, lastHandle end
+-- the addon's own files, played once each; none is found while noFiles is set
+files, noFiles = {}, false
+function PlaySoundFile(path, channel)
+  if noFiles then return nil end
+  files[#files + 1] = { path = path, channel = channel, at = now }
+  lastHandle = lastHandle + 1
+  return true, lastHandle
+end
+function StopSound(h) playing[h] = nil end
+C_Sound = { IsPlaying = function(h) return playing[h] ~= nil end }
+-- the water heard now: its kits, joined
+function water()
+  local t = {}
+  for _, p in pairs(playing) do if p[2] == "Dialog" then t[#t + 1] = p[1] end end
+  return table.concat(t, ",")
+end
 function SetOverrideBinding(_, _, key, action) binding = action end
 function SetOverrideBindingClick(_, _, key, btn) binding = btn end
 function ClearOverrideBindings() binding = nil end
@@ -150,6 +207,11 @@ function LootSlot() end
 function IsFishingLoot() return fishingLoot end
 function GetLootSourceInfo() return "GameObject-0-1" end
 function GetCoinTextureString(c) return c .. "c" end
+function GetItemIcon(id) return "icon" .. id end
+-- a frame by the text on it, colour codes left out (the window's buttons have no names)
+function plain(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function speakerButton() for _, f in ipairs(frames) do if rawget(f, "waves") then return f end end end
+function button(prefix) for _, f in ipairs(frames) do if f.scripts.OnClick and plain(f.text):sub(1, #prefix) == prefix then return f end end end
 prices = { [6358] = 500 }
 Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) return prices[tonumber(link:match("item:(%d+)"))] end } } }
 SlashCmdList = {}
@@ -163,7 +225,7 @@ function advance(sec)
     for i = #timers, 1, -1 do if timers[i].at <= now then due[#due + 1] = table.remove(timers, i) end end
     table.sort(due, function(a, b) return a.at < b.at end)
     for _, t in ipairs(due) do t.f() end
-    for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end end
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f, 0.1) end end   -- the game leaves hidden ones be
   end
 end
 function fire(e, ...)
@@ -179,3 +241,40 @@ function equipFromBag(id, slot)       -- the player doing it by hand
   error("not in bags: " .. id)
 end
 function swapEvents() advance(4) end
+
+-- the calendar and where you are: CLOCK is the day's start (a Saturday at noon UTC), moved on by the game's clock
+CLOCK = 1765627200
+function time() return CLOCK + math.floor(now) end
+function date(fmt, t) return os.date("!" .. (fmt or "%c"), t or time()) end
+ZONE, SUBZONE = "Azshara", "Bay of Storms"
+function GetRealZoneText() return ZONE end
+function GetZoneText() return ZONE end
+function GetSubZoneText() return SUBZONE end
+
+-- the Legacy trees: perkRank[node] the account's rank; each perk's tooltip says its chance at a rank (perkPer[node] a rank)
+perkRank, perkPer = { [110289] = 5, [110293] = 2 }, { [110289] = 6, [110293] = 25 }
+C_Traits = {
+  GetConfigIDByTreeID = function(tree) if tree == 1187 then return 77 end end,
+  GetNodeInfo = function(config, node) if config ~= 77 or not perkRank[node] then return nil end
+    return { ranksPurchased = perkRank[node], maxRanks = node == 110289 and 5 or 2, entryIDs = { node * 10 } } end,
+}
+C_TooltipInfo.GetTraitEntry = function(entry, rank)
+  local node = math.floor(entry / 10)
+  return { lines = { { leftText = "Perk" }, { leftText = ("A %d%% chance to do it."):format(perkPer[node] * rank) } } }
+end
+-- the Cooking window: cookbook = { { recipe, name, learned, out, outN, reagents = { { id, n }, ... } }, ... }
+cookbook, tradeSkill = {}, nil
+C_TradeSkillUI = {
+  GetBaseProfessionInfo = function() return tradeSkill and { professionID = tradeSkill } end,
+  GetAllRecipeIDs = function() local t = {}; for i, r in ipairs(cookbook) do t[i] = r.recipe end; return t end,
+  GetRecipeInfo = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then return { name = r.name, learned = r.learned } end end end,
+  GetRecipeSchematic = function(id) for _, r in ipairs(cookbook) do if r.recipe == id then
+    local slots = {}
+    for i, g in ipairs(r.reagents) do slots[i] = { reagents = { { itemID = g[1] } }, quantityRequired = g[2], required = true, reagentType = 1 } end
+    return { outputItemID = r.out, quantityMin = r.outN or 1, reagentSlotSchematics = slots } end end end,
+}
+
+-- spells' cast times (castTimes[id] ms) and the cast now going (casting = { from, to } ms)
+castTimes, casting = {}, nil
+C_Spell.GetSpellInfo = function(id) if castTimes[id] then return { castTime = castTimes[id] } end end
+function UnitCastingInfo() if casting then return "Cook", "", 0, casting[1], casting[2] end end
