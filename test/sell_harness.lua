@@ -110,7 +110,20 @@ local function at(loc) return bags[loc.bag] and bags[loc.bag][loc.slot] end
 local function listed(id, suffix)
   local rows = {}
   for _, r in ipairs(market[id] or {}) do if suffix == nil or (r.suffix or 0) == suffix then rows[#rows + 1] = r end end
-  return rows
+  if not ah.merged then return rows end
+  -- the last search didn't ask for the player's own apart: everybody at one price is one row, with one auction named
+  local out, at = {}, {}
+  for _, r in ipairs(rows) do
+    local key = r.price .. ":" .. (r.suffix or 0)
+    local one = at[key]
+    if not one then one = { price = r.price, qty = 0, suffix = r.suffix, owners = 0, mine = 0, seen = {} }; at[key] = one; out[#out + 1] = one end
+    one.qty = one.qty + r.qty
+    local who = r.own or ("s" .. #out .. ":" .. one.qty)
+    if not one.seen[who] then one.seen[who] = true; one.owners = one.owners + 1 end
+    if r.own == "me" then one.own, one.mine = "me", one.mine + r.qty end
+    one.auction = one.auction or r.auction
+  end
+  return out
 end
 local function take(id, qty)   -- out of the bags, a slot at a time
   for b = 0, 4 do for s = 1, 16 do
@@ -140,26 +153,30 @@ C_AuctionHouse = {
   GetItemKeyFromItem = function(loc) local it = at(loc); return { itemID = it.id, itemLevel = 0, itemSuffix = it.suffix or 0, battlePetSpeciesID = 0 } end,
   MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
   IsThrottledMessageSystemReady = function() return not ah.throttled end,
-  SendSearchQuery = function(key)
+  SendSearchQuery = function(key, _, separate)
     ah.sent[#ah.sent + 1] = { id = key.itemID, suffix = key.itemSuffix or 0 }
+    if (ah.dropSearch or 0) > 0 then ah.dropSearch = ah.dropSearch - 1; return end   -- the game drops it without a word
+    ah.merged = not separate
     C_Timer.After(0.2, function()
       if items[key.itemID].stack then fire("COMMODITY_SEARCH_RESULTS_UPDATED", key.itemID) else fire("ITEM_SEARCH_RESULTS_UPDATED", key) end
     end)
   end,
-  SendSellSearchQuery = function(key)
+  SendSellSearchQuery = function(key, _, separate)
     ah.sent[#ah.sent + 1] = { id = key.itemID, every = true }
+    ah.merged = not separate
     C_Timer.After(0.2, function() fire("ITEM_SEARCH_RESULTS_UPDATED", key) end)
   end,
   GetNumCommoditySearchResults = function(id) return #listed(id) end,
   GetCommoditySearchResultInfo = function(id, i)
     local r = listed(id)[i]
-    return r and { itemID = id, unitPrice = r.price, quantity = r.qty, auctionID = r.auction, containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct" }
+    return r and { itemID = id, unitPrice = r.price, quantity = r.qty, auctionID = r.auction, containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct",
+      totalNumberOfOwners = r.owners or 1, numOwnerItems = r.mine or (r.own == "me" and r.qty or 0) }
   end,
   GetNumItemSearchResults = function(key) return #listed(key.itemID, (key.itemSuffix or 0) ~= 0 and key.itemSuffix or nil) end,
   GetItemSearchResultInfo = function(key, i)
     local r = listed(key.itemID, (key.itemSuffix or 0) ~= 0 and key.itemSuffix or nil)[i]
     return r and { buyoutAmount = r.price, quantity = r.qty, auctionID = r.auction, itemKey = { itemID = key.itemID, itemSuffix = r.suffix or 0 },
-      containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct" }
+      containsOwnerItem = r.own == "me", containsAccountItem = r.own == "me" or r.own == "acct", totalNumberOfOwners = r.owners or 1 }
   end,
   CalculateCommodityDeposit = function(_, hours, qty) return qty * hours end,
   CalculateItemDeposit = function(_, hours, qty) return 100 * hours * qty end,

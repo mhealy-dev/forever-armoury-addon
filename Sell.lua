@@ -771,16 +771,16 @@ local function sorts()
   if not SORTS then SORTS = Enum and Enum.AuctionHouseSortOrder and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {} end
   return SORTS
 end
-local function send(e)
+local function send(e)   -- true: the character's own auctions as rows of their own (see Ledger.PlanChecks)
   local AH = C_AuctionHouse
   if e.commodity or not e.k then
     local key = (AH.MakeItemKey and AH.MakeItemKey(e.id)) or { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
-    pcall(AH.SendSearchQuery, key, sorts(), false)
+    pcall(AH.SendSearchQuery, key, sorts(), true)
   elseif (e.k.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
     -- an item with versions ("of the Owl"): asked as the game's Sell page asks, every version at once
-    pcall(AH.SendSellSearchQuery, { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts(), false)
+    pcall(AH.SendSellSearchQuery, { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts(), true)
   else
-    pcall(AH.SendSearchQuery, e.k, sorts(), false)
+    pcall(AH.SendSearchQuery, e.k, sorts(), true)
   end
 end
 local function step(mine)
@@ -833,8 +833,9 @@ function Sell.CommodityResults(id)
     local price = r and tonumber(r.unitPrice)
     if price and price > 0 then
       local own = ownOf(r)
-      -- a price's row can be several sellers': numOwnerItems is how many of it are this character's
-      rows[#rows + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (tonumber(r.numOwnerItems) or r.quantity or 1) or nil }
+      local qty, others = r.quantity or 1, own and Ledger.Others(r) or 0
+      if others > 0 then rows[#rows + 1] = { price = price, qty = others } end   -- sellers who share the row
+      if qty > others then rows[#rows + 1] = { price = price, qty = qty - others, own = own, n = own == "me" and (qty - others) or nil } end
     end
   end
   sortRows(rows)
@@ -854,8 +855,10 @@ function Sell.ItemResults(key)
       local suffix = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or key.itemSuffix or 0
       by[suffix] = by[suffix] or {}
       local own = ownOf(r)
-      by[suffix][#by[suffix] + 1] = { price = price, qty = r.quantity or 1, own = own, n = own == "me" and (r.quantity or 1) or nil,
-        a = own == "me" and r.auctionID or nil }   -- which auction: so it stops counting once it comes down
+      local qty, others = r.quantity or 1, own and Ledger.Others(r) or 0
+      if others > 0 then by[suffix][#by[suffix] + 1] = { price = price, qty = others } end
+      if qty > others then by[suffix][#by[suffix] + 1] = { price = price, qty = qty - others, own = own, n = own == "me" and (qty - others) or nil,
+        a = own == "me" and r.auctionID or nil } end   -- which auction: so it stops counting once it comes down
     end
   end
   for _, e in ipairs(have) do
@@ -1122,13 +1125,16 @@ local function takenDown(id)
     local n = Ledger.Left(rec)
     for _, e in ipairs(have) do
       local scan = e.commodity and e.id == rec.id and scans[e.key]
-      if scan then
+      local named = false   -- a row that is this very auction, put up since the check: it stops counting by itself
+      for _, r in ipairs(scan and scan.rows or {}) do if r.a == id then named = true end end
+      if scan and not named then
         for i = #scan.rows, 1, -1 do
           local r = scan.rows[i]
-          if r.own == "me" and r.a == nil and r.price == rec.price then
-            r.n, r.qty = (r.n or r.qty or 0) - n, (r.qty or 0) - n
+          if n > 0 and r.own == "me" and r.a == nil and r.price == rec.price then
+            local off = math.min(n, r.n or r.qty or 0)
+            n = n - off
+            r.n, r.qty = (r.n or r.qty or 0) - off, (r.qty or 0) - off
             if r.qty <= 0 then table.remove(scan.rows, i) elseif r.n <= 0 then r.own, r.n = nil, nil end
-            break
           end
         end
       end

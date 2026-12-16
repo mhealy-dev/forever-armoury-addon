@@ -6215,7 +6215,9 @@ class LedgerChecks(unittest.TestCase):
 
     def setUp(self):
         L.run("AUCTION_RESET(); FLUSH(); SENT, READY = {}, true")
-        L.run("C_AuctionHouse.SendSearchQuery = function(key, sorts, separate) SENT[#SENT + 1] = key.itemID end; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end")
+        L.run("C_AuctionHouse.SendSearchQuery = function(key, sorts, separate) SENT[#SENT + 1] = key.itemID; SEPARATE = separate; ANSWER(key) end; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end")
+        # every search is answered at once, with a dearer auction of somebody else's, unless MUTE says not
+        L.run("MUTE = false; function ANSWER(key) if MUTE then return end; RESULTS[key.itemID] = { { unitPrice = 9e6, buyoutAmount = 9e6, quantity = 1 } }; if key.itemID == 12359 then EVENT('COMMODITY_SEARCH_RESULTS_UPDATED', key.itemID) else EVENT('ITEM_SEARCH_RESULTS_UPDATED', key) end end")
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); UP(4, 12359, 'Thorium Bar', 27500, 20); LIST()")
 
     def tearDown(self):
@@ -6236,16 +6238,29 @@ class LedgerChecks(unittest.TestCase):
         L.run("NOW = NOW + 300; FLUSH(); FLUSH(); FLUSH()")
         self.assertEqual(self.sent(), [12359, 12359, 12360, 12360])
 
+    def test_the_characters_own_auctions_are_asked_for_apart(self):
+        L.run("FLUSH()")
+        self.assertIs(L.eval("SEPARATE"), True)
+
+    def test_a_search_without_an_answer_is_asked_again_and_nothing_is_checked(self):
+        L.run("MUTE = true; FLUSH()")
+        first = self.sent()
+        L.run("for i = 1, 10 do FLUSH() end")
+        self.assertEqual(self.sent(), first)              # the next waits for its answer
+        self.assertFalse(L.eval("FA.Ledger.Auctions()[1].ck ~= nil or FA.Ledger.Auctions()[3].ck ~= nil"))
+        L.run("for i = 1, 200 do FLUSH() end")
+        self.assertEqual(self.sent(), [12359] * 3 + [12360] * 3)   # three times each, then left for a while
+
     def test_a_price_the_player_looked_up_counts_as_asked(self):
         L.run("RESULTS[12360] = { { buyoutAmount = 300000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 12360 }); FLUSH(); FLUSH(); FLUSH()")
         self.assertEqual(self.sent(), [12359])
 
     def test_an_item_with_versions_is_asked_as_the_sell_page_asks(self):
         L.run("UP(5, 9999, 'Sage Robe of the Eagle', 50000); OWNED[#OWNED].itemKey.itemSuffix = 5; UP(6, 9999, 'Sage Robe of the Monkey', 90000); OWNED[#OWNED].itemKey.itemSuffix = 7; LIST()")
-        L.run("SELL = {}; C_AuctionHouse.SendSellSearchQuery = function(key, sorts, separate) SELL[#SELL + 1] = { key.itemID, key.itemLevel, key.itemSuffix, separate } end")
+        L.run("SELL = {}; C_AuctionHouse.SendSellSearchQuery = function(key, sorts, separate) SELL[#SELL + 1] = { key.itemID, key.itemLevel, key.itemSuffix, separate }; ANSWER(key) end")
         L.run("FLUSH(); FLUSH(); FLUSH(); FLUSH(); FLUSH()")
         sell = L.eval("SELL")
-        self.assertEqual([tuple(sell[i].values()) for i in range(1, len(sell) + 1)], [(9999, 0, 0, False)])   # once for both versions
+        self.assertEqual([tuple(sell[i].values()) for i in range(1, len(sell) + 1)], [(9999, 0, 0, True)])   # once for both versions
         self.assertEqual(self.sent(), [12359, 12360])
         L.run("C_AuctionHouse.SendSellSearchQuery = nil")
 

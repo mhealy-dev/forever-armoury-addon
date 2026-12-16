@@ -436,7 +436,7 @@ eq(rows[1].rec.name, "Copper Ore", "the one to cancel first"); eq(rows[1].cancel
 local bloom, gem
 for _, r in ipairs(rows) do if r.rec.id == 2447 then bloom = r elseif r.rec.id == 1210 then gem = r end end
 eq(bloom.cancel, false, "peacebloom stays up"); eq(bloom.why, "Left up: lowest under floor", "why")
-eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched by another seller", "why")
+eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: yours sells first", "why")
 FA.ShowSellTab(true); Sell.Check(false)
 eq((FA.SellBar("undercut")).act, "Cancel 20 Copper Ore at 2s", "the button")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
@@ -1060,6 +1060,32 @@ local rows = FA.SellRows("sell")
 rows[1].words[3][3](); advance(2)
 eq(#ah.sent, 2, "Check prices asks again")
 click("ForeverArmourySellPost"); eq(#ah.posts, 1, "and Post posts")
+''',
+
+"the undercut scan finds every stack, behind sellers at the same price too, and asks again for a search the game drops": r'''
+-- as Auctionator's list had them: several stacks of one item at one price, other sellers at that very price among them
+market[765] = { { price = 9000, qty = 40, auction = 90 }, { price = 9000, qty = 5, own = "me", auction = 1 }, { price = 9000, qty = 90, auction = 91 },
+  { price = 9000, qty = 5, own = "me", auction = 2 }, { price = 9000, qty = 5, own = "me", auction = 3 }, { price = 9100, qty = 7, auction = 92 } }
+market[2565] = { { price = 90000, qty = 1, auction = 93 }, { price = 90000, qty = 1, own = "me", auction = 4 }, { price = 90000, qty = 1, own = "me", auction = 5 }, { price = 90001, qty = 1, auction = 94 } }
+market[2770] = { { price = 9000, qty = 5, own = "me", auction = 6 }, { price = 9000, qty = 5, auction = 95 } }
+local function up(a, id, price, n) owned[#owned + 1] = { auctionID = a, itemKey = { itemID = id, itemLevel = 1, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = n, buyoutAmount = price, timeLeftSeconds = 40000 } end
+up(1, 765, 9000, 5); up(2, 765, 9000, 5); up(3, 765, 9000, 5); up(4, 2565, 90000, 1); up(5, 2565, 90000, 1); up(6, 2770, 9000, 5)
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+ah.sent = {}; ah.dropSearch = 1
+eq(FA.Ledger.CheckNow(), 3, "three items, however many stacks")
+advance(3); check(FA.Ledger.CheckLeft() > 0, "the dropped one is waited for: the scan is not over")
+advance(17)
+eq(FA.Ledger.CheckLeft(), 0, "over"); eq(#ah.sent, 4, "one search an item, and the dropped one again")
+local function ahead() local t = {}; for _, r in ipairs(FA.Ledger.Live(FA.Ledger.Char())) do t[r.a] = r.ahead end return t end
+local by = ahead()
+eq(by[1], 40, "the first stack"); eq(by[2], 130, "the second"); eq(by[3], 130, "the third"); eq(by[4], 1, "a formula"); eq(by[5], 1, "and the other"); eq(by[6], 0, "first at its price")
+local n = 0
+for _, r in ipairs(Sell.Undercut()) do if r.standing == "undercut" then n = n + 1 end end
+eq(n, 5, "all five that others sell ahead of")
+-- a search of somebody else's, with everybody at a price as one row: the sellers there are still seen
+C_AuctionHouse.SendSearchQuery({ itemID = 765 }, {}, false); C_AuctionHouse.SendSearchQuery({ itemID = 2565 }, {}, false); advance(1)
+for _, r in ipairs(FA.Ledger.Live(FA.Ledger.Char())) do if r.id ~= 2770 then eq(r.low, r.price, r.name .. ": somebody else is at its price") end end
 ''',
 
 "a cancel that went through is never reported as failed, though the game doesn't say it did": r'''

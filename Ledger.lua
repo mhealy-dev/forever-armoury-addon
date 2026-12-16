@@ -64,6 +64,10 @@ local open, soon, last, pending = {}, {}, nil, nil
 local deposits, wanting = {}, {}   -- deposits just paid with no auction yet, and auctions just made with no deposit yet, oldest first
 local setDeposit, paid, reposted
 local forced = false   -- a check of every auction's price asked for by the player: run once, whether the Ledger's own are on or off
+--[[ The search that is out, till its answer comes: { id, ones = the items and versions it is for, waits = how often it has been looked for }. What was asked and
+     when, and how often an item's search went without an answer, by "id:suffix". ]]
+local asking
+local askedAt, misses = {}, {}
 local queue, chain, running = {}, 0, false   -- the price checks waiting to be sent, and the timer chain sending them
 local GRACE = 3
 local function now() return GetTime and GetTime() or 0 end
@@ -82,7 +86,7 @@ local function live(list)
 end
 
 local sendMoney, letter = 0, nil   -- the gold put on the letter being written; the letter sent: { to, own, left = its gold }
-function Ledger.Reset() sendMoney, letter = 0, nil; told, unsure, deposits, wanting = {}, {}, {}, {}; open, soon, last, pending = {}, {}, nil, nil; queue, chain, running = {}, chain + 1, false end
+function Ledger.Reset() sendMoney, letter = 0, nil; told, unsure, deposits, wanting = {}, {}, {}, {}; open, soon, last, pending = {}, {}, nil, nil; queue, chain, running = {}, chain + 1, false; asking, askedAt, misses = nil, {}, {} end
 
 --[[ Whether a name the mailbox gives is one of the account's characters the Ledger has seen; their names as kept
      ("Name-Realm", or "Name" where the game gives no realm). The mailbox writes "Name", "Name Surname" or "Name-Realm",
@@ -732,23 +736,46 @@ function Ledger.IsGear(id)
   local A = Enum and Enum.ItemClass and Enum.ItemClass.Armor or 4
   return class == W or class == A
 end
-local function due()
+local LOOK, LOOKS, MISSES = 0.25, 16, 3   -- looked for every LOOK seconds, LOOKS times; asked again till it has missed MISSES times
+local function oneOf(rec) return rec.k and (rec.id .. ":" .. (rec.k[3] or 0)) end
+local function due()   -- one key an item and version, however many auctions of it are up: one search answers for them all
   local list, ch, t, keys, had = data().auctions, Ledger.Char(), time(), {}, {}
   for i = #list, 1, -1 do
     local rec = list[i]
-    local one = rec.k and (rec.id .. ":" .. (rec.k[3] or 0))
-    if rec.ch == ch and not rec.out and rec.k and not had[one] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY) then
+    local one = oneOf(rec)
+    if rec.ch == ch and not rec.out and one and not had[one] and (not rec.ck or t - rec.ck >= Ledger.CHECK_EVERY)
+      and not (askedAt[one] and t - askedAt[one] < Ledger.CHECK_EVERY) then
       had[one] = true
       keys[#keys + 1] = { itemID = rec.k[1], itemLevel = rec.k[2], itemSuffix = rec.k[3], battlePetSpeciesID = rec.k[4] }
     end
   end
   return keys
 end
-local function asked(itemID, suffix)   -- sent: not asked again until CHECK_EVERY has gone by, answered or not (suffix nil: every version)
-  local list, t = data().auctions, time()
-  for i = #list, 1, -1 do
-    if list[i].id == itemID and not list[i].out and (suffix == nil or ((list[i].k and list[i].k[3]) or 0) == suffix) then list[i].ck = t end
+--[[ Sent: not asked again until it has gone without an answer or CHECK_EVERY has gone by (suffix nil: every version).
+     Only an answer marks an auction as checked. ]]
+local function asked(itemID, suffix)
+  local t = time()
+  asking = { id = itemID, waits = 0, ones = {} }
+  for _, rec in ipairs(data().auctions) do
+    local one = rec.id == itemID and not rec.out and oneOf(rec)
+    if one and (suffix == nil or (rec.k[3] or 0) == (suffix or 0)) then askedAt[one] = t; asking.ones[one] = true end
   end
+end
+local function unanswered()   -- dropped, or come back with nothing: asked again, a few times
+  for one in pairs(asking.ones) do
+    misses[one] = (misses[one] or 0) + 1
+    if misses[one] < MISSES then askedAt[one] = nil end
+  end
+  asking = nil
+end
+--[[ An answer has come, with so many rows. False for one to take no notice of: the Ledger asks only for what the
+     character has up, so an answer to it with nothing in it is no answer (the game gives those now and then). ]]
+local function answered(itemID, count)
+  if not asking or asking.id ~= itemID then return true end
+  if (count or 0) == 0 then unanswered(); return false end
+  for one in pairs(asking.ones) do misses[one] = nil end
+  asking = nil
+  return true
 end
 --[[ Whether a search of the Ledger's own would go unseen. The game's lists of an item's or a commodity's auctions are
      redrawn from the top by any search's answer, so none is sent while the player has one of them up; the Ledger's own
@@ -778,21 +805,36 @@ function Ledger.PlanChecks()
   running = true
   local mine = chain
   local sorts = Enum and Enum.AuctionHouseSortOrder and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {}
+  local loads = 0
   local function step()
     if mine ~= chain then return end
-    if not (open.auction and (Ledger.ChecksOn() or forced) and (not FA.PartOn or FA.PartOn("ledger"))) then running, forced = false, false; return end
+    if not (open.auction and (Ledger.ChecksOn() or forced) and (not FA.PartOn or FA.PartOn("ledger"))) then running, forced, asking = false, false, nil; return end
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
     local was = forced
+    if asking then   -- one at a time: the next search waits for this one's answer
+      asking.waits = asking.waits + 1
+      if asking.waits < LOOKS then C_Timer.After(LOOK, step); return end
+      unanswered()
+      queue = due()
+    end
     if #queue == 0 then forced = false end
     if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(queue, 1)
+      -- a search for an item the game hasn't loaded is often dropped: asking about it loads it
+      if AH.GetItemKeyInfo and loads < 20 then
+        local ok, info = pcall(AH.GetItemKeyInfo, key)
+        if ok and info == nil then loads = loads + 1; C_Timer.After(LOOK, step); return end
+      end
+      loads = 0
+      -- the last word, true: the character's own auctions as rows of their own. Without it the game puts everybody at
+      -- one price into one row with one auction named, and neither the sellers there nor the rest of one's own show.
       if (key.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
         -- an item with versions: asked as the Sell page asks, every version at once, so a cheaper other one is seen
         asked(key.itemID, nil)
-        pcall(AH.SendSellSearchQuery, { itemID = key.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts, false)
+        pcall(AH.SendSellSearchQuery, { itemID = key.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts, true)
       else
         asked(key.itemID, key.itemSuffix)
-        pcall(AH.SendSearchQuery, key, sorts, false)
+        pcall(AH.SendSearchQuery, key, sorts, true)
       end
     end
     if was and FA.RefreshSell then FA.RefreshSell(true) end   -- the page that asked shows how far it has got
@@ -808,7 +850,7 @@ function Ledger.CheckNow()
   if not open.auction then return 0 end
   local list, ch = data().auctions, Ledger.Char()
   for _, rec in ipairs(list) do if rec.ch == ch and not rec.out then rec.ck = nil end end
-  forced = true   -- before the count: the scan asked for leaves weapons and armour out
+  forced, asking, askedAt, misses = true, nil, {}, {}
   local n = #due()
   if n == 0 then forced = false; return 0 end
   if running then chain = chain + 1; running = false end   -- begun anew, at the quicker pace
@@ -816,19 +858,30 @@ function Ledger.CheckNow()
   return n
 end
 --[[ How many items a check asked for by the player has still to ask about: 0 when none is under way. ]]
-function Ledger.CheckLeft() return forced and #due() or 0 end
+function Ledger.CheckLeft() return forced and #due() + (asking and 1 or 0) or 0 end
 function Ledger.SetChecks(on)
   data().checks = on and true or false
   if on then Ledger.PlanChecks() end
 end
 
+--[[ How many of a search's row are somebody else's. A search that doesn't ask for the character's own apart (the game's
+     own pages', other addons') gives everybody at one price as one row. Another character of the account's is no
+     undercutter. ]]
+function Ledger.Others(r)
+  local qty, owners = tonumber(r.quantity) or 1, tonumber(r.totalNumberOfOwners) or 1
+  if r.containsOwnerItem then
+    local mine = tonumber(r.numOwnerItems)
+    if mine and mine > 0 then return math.max(0, qty - mine) end
+  elseif not r.containsAccountItem then return qty end
+  return owners > 1 and math.min(math.max(1, qty - 1), owners - 1) or 0   -- at least one each
+end
 --[[ A search's answer for an item, a commodity's or an item's: the lowest price there that isn't this character's. ]]
 --[[ An item search's answer by version: { [suffix] = the lowest price there that isn't this character's }. ]]
 local function lowestByVersion(count, get, suffix)
   local lows = {}
   for i = 1, count or 0 do
     local r = get(i)
-    if r and not r.containsOwnerItem and not r.containsAccountItem then   -- another character of the account's is no undercutter
+    if r and Ledger.Others(r) > 0 then
       local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
       local each = tonumber(r.buyoutAmount)
       if each and each > 0 and (not lows[s] or each < lows[s]) then lows[s] = each end
@@ -839,35 +892,38 @@ end
 --[[ A search's answer read in the order the game gives it, which is the order the auctions sell in: for each of the
      character's own auctions there (by its auction id), how many of other sellers' items stand ahead of it. A seller
      at the same price who came later stands ahead. Of an item with versions only the same version counts; another
-     character of the account's is not counted. { [auctionID] = items ahead }. ]]
+     character of the account's is not counted. { [auctionID] = items ahead }, and the same by version and price, for a row
+     that holds several of the character's auctions and names one; nothing for a row shared with other sellers. ]]
 local function aheadOf(count, get, suffix)
-  local ahead, by = {}, {}
+  local ahead, by, at = {}, {}, {}
   for i = 1, count or 0 do
     local r = get(i)
     if r then
       local s = (type(r.itemKey) == "table" and tonumber(r.itemKey.itemSuffix)) or suffix or 0
       ahead[s] = ahead[s] or 0
-      if r.containsOwnerItem then
+      local others = Ledger.Others(r)
+      if r.containsOwnerItem and others == 0 then
         if r.auctionID then by[r.auctionID] = ahead[s] end
-      elseif not r.containsAccountItem then
-        ahead[s] = ahead[s] + (tonumber(r.quantity) or 1)
+        local price = tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
+        if price then at[s .. ":" .. price] = ahead[s] end
       end
+      ahead[s] = ahead[s] + others
     end
   end
-  return by
+  return by, at
 end
 --[[ What a search found of where the character's auctions of an item stand: rec.ahead = other sellers' items that sell
      before it, nil for an auction the answer didn't hold. ]]
-local function standings(itemID, by)
+local function standings(itemID, by, at)
   for _, rec in ipairs(data().auctions) do
-    if rec.id == itemID and not rec.out then rec.ahead = by[rec.a] end
+    if rec.id == itemID and not rec.out then rec.ahead = by[rec.a] or at[((rec.k and rec.k[3]) or 0) .. ":" .. tostring(rec.price)] end
   end
 end
 local function lowestOther(count, get)
   local low
   for i = 1, count or 0 do
     local r = get(i)
-    if r and not r.containsOwnerItem and not r.containsAccountItem then
+    if r and Ledger.Others(r) > 0 then
       -- a commodity's row has its price for one; an item's row has the buyout of one item (its quantity is how many such auctions there are)
       local each = tonumber(r.unitPrice) or tonumber(r.buyoutAmount)
       if each and each > 0 and (not low or each < low) then low = each end
@@ -975,14 +1031,14 @@ function Ledger.OnEvent(event, a, b, c)
     if rec and (not rec.out or rec.guess) then finish(rec, event == "AUCTION_CANCELED" and "cancelled" or "expired") end
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
-    if AH and AH.GetNumCommoditySearchResults and a then
+    if AH and AH.GetNumCommoditySearchResults and a and answered(a, AH.GetNumCommoditySearchResults(a)) then
       local get = function(i) return AH.GetCommoditySearchResultInfo(a, i) end
       Ledger.Seen(a, lowestOther(AH.GetNumCommoditySearchResults(a), get))
       standings(a, aheadOf(AH.GetNumCommoditySearchResults(a), get))
     end
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     local AH = C_AuctionHouse
-    if AH and AH.GetNumItemSearchResults and type(a) == "table" and a.itemID then
+    if AH and AH.GetNumItemSearchResults and type(a) == "table" and a.itemID and answered(a.itemID, AH.GetNumItemSearchResults(a)) then
       local s = a.itemSuffix or 0
       local lows = lowestByVersion(AH.GetNumItemSearchResults(a), function(i) return AH.GetItemSearchResultInfo(a, i) end, s)
       -- no level and no version: the Sell page's search (or the Ledger's own), every version of the item at once

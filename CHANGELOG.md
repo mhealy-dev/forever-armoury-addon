@@ -9,6 +9,7 @@
 - Mail to and from other players says who, and a C.O.D. who it was paid to.
 - The Ledger keeps 20,000 lines of gold instead of 5,000. Lines already recorded wrongly are corrected, once.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
+- Price checks no longer miss sellers at exactly your price, nor all but one of several stacks of an item, and a search the game drops is asked again.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.
 - An item with versions ("of the Owl", "of the Bear") is checked as the Sell page lists it, every version at once. A cheaper other version shows as "Other version … less", with its own filter and column.
 
