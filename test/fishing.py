@@ -1117,6 +1117,35 @@ size(CM); check(C:IsShown() and not CM:IsShown() and DB.campMini == false, "and 
 DB.shown = true; ForeverArmoury.Fishing.Toggle("fishing"); advance(0.4); check(W:IsShown(), "Fishing without a pole")
 size(W); check(M:IsShown(), "small without one too"); size(M); check(W:IsShown(), "and back")
 """,
+"the angler wears your fishing hat and boots, at the water and at the fire": r"""
+inv[16] = 900; inv[1] = 200; inv[8] = nil
+items[19969] = { "Nat Pagle's Extreme Anglin' Boots", "INVTYPE_FEET", 4, 1, { "Equip: Increased Fishing +5." } }
+items[903901] = { "Plain Boots", "INVTYPE_FEET", 4, 1, {} }
+""" + CAMP + r"""
+DB.gear = false
+local function parts(f, name) local n = 0; for _, k in ipairs(kids) do local t = k.parent == f and rawget(k, "texture"); if t and t:find("\\" .. name .. "$") and k.shown then n = n + 1 end end return n end
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
+check(parts(W, "hat") == 0 and parts(W, "boot") == 0, "a helm and bare feet: neither")
+inv[1] = 901; advance(0.2); check(parts(W, "hat") == 1 and parts(W, "boot") == 0 and parts(C, "hat") == 1, "the hat, in both windows")
+inv[8] = 19969; advance(0.2); check(parts(W, "boot") == 2 and parts(C, "boot") == 2, "and both boots")
+inv[1], inv[8] = 200, 903901; advance(0.2); check(parts(W, "hat") == 0 and parts(W, "boot") == 0 and parts(C, "boot") == 0, "off again")
+inv[1] = 901; pick("Mini"); check(parts(ForeverArmouryFishingPorthole, "hat") == 1, "in Mini too")
+""",
+"cooking buddy: he and the fire stand on the beach, not in the sea": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking"); advance(1)
+local sea, beach
+for _, k in ipairs(kids) do
+  local t = k.parent == C and rawget(k, "texture")
+  if t and t:find("plank", 1, true) and k.points[1] and k.points[1][1] == "TOPLEFT" and k.points[1][2] == 0 then
+    if k.layer == "BACKGROUND" then sea = k elseif k.sub == -8 then beach = k end
+  end
+end
+check(sea and beach, "both are there")
+check(-beach.points[1][3] <= 82 - 4 and -beach.points[2][5] >= 87, "solid ground from behind his feet down to the coals: " .. beach.points[1][3] .. " to " .. beach.points[2][5])
+check(-sea.points[1][3] < -beach.points[1][3] - 8, "the sea behind it")
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""

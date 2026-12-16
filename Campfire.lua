@@ -489,6 +489,7 @@ local function figure(f, tex, o)
   local rimHead, head = tex("disc", "BORDER", 1), tex("disc", "BORDER", 2)
   for _, h in ipairs({ rimHead, head }) do h:SetSize(9.8 * k, 9.8 * k) end
   head:SetVertexColor(INK[1], INK[2], INK[3])
+  local dress = FA.Waterline.Dress(f, tex, k)
   local rim = { 1, 0.6, 0.35, 0.4 }
 
   -- a line with a round end, and behind it the same line lit by the fire
@@ -582,6 +583,7 @@ local function figure(f, tex, o)
     for i = 5, 6 do
       local kx, ky = joint(hipX, hipY, pose[i], 0.6, LEG, 1)
       limb(hipX, hipY, kx, ky, thick); limb(kx, ky, pose[i], 0.6, thick)
+      dress.foot(i - 4, at(pose[i], 0.6))
     end
     limb(hipX, hipY, neckX, neckY, thick)
     for i = 1, 2 do
@@ -591,6 +593,7 @@ local function figure(f, tex, o)
     end
     local hdX, hdY = at(neckX + lean * 0.15 + 0.6 + headX, neckY + 5 + headY + breath * 0.2)
     head:ClearAllPoints(); head:SetPoint("CENTER", f, "TOPLEFT", hdX, -hdY)
+    dress.head(hdX, hdY, lean)
     rimHead:ClearAllPoints(); rimHead:SetPoint("CENTER", f, "TOPLEFT", hdX - rimX, -(hdY - rimY)); rimHead:SetVertexColor(unpack(rim))
 
     -- what the far hand holds: the stick in the fire, the one with his supper on, or the pan's handle
@@ -629,7 +632,7 @@ local function scene(f, w, o)
     return t
   end
   band("sky_night", "BACKGROUND", -8, 0, g)
-  band("plank", "BACKGROUND", -6, g - 9 * k, g + 7):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
+  band("plank", "BACKGROUND", -6, g - 17 * k, g + 7):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
   s.stars = {}
   for i, p in ipairs(o.stars) do
     s.stars[i] = tex("star", "BACKGROUND", -5)
@@ -637,8 +640,10 @@ local function scene(f, w, o)
   end
   local glow = tex("glow", "BACKGROUND", -4)
   glow:SetSize(200 * k, 200 * k); glow:SetVertexColor(1, 0.6, 0.28)
+  -- the beach: it begins behind him, so that he and the fire stand on it; under its uneven edge it is solid all the way
   local sand = tex("wave", "BORDER", -8, true)
-  sand:SetPoint("TOPLEFT", 0, -(g - 5)); sand:SetSize(w, 16); sand:SetTexCoord(0.2, 0.2 + w / 512, 0, 1); sand:SetVertexColor(0.30, 0.19, 0.20)
+  sand:SetPoint("TOPLEFT", 0, -(g - 13 * k)); sand:SetSize(w, 16 * k); sand:SetTexCoord(0.2, 0.2 + w / 512, 0, 1); sand:SetVertexColor(0.36, 0.23, 0.22)
+  band("plank", "BORDER", -8, g - 5 * k, g + 7):SetVertexColor(0.36, 0.23, 0.22)
   band("embers", "BORDER", -7, g + 5)
   -- the log, and the wood
   local log = tex("plank", "BORDER", -5)

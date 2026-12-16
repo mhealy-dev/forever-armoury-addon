@@ -246,6 +246,24 @@ local function boot()
     return bonusWas
   end
 
+  -- A hat and boots that add to Fishing, worn now: by their tooltips, or by name for the known ones, whose tooltip may not
+  -- be there yet. Asked at every move of the figure, so each piece is read once, and one that said nothing every 5 seconds.
+  do
+    local KNOWN = { [7996] = true, [19972] = true, [259846] = true, [276272] = true, [19969] = true }
+    local wornSlot = { [1] = {}, [8] = {} }
+    local function wornFor(slot)
+      local id, w, now = GetInventoryItemID("player", slot), wornSlot[slot], GetTime()
+      if id ~= w.id or not w.yes and now - (w.at or 0) > 5 then
+        w.id, w.at, w.yes = id, now, id and KNOWN[id] or false
+        if id and not w.yes then
+          for _, t in ipairs(fishingLines("inv", slot)) do if t:match("%+%s*%d") then w.yes = true end end
+        end
+      end
+      return w.yes
+    end
+    if FA.Waterline then FA.Waterline.worn = function() return wornFor(1), wornFor(8) end end
+  end
+
   local skipLure, skipFood = false, false   -- given up on for now (it kept failing)
   local function pickLure()
     if DB.lure == "off" or skipLure then return nil end

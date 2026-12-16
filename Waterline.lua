@@ -130,6 +130,30 @@ local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
 end
 Waterline.Joint, Waterline.Reach = joint, reach
 
+--[[ What the figure wears, here and at the campfire: a hat and boots while you wear ones that add to Fishing.
+     Waterline.worn() says which: hat, boots (Fishing.lua's). The figure looks to the left. ]]
+Waterline.worn = function() return false, false end
+function Waterline.Dress(f, tex, k)
+  local hat, boots = tex("hat", "BORDER", 4), { tex("boot", "BORDER", 3), tex("boot", "BORDER", 3) }
+  hat:SetVertexColor(0.86, 0.68, 0.38); hat:SetSize(18 * k, 9 * k); hat:Hide()
+  for _, b in ipairs(boots) do b:SetVertexColor(0.66, 0.43, 0.22); b:SetSize(9 * k, 9 * k); b:SetTexCoord(1, 0, 0, 1); b:Hide() end
+  local d = {}
+  -- the middle of the head, in pixels from the frame's top left, and the body's lean
+  function d.head(x, y, lean)
+    d.hat, d.boots = Waterline.worn()
+    hat:SetShown(d.hat and true or false)
+    if not d.hat then return end
+    hat:ClearAllPoints(); hat:SetPoint("CENTER", f, "TOPLEFT", x, -(y - 4.1 * k))
+    if hat.SetRotation then hat:SetRotation(math.rad(math.max(-14, math.min(14, (lean or 0) * 1.6)))) end
+  end
+  function d.foot(i, x, y)
+    local b = boots[i]
+    b:SetShown(d.boots and true or false)
+    if d.boots then b:ClearAllPoints(); b:SetPoint("CENTER", f, "TOPLEFT", x - 0.9 * k, -(y - 2.4 * k)) end
+  end
+  return d
+end
+
 --[[ The angler: a stick figure on a jetty at the right, facing the water. Measured from between the feet, x towards the
      water and y up, in the window's pixels (k makes it smaller). A pose is where the hands hold the rod, the rod's angle
      (0 level towards the water, 90 straight up), how far the body leans to the water, and how deep the knees bend. ]]
@@ -169,6 +193,7 @@ local function angler(f, tex, o)
   plank:SetPoint("TOPLEFT", o.from, -deck); plank:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -(deck + math.max(2, 3 * k)))
   plank:SetVertexColor(INK[1], INK[2], INK[3])
   local head = tex("disc", "BORDER", 2)
+  local dress = Waterline.Dress(f, tex, k)
   head:SetSize(10 * k, 10 * k); head:SetVertexColor(INK[1], INK[2], INK[3])
 
   -- a limb: a line with a round end, so that a bent knee or elbow has no gap
@@ -273,10 +298,12 @@ local function angler(f, tex, o)
       local up = 0.6 + (does == "step" and stepTo[1] == i and lift or i == 2 and toe or 0)
       local kx, ky = joint(hipX, hipY, foot, up, LEG, 1)
       limb(hipX, hipY, kx, ky, thick); limb(kx, ky, foot, up, thick)
+      dress.foot(i, at(foot, up))
     end
     limb(hipX, hipY, neckX, neckY, thick)
     local hdX, hdY = at(neckX + lean * 0.15 + 0.6 + headX, neckY + 5 + headY + breath * 0.2)
     head:ClearAllPoints(); head:SetPoint("CENTER", f, "TOPLEFT", hdX, -hdY)
+    dress.head(hdX, hdY, lean)
 
     -- both hands on the rod; without one they hang. Reeling, the near hand turns the reel.
     local c, s = math.cos(math.rad(rod)), math.sin(math.rad(rod))

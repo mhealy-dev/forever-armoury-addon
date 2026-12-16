@@ -12,6 +12,7 @@
 - Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for the ingredients and who sells or teaches the recipe.
 - Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
 - Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
+- Fishing: the angler wears a fishing hat and fishing boots while you do.
 - Fishing: each of your characters has its own list of Cooking recipes.
 - Gold mailed between your characters is no longer counted as spent and earned when the game asks you to confirm the letter first (the Accept with a countdown). Mail already recorded is corrected.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
