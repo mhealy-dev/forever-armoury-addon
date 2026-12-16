@@ -2,6 +2,9 @@
      skewer a kind, browning as it is cooked. Click a skewer to cook all of that kind. Drawn with Waterline.lua's pieces;
      Fishing.lua makes it and hands over the session, the prices and the recipes (api, below).
 
+     At a stove he stands in a kitchen instead, the night in its window. The game doesn't say what kind of fire is near:
+     one you didn't light, indoors, is taken for a stove.
+
      The stars that are lit are Master Chef's ranks, and the fire burns lower as less is left to cook.
 
      The game cooks only on a press or a click of yours: step() is what one does. Whether the Cooking window has to be open
@@ -114,13 +117,20 @@ function Campfire.Hob(api)
 
   -- A fire to cook at: the game's word for it, or one lit here not long ago. The game's is about profession tables as
   -- much as fires, so a no isn't taken as certain: without wood the cook is tried anyway.
+  local tells, proved = false, nil       -- the game has said yes to a fire before; a dish was begun at one not lit here
   function hob.fire()
     local T = C_TradeSkillUI
     if T and T.IsNearProfessionSpellFocus then
       local ok, near = pcall(T.IsNearProfessionSpellFocus, Enum and Enum.Profession and Enum.Profession.Cooking or 5)
-      if ok and near == true then return true end
+      if ok and near == true then tells = true; return true end
+      if tells and lit and GetTime() - lit > 3 then lit = nil end      -- walked away from the one lit here
     end
     return lit ~= nil and GetTime() - lit < FIRE_LASTS
+  end
+  function hob.stove()
+    local near = hob.fire()
+    if lit and GetTime() - lit < FIRE_LASTS or not (IsIndoors and IsIndoors()) then return false end
+    return near or proved ~= nil and GetTime() - proved < 60
   end
 
   local function knows(recipe)
@@ -208,6 +218,7 @@ function Campfire.Hob(api)
     tries[recipe] = nil
     if not opened then mustOpen = false end
     if recipe == FIRE then return end
+    proved = started
     if run.recipe ~= recipe or started - run.at > 8 then
       for _, r in ipairs(api.db().cookbook or {}) do
         if r.recipe == recipe then run = { recipe = recipe, out = r.out, outN = r.outN, had = api.count(r.out), made = 0, extra = 0 } end
@@ -265,6 +276,8 @@ local POSES = {
   extra = { 13, 21, -2, 0.5, -4, 4.5 },
   done = { 6, 15, -3, 9.4, 7, 11 },       -- sat again, eating one
 }
+-- at the stove he stands
+local STANDING = { idle = { 3, 16, 0, 0.6, -4, 4.5 }, done = { 6, 24, -2, 0.6, -4, 4.5 } }
 local HABITS = { { "warm", 2.8 }, { "stars", 3.2 }, { "scratch", 2.2 }, { "yawn", 2.6 }, { "poke", 2.4 } }
 
 local function figure(f, tex, o)
@@ -312,7 +325,8 @@ local function figure(f, tex, o)
   function a.move(t, dt, stage, q, glow, shout)
     if stage ~= stage0 then stage0, since0 = stage, t end
     local at0 = t - since0
-    local to, rate = POSES[shout and stage == "cook" and "extra" or stage], math.min(1, dt * 7)
+    local name = shout and stage == "cook" and "extra" or stage
+    local to, rate = a.stove and STANDING[name] or POSES[name], math.min(1, dt * 7)
     for i = 1, 6 do pose[i] = pose[i] + (to[i] - pose[i]) * rate end
     rim[2], rim[4] = 0.58 + 0.12 * glow, 0.3 + 0.6 * glow
     local hx, hy, lean, knees = pose[1], pose[2], pose[3], pose[4]
@@ -336,8 +350,8 @@ local function figure(f, tex, o)
     local neckX, neckY = hipX + lean, hipY + BACK + breath * 0.6
     local shX, shY = neckX, neckY - 2
     if stage == "cook" then                               -- the toss, and the pan never quite still
-      hy = hy + math.sin(clamp((q - 0.2) / 0.16) * math.pi) * 5 + math.sin(t * 7) * 0.35
-      hx = hx + math.sin(t * 3.5) * 0.6
+      hy = hy + math.sin(clamp((q - 0.2) / 0.16) * math.pi) * 5 + (a.stove and 0 or math.sin(t * 7) * 0.35)
+      hx = hx + math.sin(t * 3.5) * (a.stove and 0.2 or 0.6)
     end
     hx, hy = reach(shX, shY, hx, hy + breath * 0.5, ARM)
 
@@ -347,6 +361,7 @@ local function figure(f, tex, o)
     elseif stage == "light" then nx, ny = hx - 1 + math.sin(t * 9) * 0.8, hy + 2
     elseif calm then
       nx, ny = 2, shY - 9
+      if a.stove and does == "warm" then hx, hy = reach(shX, shY, mix(hx, shX + 12, e), mix(hy, shY - 4 + math.sin(t * 5 + 1) * 0.5, e), ARM) end
       if does == "warm" then nx, ny = mix(nx, shX + 11, e), mix(ny, shY - 2 + math.sin(t * 5) * 0.5, e)
       elseif does == "scratch" then
         nx, ny = mix(nx, neckX + headX - 3.4 + math.sin(since * 15) * 0.8, e), mix(ny, neckY + 6.5 + math.sin(since * 15) * 0.7, e)
@@ -386,7 +401,7 @@ local function figure(f, tex, o)
     if stage == "done" then tipX, tipY = hx + 6, hy + 6
     elseif stage == "cook" then tipX, tipY = (o.x - o.fire) / k - 7, hy end
     local stick = limb(hx, hy, tipX, tipY, math.max(1, 1.5 * k), true)
-    if stick[1].line then stick[1].line:SetShown(stage ~= "light") end
+    if stick[1].line then stick[1].line:SetShown(stage ~= "light" and not (a.stove and stage == "idle")) end
     a.handX, a.handY = at(hx, hy)
     a.tipX, a.tipY = at(tipX, tipY)
     a.spark = strike and strike < 0.25
@@ -416,7 +431,9 @@ local function scene(f, w, o)
     return t
   end
   band("sky_night", "BACKGROUND", -8, 0, g)
-  band("plank", "BACKGROUND", -6, g - 9 * k, g + 7):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
+  local shoreBits, kitchen = {}, {}                  -- what is drawn only outside, and only indoors
+  local function out(t) shoreBits[#shoreBits + 1] = t; return t end
+  out(band("plank", "BACKGROUND", -6, g - 9 * k, g + 7)):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
   s.stars = {}
   for i, p in ipairs(o.stars) do
     s.stars[i] = tex("star", "BACKGROUND", -5)
@@ -424,23 +441,61 @@ local function scene(f, w, o)
   end
   local glow = tex("glow", "BACKGROUND", -4)
   glow:SetPoint("CENTER", f, "TOPLEFT", fx, -(g - 8 * k)); glow:SetSize(200 * k, 200 * k); glow:SetVertexColor(1, 0.6, 0.28)
-  local sand = tex("wave", "BORDER", -8, true)
+  local sand = out(tex("wave", "BORDER", -8, true))
   sand:SetPoint("TOPLEFT", 0, -(g - 5)); sand:SetSize(w, 16); sand:SetTexCoord(0.2, 0.2 + w / 512, 0, 1); sand:SetVertexColor(0.30, 0.19, 0.20)
   band("embers", "BORDER", -7, g + 5)
   -- the log, and the wood
-  local log = tex("plank", "BORDER", -5)
+  local log = out(tex("plank", "BORDER", -5))
   log:SetPoint("TOPLEFT", o.x - 4 * k, -(g - 7 * k)); log:SetSize(17 * k, 7 * k); log:SetVertexColor(0.10, 0.07, 0.09)
   for _, x in ipairs({ -4, 13 }) do
-    local e = tex("disc", "BORDER", -5)
+    local e = out(tex("disc", "BORDER", -5))
     e:SetSize(7.4 * k, 7.4 * k); e:SetPoint("CENTER", f, "TOPLEFT", o.x + x * k, -(g - 3.5 * k)); e:SetVertexColor(0.10, 0.07, 0.09)
   end
   if f.CreateLine then
     for _, d in ipairs({ 1, -1 }) do
-      local l = f:CreateLine(nil, "BORDER", nil, -4)
+      local l = out(f:CreateLine(nil, "BORDER", nil, -4))
       l:SetTexture(TEX .. "limb"); l:SetVertexColor(0.14, 0.08, 0.10); l:SetThickness(4 * k)
       l:SetStartPoint("TOPLEFT", f, fx - 9 * k * d, -g); l:SetEndPoint("TOPLEFT", f, fx + 7 * k * d, -(g - 4 * k))
     end
   end
+  -- the kitchen: a boarded wall with a window, a shelf of jars, the floor, and the stove with its pipe
+  local function box(layer, sub, x, y, wide, high, r, gr, b, file)
+    local t = tex(file or "plank", layer, sub)
+    t:SetPoint("TOPLEFT", x, -y); t:SetSize(wide, high); t:SetVertexColor(r, gr, b); t:Hide()
+    kitchen[#kitchen + 1] = t
+    return t
+  end
+  local wx, wy, ww, wh, bar = unpack(o.window)          -- bar: the one down its middle, clear of the stars
+  for _, b in ipairs({ { 0, 0, w, wy }, { 0, wy, wx, wh }, { wx + ww, wy, w - wx - ww, wh }, { 0, wy + wh, w, g + 2 - wy - wh } }) do
+    box("BACKGROUND", -7, b[1], b[2], b[3], b[4], 0.23, 0.155, 0.15)
+  end
+  for x = 13 * k, w, 27 * k do                         -- the seams, not across the window
+    if x < wx or x > wx + ww then box("BACKGROUND", -6, x, 0, math.max(0.8, k), g, 0.17, 0.11, 0.11)
+    else box("BACKGROUND", -6, x, wy + wh, math.max(0.8, k), g - wy - wh, 0.17, 0.11, 0.11) end
+  end
+  local fr = math.max(1.2, 2 * k)
+  box("BACKGROUND", -3, wx - fr, wy - fr, ww + 2 * fr, fr, 0.36, 0.24, 0.19)
+  box("BACKGROUND", -3, wx - 2 * fr, wy + wh, ww + 4 * fr, fr * 1.3, 0.40, 0.27, 0.21)
+  for _, x in ipairs({ wx - fr, bar - fr * 0.4, wx + ww }) do box("BACKGROUND", -3, x, wy, x > wx and x < wx + ww and fr * 0.8 or fr, wh, 0.36, 0.24, 0.19) end
+  if o.shelf then
+    local sx, sy = o.shelf[1], o.shelf[2]
+    box("BACKGROUND", -3, sx, sy, 48, 2, 0.40, 0.27, 0.21)
+    for i, c in ipairs({ { 0.55, 0.30, 0.20 }, { 0.42, 0.46, 0.30 }, { 0.62, 0.50, 0.30 }, { 0.36, 0.40, 0.50 } }) do
+      local high = i % 2 == 0 and 9 or 7
+      box("BACKGROUND", -3, sx + 4 + (i - 1) * 11, sy - high, 7, high, c[1], c[2], c[3])
+      box("BACKGROUND", -2, sx + 3.5 + (i - 1) * 11, sy - high - 1.5, 8, 2, 0.30, 0.20, 0.16)
+    end
+  end
+  box("BORDER", -8, 0, g - 1.5 * k, w, 7 + 1.5 * k, 0.33, 0.215, 0.17)
+  box("BACKGROUND", -2, o.pipe, 0, 5 * k, g - 14 * k, 0.10, 0.10, 0.13)
+  for _, y in ipairs({ 0.3, 0.72 }) do box("BACKGROUND", -1, o.pipe - 0.6 * k, (g - 14 * k) * y, 6.2 * k, 1.6 * k, 0.19, 0.19, 0.23) end
+  box("BORDER", -2, fx - 18 * k, g - 14.8 * k, 36 * k, 2 * k, 0.24, 0.24, 0.29)
+  box("BORDER", -3, fx - 15.5 * k, g - 13 * k, 31 * k, 10.5 * k, 0.13, 0.13, 0.165)
+  for _, x in ipairs({ -14, 11.5 }) do box("BORDER", -3, fx + x * k, g - 3 * k, 2.5 * k, 3 * k, 0.10, 0.10, 0.13) end
+  local mouth = box("BORDER", -1, fx - 9 * k, g - 11.2 * k, 18 * k, 7 * k, 0.30, 0.09, 0.05)
+  for i = 0, 5 do box("BORDER", 7, fx + (-9.4 + i * 3.6) * k, g - 11.6 * k, math.max(0.6, 0.8 * k), 7.8 * k, 0.10, 0.10, 0.13) end
+  box("BORDER", 7, fx - 9.4 * k, g - 11.8 * k, 18.8 * k, math.max(0.7, 0.9 * k), 0.10, 0.10, 0.13)
+
   local flames = {}
   for i, c in ipairs({ { 1, 0.89, 0.35, 0.16 }, { 0.7, 0.97, 0.60, 0.24 }, { 0.42, 1, 0.88, 0.54 } }) do
     local t = tex("flame", "BORDER", 2 + i)
@@ -492,6 +547,15 @@ local function scene(f, w, o)
     end
   end
 
+  -- indoors at a stove, or out on the shore
+  function s.indoors(v)
+    v = v and true or false
+    if s.man.stove == v then return end
+    s.man.stove, s.tall = v, nil
+    for _, t in ipairs(shoreBits) do t:SetShown(not v) end
+    for _, t in ipairs(kitchen) do t:SetShown(v) end
+  end
+
   -- want: how high the fire burns; look: what is in the pan; shout: seconds since an extra dish, or nil
   function s.move(t, dt, stage, q, want, look, shout)
     s.fire = s.fire + (want - s.fire) * math.min(1, dt * 2.5)
@@ -499,21 +563,23 @@ local function scene(f, w, o)
     for i, st in ipairs(s.stars) do if st.on then st:SetAlpha(0.8 + 0.2 * math.sin(t * 2 + i * 2)) end end
     glow:SetAlpha(0.62 * fire * (0.92 + 0.08 * math.sin(t * 13)))
     s.man.move(t, dt, stage, q, fire, shout)
-    local px, py = fx, s.man.handY - 0.5 * k
+    local px, py, stove = fx, s.man.handY - 0.5 * k, s.man.stove
     -- the flames: under the pan while there is one, and up again when it is gone
     local tall, frying = (6 + 29 * fire) * k, stage == "cook"
     if frying then
       tall = math.max(4 * k, g - py - 4.5 * k) * (0.6 + 0.32 * fire)
       s.tall = math.min(s.tall or tall, tall)
     end
+    if stove then tall = (2.6 + 3.4 * fire) * k; mouth:SetVertexColor(0.16 + 0.5 * fire, 0.05 + 0.17 * fire, 0.05) end
     s.tall = s.tall and s.tall + (tall - s.tall) * math.min(1, dt * 5) or tall
     for i, fl in ipairs(flames) do
-      fl.tex:SetSize((9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), s.tall * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
-      fl.tex:ClearAllPoints(); fl.tex:SetPoint("BOTTOM", f, "TOPLEFT", fx + math.sin(t * 9 + i * 2) * 0.8 * k, -(g - 1.5 * k))
+      fl.tex:SetSize((stove and 8 + 6 * fire or 9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), s.tall * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
+      fl.tex:ClearAllPoints(); fl.tex:SetPoint("BOTTOM", f, "TOPLEFT", fx + math.sin(t * 9 + i * 2) * 0.8 * k, -(g - (stove and 4.4 or 1.5) * k))
       if fl.tex.SetRotation then fl.tex:SetRotation(math.sin(t * 5 + i * 1.3) * 0.07) end
     end
     for _, p in ipairs(sparks) do
-      if p.life <= 0 and math.random() < dt * fire * 1.6 then
+      if stove then p.life = 0
+      elseif p.life <= 0 and math.random() < dt * fire * 1.6 then
         p.life, p.x, p.y, p.vx, p.vy = 1, (math.random() - 0.5) * 9, 6, (math.random() - 0.5) * 8, 18 + math.random() * 22
         if frying then p.x = (p.x < 0 and -1 or 1) * (11 + math.random() * 2); p.vx = p.x * 0.5 end      -- past the pan's sides
       end
@@ -570,7 +636,8 @@ function Campfire.New(api)
   water.movable(win, "campPos")
   camp.frame = win
   local shore = scene(win, W, { mask = TEX .. "mask_box", ground = GROUND, x = 282, fire = 246, k = 1,
-                                stars = { { 126, 13 }, { 150, 24 }, { 174, 11 }, { 200, 21 }, { 224, 12 } } })
+                                stars = { { 126, 13 }, { 150, 24 }, { 174, 11 }, { 200, 21 }, { 224, 12 } },
+                                window = { 114, 5, 117, 28, 187 }, pipe = 232, shelf = { 262, 28 } })
   local big, gain, clock = label(win, 25, true), label(win, 15), label(win, 15)
   big:SetPoint("TOPLEFT", 13, -8); gain:SetPoint("TOPLEFT", 13, -36); clock:SetPoint("TOPLEFT", 13, -54)
   local nextText = label(win, 15, true, "CENTER"); nextText:SetPoint("BOTTOM", win, "TOPLEFT", 166, -(GROUND - 5))
@@ -729,7 +796,7 @@ function Campfire.New(api)
     return what == "done" and workAt ~= nil and GetTime() - workAt < 12
   end
 
-  local near, warmAt
+  local near, warmAt, stove
   local function moment(dt)
     time_ = time_ + dt
     local recipe, q = hob.now()
@@ -760,6 +827,8 @@ function Campfire.New(api)
     -- walked up to a fire or away from one, a cook that stopped halfway, or nothing left to stay up for
     if not warmAt or time_ - warmAt > 0.5 then
       warmAt = time_
+      stove = hob.stove()
+      shore.indoors(stove); camp.small.indoors(stove)
       local here = (lit and 1 or 0) + (cooking and 2 or 0) + (camp.busy() and 4 or 0)
       if here ~= near then near = here; api.update() end
     end
@@ -778,7 +847,7 @@ function Campfire.New(api)
   camp.mini = mini
   water.movable(mini, "miniPos")
   camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 43, fire = 22, k = 0.56,
-                                 stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
+                                 stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } }, window = { 12, 4, 42, 17, 30 }, pipe = 11.8 })
   mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
   mini.handle(mini, act)
   water.tip(mini, function(t) totals(t); nextTip(t) end)

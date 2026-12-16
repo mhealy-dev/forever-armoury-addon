@@ -129,6 +129,7 @@ Every action takes a key press of your own; the part only decides what the next 
 
 - Click a fish to cook all of that kind you have, as far as the materials go. What a kind is short of is at the end of its skewer; hover it for each material, have and need, and hover the worth for all that is still needed.
 - With the pole off the window stays up while there is something to cook, and the fishing key lights a fire (a Basic Campfire, from Simple Wood) if none is near and cooks what pays best. Close it from its menu to have the key back. The key lights no fire in an inn or a city.
+- At a fire indoors that you didn't light he is in a kitchen, at an iron stove. The game doesn't say what kind of fire is near, so a campfire somebody else lit under a roof is drawn as a stove too.
 - The addon reads your recipes when the game's Cooking window is open, so open that once. Each cook takes a click or a key press of your own.
 
 With `/fa fishing look classic` Cooking is the plain window from before:

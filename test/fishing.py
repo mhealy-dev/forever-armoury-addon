@@ -982,6 +982,28 @@ for _ = 1, 115 do
 end
 check(seen > 90, "it was cooking: " .. seen)
 """,
+"cooking buddy: a stove indoors, the campfire outside and at a fire of your own": r"""
+inv[16] = 900
+""" + CAMP + r"""
+indoors = false
+function IsIndoors() return indoors end
+readBook(); pick("Cooking"); fished(13888, 3); has(159, 9); has(4470, 1)
+local sea, bars = nil, {}
+for _, k in ipairs(kids) do
+  local t = k.parent == C and rawget(k, "texture") or nil
+  if t and t:find("wave", 1, true) then sea = k elseif t and t:find("plank", 1, true) and k.sub == 7 then bars[#bars + 1] = k end
+end
+local function stove() check(sea.shown ~= bars[1].shown, "one or the other"); return bars[1].shown end
+advance(1); check(not stove(), "no fire near: the shore")
+indoors = true; advance(1); check(not stove(), "indoors with no fire: still the shore")
+nearFire = true; advance(1); check(stove(), "a fire indoors: the stove")
+indoors = false; advance(1); check(not stove(), "a fire outside: a campfire")
+nearFire = false; poleOff(); press(binding); advance(4); indoors = true; advance(1)
+check(crafted[1] == "1229737x1" and not stove(), "a fire of your own, under a roof: a campfire")
+advance(3); nearFire = false; advance(1); nearFire = true; advance(1)
+check(stove(), "away from it and up to another: the stove")
+press(binding); advance(12); check(DB.session.cooks == 3 and stove(), "and it cooks there")
+""",
 "cooking buddy: a game that cooks only with its Cooking window open": r"""
 inv[16] = 900
 """ + CAMP + r"""
