@@ -1196,10 +1196,10 @@ function Campfire.New(api)
   mini:SetSize(64, 64); mini:Hide()
   camp.mini = mini
   water.movable(mini, "campMiniPos")
-  camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 47, fire = 26, k = 0.56, away = 16.5,
+  camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 39, x = 47, fire = 26, k = 0.56, away = 16.5,
                                  stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
-  mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
-  mini.go = badge(mini, 20, 2.4); mini.go.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 8)
+  mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -4)
+  mini.go = badge(mini, 18, 1.7); mini.go.icon:SetPoint("CENTER", mini, "BOTTOM", 0, 7)      -- in the sand, below the camp
   mini.handle(mini, act)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
   watch(mini)
