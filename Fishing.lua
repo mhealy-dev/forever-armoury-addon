@@ -501,7 +501,8 @@ local function boot()
     if water.campSync then water.campSync(pole) end
     if not on or not DB.enabled or DB.key == "" or not pole then
       -- no pole on, and the Cooking window up with something to do: the key cooks
-      if water.campKey and water.campKey(pole) then SetOverrideBindingClick(owner, true, DB.key, "ForeverArmouryFishingCook") end
+      local cooks = water.campKey and water.campKey(pole)
+      if cooks then SetOverrideBindingClick(owner, true, DB.key, cooks) end
       if refresh then refresh(true) end
       return
     end
@@ -1802,13 +1803,17 @@ local function boot()
     local ok, err = pcall(camp.draw)
     if not ok and err ~= cookErr then cookErr = err; say("the Cooking window couldn't be drawn: " .. tostring(err)) end
   end
-  -- does the fishing key cook now?
+  -- the button the fishing key presses to cook now, or nil: a secure one to use a campfire kit or the oven
   function water.campKey(pole)
     local camp = P.camp
-    if pole or not camp or not on or not DB.enabled or DB.key == "" then return false end
-    if not (camp.frame:IsShown() or camp.mini:IsShown()) then return false end
-    local what = camp.hob.next()
-    return what == "cooking" or what == "cook" or what == "light" or what == "open"
+    if pole or not camp or not on or not DB.enabled or DB.key == "" then return nil end
+    if not (camp.frame:IsShown() or camp.mini:IsShown()) then return nil end
+    local macro, what = camp.hob.macro()
+    if macro then
+      if not InCombatLockdown() then P.kitBtn:SetAttribute("macrotext", macro) end
+      return "ForeverArmouryFishingKit"
+    end
+    return (what == "cooking" or what == "cook" or what == "kit" or what == "open") and "ForeverArmouryFishingCook" or nil
   end
 
   -- What the Waterline window shows and does, and its right-click menu.
@@ -1879,8 +1884,11 @@ local function boot()
     P.view = FA.Waterline.New(api)
     if FA.Campfire and FA.Campfire.New then
       local more = { water = P.view, cooked = cookedValue, chef = masterChef, speed = function() return cookingGear() end, count = itemCount,
-                     itemName = itemName, pole = hasPole, keyed = function() return water.campKey(hasPole()) end, update = update }
+                     itemName = itemName, pole = hasPole, keyed = function() return water.campKey(hasPole()) end, update = update, secure = secureButton }
       P.camp = FA.Campfire.New(setmetatable(more, { __index = api }))
+      P.kitBtn = secureButton("ForeverArmouryFishingKit")
+      P.kitBtn:SetAttribute("type", "macro")
+      P.kitBtn:SetScript("PreClick", function(_, _, down) if actingClick(down) then P.camp.hob.placing() end end)
       local btn = CreateFrame("Button", "ForeverArmouryFishingCook", UIParent)
       btn:RegisterForClicks("AnyDown")
       btn:SetScript("OnClick", function(_, _, down) if down ~= false then P.camp.hob.step() end end)
@@ -2223,6 +2231,7 @@ local function boot()
       update()
     elseif e == "PLAYER_REGEN_DISABLED" then
       ClearOverrideBindings(owner)       -- in a fight the key is yours again
+      if P.camp then P.camp.uncover() end
       mode = nil
       eatPressedAt, eatStartedAt = nil, nil   -- a meal a fight broke into doesn't count against the food
     elseif e == "PLAYER_REGEN_ENABLED" then
@@ -2246,10 +2255,15 @@ local function boot()
       if a3 and isRecipe(a3) and UnitCastingInfo then          -- a cook: its real time
         local _, _, _, from, to = UnitCastingInfo("player")
         if tonumber(from) and tonumber(to) then cookTimeSeen(a3, (to - from) / 1000, true) end
-        if P.camp then P.camp.hob.began(a3, from, to); update() end
+      end
+      if a3 and P.camp and (isRecipe(a3) or P.camp.hob.places(a3)) then
+        local from, to
+        if UnitCastingInfo then from, to = select(4, UnitCastingInfo("player")) end
+        P.camp.hob.began(a3, from, to)
+        update()
       end
     elseif e == "UNIT_SPELLCAST_SUCCEEDED" or e == "UNIT_SPELLCAST_INTERRUPTED" then
-      if a3 and P.camp and isRecipe(a3) then
+      if a3 and P.camp and (isRecipe(a3) or P.camp.hob.places(a3)) then
         P.camp.hob.ended(a3, e == "UNIT_SPELLCAST_SUCCEEDED")
         C_Timer.After(0.9, update)
       end

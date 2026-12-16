@@ -2,12 +2,13 @@
      skewer a kind, browning as it is cooked. Click a skewer to cook all of that kind. Drawn with Waterline.lua's pieces;
      Fishing.lua makes it and hands over the session, the prices and the recipes (api, below).
 
-     At a stove he stands in a kitchen instead, the night in its window. The game doesn't say what kind of fire is near:
-     one you didn't light, indoors, is taken for a stove.
-
      The stars that are lit are Master Chef's ranks, and the fire burns lower as less is left to cook.
 
-     The game cooks only on a press or a click of yours: step() is what one does. Whether the Cooking window has to be open
+     A fire is an item: Simple Wood makes a Basic Campfire Kit, and the kit is used on the ground. The best recipes want
+     an Iron Oven too, another item, placed by the fire; then it stands between the fire and him, and he cooks on it.
+
+     The game cooks only on a press or a click of yours: step() is what one does, and using a kit or an oven takes one of
+     the game's own secure buttons (the key's in Fishing.lua, the mouse's below). Whether the Cooking window has to be open
      for it isn't written anywhere, so a cook that doesn't start asks for the window, and the next press opens it. ]]
 
 local ADDON, FA = ...
@@ -18,8 +19,14 @@ local TEX = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\"
 local W, H, GROUND = 320, 226, 82
 local LANES, FOOD = 10, 5                 -- kinds shown, and of a kind at most on the skewer
 local COOKING = 185                       -- the skill line
-local FIRE, WOOD = 1229737, 4470          -- Basic Campfire, a Cooking recipe, and the Simple Wood it takes
-local FIRE_LASTS = 300
+local FIRE, WOOD, FLINT = 1229737, 4470, 4471      -- the recipe for a Basic Campfire Kit, its Simple Wood, and the Flint and Tinder to have
+local KITS = { { 279981, 1307227 }, { 279961, 1307252 }, { 279974, 1307237 } }       -- Basic, Journeyman and Expert: the kit, and its spell
+local OVEN, OVEN_SPELL = 279982, 1307226
+local LASTS = 900                         -- seconds a fire and an oven stay
+-- the recipes that want an Iron Oven (SpellCastingRequirements, focus 2257); the others want any Cooking Fire
+local BAKED = {}
+for _, id in ipairs({ 18240, 18242, 18244, 18245, 18246, 18247, 24801, 25659, 1250143, 1250144, 1250145, 1250146, 1250147, 1250148,
+                      1250149, 1250152, 1250158, 1255241, 1294014 }) do BAKED[id] = true end
 local INK = { 0.043, 0.063, 0.125 }
 local BROWN = { 0.59, 0.32, 0.15 }
 
@@ -38,7 +45,9 @@ local function smooth(v) v = clamp(v); return v * v * (3 - 2 * v) end
        count(id) itemName(id) ]]
 function Campfire.Hob(api)
   local hob = {}
-  local cast, castEnds, hold, lit = nil, 0, 0, nil         -- the recipe being cooked, the pause between two, when the fire was lit
+  local cast, castEnds, hold = nil, 0, 0                   -- the spell under way, the pause between two
+  local placed, seen, told = {}, {}, {}                    -- "fire" and "oven": when placed here, when one was cooked at, the game says when one is near
+  local refused = 0                                        -- the oven wouldn't go down: left alone until then
   local started, opened, mustOpen = 0, false, false
   local asked = -1                                         -- when the last cook was asked for: the game takes a moment to start it
   local tries, skip = {}, {}
@@ -62,7 +71,7 @@ function Campfire.Hob(api)
         r.done = math.min(done[r.name] or 0, r.n)
         r.left = math.max(0, math.min(r.n - r.done, api.count(r.id)))
         r.batches = math.floor(r.left / r.need)
-        r.can, r.mats = r.batches, {}
+        r.can, r.mats, r.oven = r.batches, {}, BAKED[r.recipe]
         for _, g in ipairs(r.reagents) do
           if g.id ~= r.id then
             local m = { id = g.id, name = api.itemName(g.id), have = api.count(g.id), want = g.n * r.batches }
@@ -90,6 +99,9 @@ function Campfire.Hob(api)
       end
     end
     for _, w in ipairs(order) do if w.n > 0 then buy[#buy + 1] = w end end
+    for _, r in ipairs(hob.rows().list) do
+      if r.pays and r.batches > 0 and hob.ovenless(r) then buy[#buy + 1] = { name = api.itemName(OVEN), n = 1 } break end
+    end
     return buy
   end
 
@@ -115,32 +127,69 @@ function Campfire.Hob(api)
   -- the recipe being cooked and how far through it
   function hob.now() return cast, cast and clamp((GetTime() - started) / math.max(0.1, castEnds - started)) or 0 end
 
-  -- A fire to cook at: the game's word for it, or one lit here not long ago. The game's is about profession tables as
-  -- much as fires, so a no isn't taken as certain: without wood the cook is tried anyway.
-  local tells, proved = false, nil       -- the game has said yes to a fire before; a dish was begun at one not lit here
-  function hob.fire()
+  -- What the game says of a fire or an oven near you, by what a recipe that wants one is missing: true, false or nil.
+  local function asks(kind)
     local T = C_TradeSkillUI
-    if T and T.IsNearProfessionSpellFocus then
+    if not T then return nil end
+    if kind == "fire" and T.IsNearProfessionSpellFocus then
       local ok, near = pcall(T.IsNearProfessionSpellFocus, Enum and Enum.Profession and Enum.Profession.Cooking or 5)
-      if ok and near == true then tells = true; return true end
-      if tells and lit and GetTime() - lit > 3 then lit = nil end      -- walked away from the one lit here
+      if ok and near == true then return true end
     end
-    return lit ~= nil and GetTime() - lit < FIRE_LASTS
+    if T.GetRecipeRequirements then
+      for _, r in ipairs(api.db().cookbook or {}) do
+        if r.recipe ~= FIRE and (BAKED[r.recipe] or false) == (kind == "oven") and r.out ~= OVEN then
+          local ok, needs = pcall(T.GetRecipeRequirements, r.recipe)
+          if ok and type(needs) == "table" and #needs > 0 then
+            for _, n in ipairs(needs) do if not n.met then return false end end
+            return true
+          end
+        end
+      end
+    end
+    return nil
   end
-  function hob.stove()
-    local near = hob.fire()
-    if lit and GetTime() - lit < FIRE_LASTS or not (IsIndoors and IsIndoors()) then return false end
-    return near or proved ~= nil and GetTime() - proved < 60
+  local word = { fire = {}, oven = {} }                    -- its last answers: asked three times a second at most
+  local function says(kind)
+    local w, now = word[kind], GetTime()
+    if not w.at or now - w.at > 0.3 then w.at, w.v = now, asks(kind) end
+    return w.v
+  end
+  --[[ Is one near? The game's word when it has one; else one placed here in the last quarter of an hour, or cooked at a
+       moment ago. Its no counts against those only once it has been heard to say yes. ]]
+  local function near(kind)
+    local now = GetTime()
+    local v = says(kind)
+    if v then told[kind] = true; return true end
+    if told[kind] then
+      if placed[kind] and now - placed[kind] > 3 then placed[kind] = nil end
+      if seen[kind] and now - seen[kind] > 3 then seen[kind] = nil end
+    end
+    return placed[kind] ~= nil and now - placed[kind] < LASTS or seen[kind] ~= nil and now - seen[kind] < 60
+  end
+  function hob.oven() return near("oven") end
+  function hob.fire() return near("fire") or near("oven") end
+
+  local function ready(item)
+    if api.count(item) == 0 then return false end
+    local get = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown or GetItemCooldown
+    if not get then return true end
+    local ok, start, length = pcall(get, item)
+    return not (ok and tonumber(start) and tonumber(length)) or start == 0 or length < 2
+  end
+  -- a dish that wants an oven, with none near and none to place
+  function hob.ovenless(r)
+    return r.oven and not near("oven") and not (ready(OVEN) and GetTime() >= refused) or false
   end
 
   local function knows(recipe)
     for _, r in ipairs(api.db().cookbook or {}) do if r.recipe == recipe then return true end end
   end
 
-  --[[ What the next press does: "cooking" (nothing: it is under way), "open" the Cooking window, "light" a fire, "cook",
-       "short" of a reagent; "done", or nil with nothing to cook. With it the row it is about. Only what pays is cooked,
-       unless you click a kind yourself. ]]
-  function hob.next()
+  --[[ What the next press does: "cooking" (nothing: it is under way), "open" the Cooking window, "kit" (make one), "light"
+       the fire, "wait" for a kit's cooldown, place the "oven", "cook", "short" of something; "done", or nil with nothing to
+       cook. With it the row it is about, and for "light" and "oven" the item to use. Only what pays is cooked, unless you
+       click a kind yourself; want: the kind it would be about if you did. ]]
+  function hob.next(want)
     if hob.cooking() then return "cooking" end
     if not api.db().cookbook then return next(api.session().fish) and "open" or nil end
     local list = hob.rows().list
@@ -148,18 +197,49 @@ function Campfire.Hob(api)
     for _, r in ipairs(list) do
       if r.name == chosen and (r.can == 0 or skip[r.recipe]) then chosen = nil end
     end
+    want = want or chosen
     for _, r in ipairs(list) do
       if r.done > 0 then some = true end
-      if r.can > 0 and not skip[r.recipe] and (r.name == chosen or r.pays and not pick and not chosen) then pick = r end
-      if r.pays and r.batches > 0 and r.can == 0 then short = short or r end
+      local without = hob.ovenless(r)
+      if r.can > 0 and not skip[r.recipe] and (r.name == want or r.pays and not pick and not want and not without) then pick = r end
+      if r.pays and r.batches > 0 and (r.can == 0 or without) then short = short or r end
     end
     if not pick then
       if short then return "short", short end
       return some and "done" or nil
     end
     if mustOpen and not opened then return "open", pick end
-    if not hob.fire() and not skip[FIRE] and knows(FIRE) and api.count(WOOD) > 0 and not (IsResting and IsResting()) then return "light", pick end
+    if pick.oven and (near("oven") or hob.ovenless(pick)) then return "cook", pick end      -- without one the game says so
+    if not hob.fire() and not (IsResting and IsResting()) then
+      local cooling
+      for _, k in ipairs(KITS) do
+        if ready(k[1]) then return "light", pick, k[1] end
+        cooling = cooling or api.count(k[1]) > 0
+      end
+      if cooling then return "wait", pick end
+      if knows(FIRE) and not skip[FIRE] and api.count(WOOD) > 0 and api.count(FLINT) > 0 then return "kit", pick end
+    elseif pick.oven then return "oven", pick, OVEN end
     return "cook", pick
+  end
+  -- what a secure button has to say to use the item the next press is for, or nil
+  function hob.macro(want)
+    local what, _, item = hob.next(want)
+    return (what == "light" or what == "oven") and "/use item:" .. item or nil, what
+  end
+  function hob.choose(name) chosen = name end
+  -- The oven was used: if it doesn't start going down, twice, the dishes that want it are left for now.
+  function hob.placing()
+    local at = GetTime()
+    if hob.next() ~= "oven" then return end
+    C_Timer.After(1.2, function()
+      if started >= at then return end
+      tries.oven = (tries.oven or 0) + 1
+      if tries.oven >= 2 then
+        tries.oven, refused = nil, GetTime() + 120
+        api.say("the oven wouldn't go down here. It needs a campfire beside it, and room.")
+      end
+      api.update()
+    end)
   end
 
   local function craft(recipe, n)
@@ -173,7 +253,7 @@ function Campfire.Hob(api)
       if not opened then mustOpen = true
       else
         tries[recipe] = (tries[recipe] or 0) + 1
-        lit = nil
+        placed, seen = {}, {}
         if tries[recipe] >= 3 then
           skip[recipe] = true
           api.say("the cooking didn't start after 3 tries. Open Cooking again to try it once more.")
@@ -199,7 +279,7 @@ function Campfire.Hob(api)
     if what == "open" then
       local T = C_TradeSkillUI
       if T and T.OpenTradeSkill then pcall(T.OpenTradeSkill, COOKING) end
-    elseif what == "light" then craft(FIRE, 1)
+    elseif what == "kit" then craft(FIRE, 1)
     elseif what == "cook" then craft(row.recipe, row.can) end
     api.update()
   end
@@ -211,14 +291,19 @@ function Campfire.Hob(api)
     hob.stale()
   end
 
-  -- A recipe's cast began, or ended: whole or not.
+  -- A spell that lights a fire or places the oven
+  function hob.places(spell)
+    if spell == OVEN_SPELL then return "oven" end
+    for _, k in ipairs(KITS) do if spell == k[2] then return "fire" end end
+  end
+  -- A recipe's cast, or one of those, began; or ended: whole or not.
   function hob.began(recipe, from, to)
     cast, started = recipe, GetTime()
     castEnds = started + ((tonumber(from) and tonumber(to)) and (to - from) / 1000 or 3)
     tries[recipe] = nil
     if not opened then mustOpen = false end
-    if recipe == FIRE then return end
-    proved = started
+    if recipe == FIRE or hob.places(recipe) then return end
+    seen[BAKED[recipe] and "oven" or "fire"] = started
     if run.recipe ~= recipe or started - run.at > 8 then
       for _, r in ipairs(api.db().cookbook or {}) do
         if r.recipe == recipe then run = { recipe = recipe, out = r.out, outN = r.outN, had = api.count(r.out), made = 0, extra = 0 } end
@@ -230,7 +315,10 @@ function Campfire.Hob(api)
     if cast ~= recipe then return end
     cast = nil
     if not whole then hold, chosen = 0, nil; hob.stale(); return end
-    if recipe == FIRE then lit = GetTime(); return end
+    local thing = hob.places(recipe)
+    if thing then placed[thing], tries.oven = GetTime(), nil; hob.stale(); return end
+    if recipe == FIRE then hob.stale(); return end
+    seen[BAKED[recipe] and "oven" or "fire"] = GetTime()
     hold = GetTime() + 0.8                                 -- the next of the row follows at once
     local s = api.session()
     s.cooked = s.cooked or {}
@@ -272,12 +360,11 @@ local HIP, BACK, ARM, LEG = 17, 13, 6.6, 8.8
 local POSES = {
   idle = { 12, 12, 2, 9, 7, 11 },         -- sat on the log, a stick in the fire
   light = { 11, 7, 6, 12, 5, -6 },        -- down on one knee
+  make = { 10, 7, 5, 12, 5, -6 },         -- the same, putting a kit or the oven together
   cook = { 13, 17, 2, 1.5, -4, 4.5 },
   extra = { 13, 21, -2, 0.5, -4, 4.5 },
   done = { 6, 15, -3, 9.4, 7, 11 },       -- sat again, eating one
 }
--- at the stove he stands
-local STANDING = { idle = { 3, 16, 0, 0.6, -4, 4.5 }, done = { 6, 24, -2, 0.6, -4, 4.5 } }
 local HABITS = { { "warm", 2.8 }, { "stars", 3.2 }, { "scratch", 2.2 }, { "yawn", 2.6 }, { "poke", 2.4 } }
 
 local function figure(f, tex, o)
@@ -325,8 +412,7 @@ local function figure(f, tex, o)
   function a.move(t, dt, stage, q, glow, shout)
     if stage ~= stage0 then stage0, since0 = stage, t end
     local at0 = t - since0
-    local name = shout and stage == "cook" and "extra" or stage
-    local to, rate = a.stove and STANDING[name] or POSES[name], math.min(1, dt * 7)
+    local to, rate = POSES[shout and stage == "cook" and "extra" or stage], math.min(1, dt * 7)
     for i = 1, 6 do pose[i] = pose[i] + (to[i] - pose[i]) * rate end
     rim[2], rim[4] = 0.58 + 0.12 * glow, 0.3 + 0.6 * glow
     local hx, hy, lean, knees = pose[1], pose[2], pose[3], pose[4]
@@ -350,18 +436,18 @@ local function figure(f, tex, o)
     local neckX, neckY = hipX + lean, hipY + BACK + breath * 0.6
     local shX, shY = neckX, neckY - 2
     if stage == "cook" then                               -- the toss, and the pan never quite still
-      hy = hy + math.sin(clamp((q - 0.2) / 0.16) * math.pi) * 5 + (a.stove and 0 or math.sin(t * 7) * 0.35)
-      hx = hx + math.sin(t * 3.5) * (a.stove and 0.2 or 0.6)
+      hy = hy + math.sin(clamp((q - 0.2) / 0.16) * math.pi) * 5 + (a.oven and 0 or math.sin(t * 7) * 0.35)
+      hx = hx + math.sin(t * 3.5) * (a.oven and 0.2 or 0.6)
     end
     hx, hy = reach(shX, shY, hx, hy + breath * 0.5, ARM)
 
     local nx, ny = hx - 3, hy - 1.5                       -- the near hand, with the far one on the pan
     local strike = stage == "light" and q < 0.5 and math.abs(math.sin(at0 * 12)) or nil
     if strike then nx, ny = hx - 2.5 - strike * 3.5, hy + 1 + strike * 3.5
+    elseif stage == "make" then nx, ny = hx - 3 + math.sin(at0 * 5) * 1.5, hy + 1 + math.abs(math.sin(at0 * 10)) * 3
     elseif stage == "light" then nx, ny = hx - 1 + math.sin(t * 9) * 0.8, hy + 2
     elseif calm then
       nx, ny = 2, shY - 9
-      if a.stove and does == "warm" then hx, hy = reach(shX, shY, mix(hx, shX + 12, e), mix(hy, shY - 4 + math.sin(t * 5 + 1) * 0.5, e), ARM) end
       if does == "warm" then nx, ny = mix(nx, shX + 11, e), mix(ny, shY - 2 + math.sin(t * 5) * 0.5, e)
       elseif does == "scratch" then
         nx, ny = mix(nx, neckX + headX - 3.4 + math.sin(since * 15) * 0.8, e), mix(ny, neckY + 6.5 + math.sin(since * 15) * 0.7, e)
@@ -401,7 +487,7 @@ local function figure(f, tex, o)
     if stage == "done" then tipX, tipY = hx + 6, hy + 6
     elseif stage == "cook" then tipX, tipY = (o.x - o.fire) / k - 7, hy end
     local stick = limb(hx, hy, tipX, tipY, math.max(1, 1.5 * k), true)
-    if stick[1].line then stick[1].line:SetShown(stage ~= "light" and not (a.stove and stage == "idle")) end
+    if stick[1].line then stick[1].line:SetShown(stage ~= "light" and stage ~= "make" and not (a.oven and stage == "idle")) end
     a.handX, a.handY = at(hx, hy)
     a.tipX, a.tipY = at(tipX, tipY)
     a.spark = strike and strike < 0.25
@@ -415,6 +501,7 @@ end
 local SPARKS = 10
 local function scene(f, w, o)
   local s, g, k, fx = { fire = 0.1 }, o.ground, o.k, o.fire
+  local hx = fx                           -- where the fire is: in front of him, or further along with the oven there
   local mask = f.CreateMaskTexture and f:CreateMaskTexture()
   if mask then mask:SetTexture(o.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); mask:SetAllPoints(f) end
   local function tex(file, layer, sub, wrap)
@@ -431,76 +518,55 @@ local function scene(f, w, o)
     return t
   end
   band("sky_night", "BACKGROUND", -8, 0, g)
-  local shoreBits, kitchen = {}, {}                  -- what is drawn only outside, and only indoors
-  local function out(t) shoreBits[#shoreBits + 1] = t; return t end
-  out(band("plank", "BACKGROUND", -6, g - 9 * k, g + 7)):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
+  band("plank", "BACKGROUND", -6, g - 9 * k, g + 7):SetVertexColor(0.15, 0.21, 0.35)      -- the water, far off
   s.stars = {}
   for i, p in ipairs(o.stars) do
     s.stars[i] = tex("star", "BACKGROUND", -5)
     s.stars[i]:SetPoint("CENTER", f, "TOPLEFT", p[1], -p[2])
   end
   local glow = tex("glow", "BACKGROUND", -4)
-  glow:SetPoint("CENTER", f, "TOPLEFT", fx, -(g - 8 * k)); glow:SetSize(200 * k, 200 * k); glow:SetVertexColor(1, 0.6, 0.28)
-  local sand = out(tex("wave", "BORDER", -8, true))
+  glow:SetSize(200 * k, 200 * k); glow:SetVertexColor(1, 0.6, 0.28)
+  local sand = tex("wave", "BORDER", -8, true)
   sand:SetPoint("TOPLEFT", 0, -(g - 5)); sand:SetSize(w, 16); sand:SetTexCoord(0.2, 0.2 + w / 512, 0, 1); sand:SetVertexColor(0.30, 0.19, 0.20)
   band("embers", "BORDER", -7, g + 5)
   -- the log, and the wood
-  local log = out(tex("plank", "BORDER", -5))
+  local log = tex("plank", "BORDER", -5)
   log:SetPoint("TOPLEFT", o.x - 4 * k, -(g - 7 * k)); log:SetSize(17 * k, 7 * k); log:SetVertexColor(0.10, 0.07, 0.09)
   for _, x in ipairs({ -4, 13 }) do
-    local e = out(tex("disc", "BORDER", -5))
+    local e = tex("disc", "BORDER", -5)
     e:SetSize(7.4 * k, 7.4 * k); e:SetPoint("CENTER", f, "TOPLEFT", o.x + x * k, -(g - 3.5 * k)); e:SetVertexColor(0.10, 0.07, 0.09)
   end
+  local wood = {}
   if f.CreateLine then
-    for _, d in ipairs({ 1, -1 }) do
-      local l = out(f:CreateLine(nil, "BORDER", nil, -4))
-      l:SetTexture(TEX .. "limb"); l:SetVertexColor(0.14, 0.08, 0.10); l:SetThickness(4 * k)
-      l:SetStartPoint("TOPLEFT", f, fx - 9 * k * d, -g); l:SetEndPoint("TOPLEFT", f, fx + 7 * k * d, -(g - 4 * k))
+    for i = 1, 2 do
+      wood[i] = f:CreateLine(nil, "BORDER", nil, -4)
+      wood[i]:SetTexture(TEX .. "limb"); wood[i]:SetVertexColor(0.14, 0.08, 0.10); wood[i]:SetThickness(4 * k)
     end
   end
-  -- the kitchen: a boarded wall with a window, a shelf of jars, the floor, and the stove with its pipe
-  local function box(layer, sub, x, y, wide, high, r, gr, b, file)
-    local t = tex(file or "plank", layer, sub)
-    t:SetPoint("TOPLEFT", x, -y); t:SetSize(wide, high); t:SetVertexColor(r, gr, b); t:Hide()
-    kitchen[#kitchen + 1] = t
+  -- the oven: an iron box on legs with the fire behind its bars, and a short pipe that smokes
+  local oven = {}
+  local function box(sub, x, y, wide, high, r, gr, b)
+    local t = tex("plank", "BORDER", sub)
+    t:SetPoint("TOPLEFT", fx + x * k, -(g - y * k)); t:SetSize(math.max(0.7, wide * k), math.max(0.7, high * k)); t:SetVertexColor(r, gr, b); t:Hide()
+    oven[#oven + 1] = t
     return t
   end
-  local wx, wy, ww, wh, bar = unpack(o.window)          -- bar: the one down its middle, clear of the stars
-  for _, b in ipairs({ { 0, 0, w, wy }, { 0, wy, wx, wh }, { wx + ww, wy, w - wx - ww, wh }, { 0, wy + wh, w, g + 2 - wy - wh } }) do
-    box("BACKGROUND", -7, b[1], b[2], b[3], b[4], 0.23, 0.155, 0.15)
-  end
-  for x = 13 * k, w, 27 * k do                         -- the seams, not across the window
-    if x < wx or x > wx + ww then box("BACKGROUND", -6, x, 0, math.max(0.8, k), g, 0.17, 0.11, 0.11)
-    else box("BACKGROUND", -6, x, wy + wh, math.max(0.8, k), g - wy - wh, 0.17, 0.11, 0.11) end
-  end
-  local fr = math.max(1.2, 2 * k)
-  box("BACKGROUND", -3, wx - fr, wy - fr, ww + 2 * fr, fr, 0.36, 0.24, 0.19)
-  box("BACKGROUND", -3, wx - 2 * fr, wy + wh, ww + 4 * fr, fr * 1.3, 0.40, 0.27, 0.21)
-  for _, x in ipairs({ wx - fr, bar - fr * 0.4, wx + ww }) do box("BACKGROUND", -3, x, wy, x > wx and x < wx + ww and fr * 0.8 or fr, wh, 0.36, 0.24, 0.19) end
-  if o.shelf then
-    local sx, sy = o.shelf[1], o.shelf[2]
-    box("BACKGROUND", -3, sx, sy, 48, 2, 0.40, 0.27, 0.21)
-    for i, c in ipairs({ { 0.55, 0.30, 0.20 }, { 0.42, 0.46, 0.30 }, { 0.62, 0.50, 0.30 }, { 0.36, 0.40, 0.50 } }) do
-      local high = i % 2 == 0 and 9 or 7
-      box("BACKGROUND", -3, sx + 4 + (i - 1) * 11, sy - high, 7, high, c[1], c[2], c[3])
-      box("BACKGROUND", -2, sx + 3.5 + (i - 1) * 11, sy - high - 1.5, 8, 2, 0.30, 0.20, 0.16)
-    end
-  end
-  box("BORDER", -8, 0, g - 1.5 * k, w, 7 + 1.5 * k, 0.33, 0.215, 0.17)
-  box("BACKGROUND", -2, o.pipe, 0, 5 * k, g - 14 * k, 0.10, 0.10, 0.13)
-  for _, y in ipairs({ 0.3, 0.72 }) do box("BACKGROUND", -1, o.pipe - 0.6 * k, (g - 14 * k) * y, 6.2 * k, 1.6 * k, 0.19, 0.19, 0.23) end
-  box("BORDER", -2, fx - 18 * k, g - 14.8 * k, 36 * k, 2 * k, 0.24, 0.24, 0.29)
-  box("BORDER", -3, fx - 15.5 * k, g - 13 * k, 31 * k, 10.5 * k, 0.13, 0.13, 0.165)
-  for _, x in ipairs({ -14, 11.5 }) do box("BORDER", -3, fx + x * k, g - 3 * k, 2.5 * k, 3 * k, 0.10, 0.10, 0.13) end
-  local mouth = box("BORDER", -1, fx - 9 * k, g - 11.2 * k, 18 * k, 7 * k, 0.30, 0.09, 0.05)
-  for i = 0, 5 do box("BORDER", 7, fx + (-9.4 + i * 3.6) * k, g - 11.6 * k, math.max(0.6, 0.8 * k), 7.8 * k, 0.10, 0.10, 0.13) end
-  box("BORDER", 7, fx - 9.4 * k, g - 11.8 * k, 18.8 * k, math.max(0.7, 0.9 * k), 0.10, 0.10, 0.13)
-
+  box(-4, -14, 33, 5, 19, 0.10, 0.10, 0.13)
+  box(-3, -15, 34.5, 7, 2, 0.19, 0.19, 0.23); box(-3, -14.6, 23, 6.2, 1.6, 0.19, 0.19, 0.23)
+  box(-2, -18, 14.8, 36, 2, 0.27, 0.27, 0.32)
+  box(-3, -15.5, 13, 31, 10.5, 0.15, 0.15, 0.19)
+  box(-3, -14, 3, 2.5, 3, 0.10, 0.10, 0.13); box(-3, 11.5, 3, 2.5, 3, 0.10, 0.10, 0.13)
+  local mouth = box(-1, -9, 11.2, 18, 7, 0.30, 0.09, 0.05)
+  for i = 0, 5 do box(7, -9.4 + i * 3.6, 11.6, 0.8, 7.8, 0.10, 0.10, 0.13) end
+  box(7, -9.4, 11.8, 18.8, 0.9, 0.10, 0.10, 0.13)
+  local coals, smoke = {}, {}
+  for i = 1, 3 do smoke[i] = tex("disc", "BACKGROUND", -3); smoke[i]:SetVertexColor(0.55, 0.55, 0.62); smoke[i]:Hide() end
   local flames = {}
   for i, c in ipairs({ { 1, 0.89, 0.35, 0.16 }, { 0.7, 0.97, 0.60, 0.24 }, { 0.42, 1, 0.88, 0.54 } }) do
     local t = tex("flame", "BORDER", 2 + i)
     t:SetVertexColor(c[2], c[3], c[4])
     flames[i] = { tex = t, m = c[1] }
+    coals[i] = tex("flame", "BORDER", 2 + i); coals[i]:SetVertexColor(c[2], c[3], c[4]); coals[i]:Hide()
   end
   local pan = tex("pan", "BORDER", 6); pan:SetSize(20 * k, 5 * k); pan:SetVertexColor(INK[1], INK[2], INK[3]); pan:Hide()
   local flash = tex("star", "BORDER", 7); flash:SetSize(11 * k, 11 * k); flash:SetVertexColor(1, 0.91, 0.62); flash:Hide()
@@ -547,13 +613,19 @@ local function scene(f, w, o)
     end
   end
 
-  -- indoors at a stove, or out on the shore
-  function s.indoors(v)
+  -- with the oven out the fire is further along, and he cooks on the oven
+  function s.oven(v)
     v = v and true or false
-    if s.man.stove == v then return end
-    s.man.stove, s.tall = v, nil
-    for _, t in ipairs(shoreBits) do t:SetShown(not v) end
-    for _, t in ipairs(kitchen) do t:SetShown(v) end
+    if s.man.oven == v then return end
+    s.man.oven, s.tall = v, nil
+    hx = v and fx - o.away or fx
+    for _, t in ipairs(oven) do t:SetShown(v) end
+    for i = 1, 3 do coals[i]:SetShown(v); smoke[i]:SetShown(v) end
+    glow:ClearAllPoints(); glow:SetPoint("CENTER", f, "TOPLEFT", hx + (v and 8 * k or 0), -(g - 8 * k))
+    for i, l in ipairs(wood) do
+      local d = i == 1 and 1 or -1
+      l:SetStartPoint("TOPLEFT", f, hx - 9 * k * d, -g); l:SetEndPoint("TOPLEFT", f, hx + 7 * k * d, -(g - 4 * k))
+    end
   end
 
   -- want: how high the fire burns; look: what is in the pan; shout: seconds since an extra dish, or nil
@@ -563,33 +635,46 @@ local function scene(f, w, o)
     for i, st in ipairs(s.stars) do if st.on then st:SetAlpha(0.8 + 0.2 * math.sin(t * 2 + i * 2)) end end
     glow:SetAlpha(0.62 * fire * (0.92 + 0.08 * math.sin(t * 13)))
     s.man.move(t, dt, stage, q, fire, shout)
-    local px, py, stove = fx, s.man.handY - 0.5 * k, s.man.stove
+    local px, py = fx, s.man.handY - 0.5 * k
     -- the flames: under the pan while there is one, and up again when it is gone
     local tall, frying = (6 + 29 * fire) * k, stage == "cook"
-    if frying then
+    local over = frying and not s.man.oven
+    if over then
       tall = math.max(4 * k, g - py - 4.5 * k) * (0.6 + 0.32 * fire)
       s.tall = math.min(s.tall or tall, tall)
     end
-    if stove then tall = (2.6 + 3.4 * fire) * k; mouth:SetVertexColor(0.16 + 0.5 * fire, 0.05 + 0.17 * fire, 0.05) end
     s.tall = s.tall and s.tall + (tall - s.tall) * math.min(1, dt * 5) or tall
     for i, fl in ipairs(flames) do
-      fl.tex:SetSize((stove and 8 + 6 * fire or 9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), s.tall * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
-      fl.tex:ClearAllPoints(); fl.tex:SetPoint("BOTTOM", f, "TOPLEFT", fx + math.sin(t * 9 + i * 2) * 0.8 * k, -(g - (stove and 4.4 or 1.5) * k))
+      fl.tex:SetSize((9 + 13 * fire) * k * fl.m * (1 + 0.06 * math.sin(t * 8 + i)), s.tall * fl.m * (1 + 0.08 * math.sin(t * 12 + i * 1.7)))
+      fl.tex:ClearAllPoints(); fl.tex:SetPoint("BOTTOM", f, "TOPLEFT", hx + math.sin(t * 9 + i * 2) * 0.8 * k, -(g - 1.5 * k))
       if fl.tex.SetRotation then fl.tex:SetRotation(math.sin(t * 5 + i * 1.3) * 0.07) end
     end
-    for _, p in ipairs(sparks) do
-      if stove then p.life = 0
-      elseif p.life <= 0 and math.random() < dt * fire * 1.6 then
-        p.life, p.x, p.y, p.vx, p.vy = 1, (math.random() - 0.5) * 9, 6, (math.random() - 0.5) * 8, 18 + math.random() * 22
-        if frying then p.x = (p.x < 0 and -1 or 1) * (11 + math.random() * 2); p.vx = p.x * 0.5 end      -- past the pan's sides
+    if s.man.oven then
+      mouth:SetVertexColor(0.16 + 0.5 * fire, 0.05 + 0.17 * fire, 0.05)
+      for i, c in ipairs(coals) do
+        local m = flames[i].m
+        c:SetSize((8 + 6 * fire) * k * m * (1 + 0.06 * math.sin(t * 7 + i)), (2.6 + 3.4 * fire) * k * m * (1 + 0.08 * math.sin(t * 11 + i * 1.7)))
+        c:ClearAllPoints(); c:SetPoint("BOTTOM", f, "TOPLEFT", fx + math.sin(t * 8 + i * 2) * 0.6 * k, -(g - 4.4 * k))
       end
-      if frying and p.life > 0 and math.abs(p.x) < 11 then p.life = 0 end
+      for i, p in ipairs(smoke) do
+        local m = (t * 0.22 + i / 3) % 1
+        p:SetSize((4 + 9 * m) * k, (4 + 9 * m) * k)
+        p:SetAlpha(0.26 * math.min(1, m * 6) * (1 - m))
+        p:ClearAllPoints(); p:SetPoint("CENTER", f, "TOPLEFT", fx - (11.5 + m * 7 + math.sin(t + i * 2)) * k, -(g - (36 + m * 24) * k))
+      end
+    end
+    for _, p in ipairs(sparks) do
+      if p.life <= 0 and math.random() < dt * fire * 1.6 then
+        p.life, p.x, p.y, p.vx, p.vy = 1, (math.random() - 0.5) * 9, 6, (math.random() - 0.5) * 8, 18 + math.random() * 22
+        if over then p.x = (p.x < 0 and -1 or 1) * (11 + math.random() * 2); p.vx = p.x * 0.5 end      -- past the pan's sides
+      end
+      if over and p.life > 0 and math.abs(p.x) < 11 then p.life = 0 end
       p.tex:SetShown(p.life > 0)
       if p.life > 0 then
         p.life = p.life - dt * 0.9
         p.x, p.y = p.x + (p.vx + math.sin(t * 5 + p.vy) * 7) * dt, p.y + p.vy * dt
         p.tex:SetAlpha(clamp(p.life))
-        p.tex:ClearAllPoints(); p.tex:SetPoint("CENTER", f, "TOPLEFT", fx + p.x * k, -(g - p.y * k))
+        p.tex:ClearAllPoints(); p.tex:SetPoint("CENTER", f, "TOPLEFT", hx + p.x * k, -(g - p.y * k))
       end
     end
     pan:SetShown(frying)
@@ -623,25 +708,63 @@ end
 -- the window
 ------------------------------------------------------------------------
 --[[ api, besides what Hob takes: water (the Waterline window: its menu, dragging and tips), looks(fish), pole() whether
-     one is on, keyed() whether the fishing key cooks now. ]]
+     one is on, keyed() whether the fishing key cooks now, secure(name) makes a secure button. ]]
 function Campfire.New(api)
   local camp, hob = {}, Campfire.Hob(api)
   camp.hob = hob
   local water, label = api.water, FA.Waterline.Label
   local time_, shoutAt, shoutLook, workAt = 0, nil, nil, nil
-  local SAY = { open = "Open Cooking", light = "Light a fire", cook = "Cook" }
+  local SAY = { open = "Open Cooking", kit = "Make a campfire kit", light = "Light a fire", oven = "Place the oven", cook = "Cook" }
 
   local win = CreateFrame("Frame", "ForeverArmouryFishingCampfire", UIParent)
   win:SetSize(W, H); win:Hide()
   water.movable(win, "campPos")
   camp.frame = win
   local shore = scene(win, W, { mask = TEX .. "mask_box", ground = GROUND, x = 282, fire = 246, k = 1,
-                                stars = { { 126, 13 }, { 150, 24 }, { 174, 11 }, { 200, 21 }, { 224, 12 } },
-                                window = { 114, 5, 117, 28, 187 }, pipe = 232, shelf = { 262, 28 } })
+                                stars = { { 126, 13 }, { 150, 24 }, { 174, 11 }, { 200, 21 }, { 224, 12 } }, away = 40 })
   local big, gain, clock = label(win, 25, true), label(win, 15), label(win, 15)
   big:SetPoint("TOPLEFT", 13, -8); gain:SetPoint("TOPLEFT", 13, -36); clock:SetPoint("TOPLEFT", 13, -54)
-  local nextText = label(win, 15, true, "CENTER"); nextText:SetPoint("BOTTOM", win, "TOPLEFT", 166, -(GROUND - 5))
+  local nextText = label(win, 15, true, "CENTER"); nextText:SetPoint("BOTTOM", win, "TOPLEFT", 160, -(GROUND - 5))
   local empty = label(win, 15, false, "CENTER"); empty:SetPoint("TOP", win, "TOPLEFT", W / 2, -(GROUND + 52)); empty:SetTextColor(0.93, 0.86, 0.82)
+
+  --[[ Where the mouse is, while a click there would use a kit or the oven, the game's secure button lies over the window
+       and takes the click. It is laid on the screen, not tied to the window, so that a fight doesn't lock the window. ]]
+  local cover = api.secure("ForeverArmouryFishingKitClick")
+  cover:RegisterForClicks("AnyUp"); cover:RegisterForDrag("LeftButton")
+  cover:SetAttribute("useOnKeyDown", false); cover:SetAttribute("type1", "macro")
+  cover:SetFrameStrata("HIGH"); cover:Hide()
+  camp.cover = cover
+  local over, dragging                                   -- the part of the window the mouse is on: { part, name }
+  local function lay()
+    if InCombatLockdown() or dragging then return end
+    local name = over and over.name and over.name()
+    local macro = over and over.part:IsShown() and not (over.name and not name) and hob.macro(name) or nil
+    if not macro then cover:Hide() return end
+    local p = over.part
+    cover:SetAttribute("macrotext1", macro)
+    cover:ClearAllPoints(); cover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", p:GetLeft() or 0, p:GetBottom() or 0)
+    cover:SetSize(p:GetWidth() or W, p:GetHeight() or 22)
+    cover:Show()
+  end
+  function camp.uncover() over, dragging = nil, nil; cover:Hide() end
+  local function watch(part, name)
+    part:HookScript("OnEnter", function() over = { part = part, name = name }; lay() end)
+    part:HookScript("OnLeave", function() if not cover:IsShown() then over = nil end end)
+  end
+  local function pass(script) return function(_, ...) if over then local f = over.part:GetScript(script); if f then f(over.part, ...) end end end end
+  cover:SetScript("OnEnter", pass("OnEnter"))
+  cover:SetScript("OnLeave", function()
+    if dragging or InCombatLockdown() then return end
+    pass("OnLeave")(); over = nil; cover:Hide()
+  end)
+  cover:SetScript("OnDragStart", function(...) dragging = true; pass("OnDragStart")(...) end)
+  cover:SetScript("OnDragStop", function(...) pass("OnDragStop")(...); if not InCombatLockdown() then camp.uncover() end end)
+  cover:SetScript("PreClick", function(_, button)
+    if button ~= "LeftButton" or not over then return end
+    if over.name then hob.choose(over.name()) end
+    hob.placing()
+  end)
+  cover:SetScript("PostClick", function(_, button) if button == "RightButton" then water.menu() end end)
 
   local function act() hob.step() end
   local function pair(t, a, b) t:AddDoubleLine(a, b, 0.7, 0.8, 0.82, 1, 1, 1) end
@@ -668,7 +791,9 @@ function Campfire.New(api)
       t:AddLine("Click: " .. (what == "cook" and ("cook %s x%d"):format(row.name, row.can * row.need) or (SAY[what]:gsub("^%u", string.lower))), 1, 1, 1)
       if api.keyed() then t:AddLine("So does " .. api.db().key, 0.6, 0.6, 0.6)
       elseif api.pole() then t:AddLine("The fishing key cooks once the pole is off", 0.6, 0.6, 0.6) end
-    elseif what == "short" then t:AddLine(("%s needs %s"):format(row.into, row.short.name), 1, 1, 1) end
+      if what == "light" then t:AddLine("Then click the ground beside you", 0.6, 0.6, 0.6) end
+    elseif what == "wait" then t:AddLine("The campfire kit isn't ready yet", 1, 1, 1)
+    elseif what == "short" then t:AddLine(("%s needs %s"):format(row.into, hob.ovenless(row) and "an Iron Oven" or row.short.name), 1, 1, 1) end
     t:AddLine("Right-click for the menu", 0.6, 0.6, 0.6)
   end
   local function area(x, w, click, fill)
@@ -678,7 +803,7 @@ function Campfire.New(api)
     return a
   end
   area(0, 118, nil, totals)
-  camp.sky = area(118, W - 118, act, nextTip)
+  watch(area(118, W - 118, act, nextTip))
 
   -- a skewer a kind: click it to cook all of that kind
   local lanes = {}
@@ -708,13 +833,19 @@ function Campfire.New(api)
           local short = m.have < m.want
           t:AddDoubleLine(m.name, m.have .. " / " .. m.want, 0.7, 0.8, 0.82, 1, short and 0.5 or 1, short and 0.4 or 1)
         end
+        if d.oven then
+          local none = hob.ovenless(d)
+          t:AddDoubleLine(api.itemName(OVEN), hob.oven() and "here" or none and "needed" or "in your bags", 0.7, 0.8, 0.82, 1, none and 0.5 or 1, none and 0.4 or 1)
+        end
         if d.can > 0 and not hob.cooking() then
-          t:AddLine(("Click: %scook %d"):format(hob.next() == "light" and "light a fire, then " or "", d.can * d.need), 0.6, 0.6, 0.6)
+          local first = ({ kit = "make a campfire kit, then ", light = "light a fire, then ", oven = "place the oven, then " })[hob.next(d.name)]
+          t:AddLine(("Click: %scook %d"):format(first or "", d.can * d.need), 0.6, 0.6, 0.6)
         end
       end
     end, "ANCHOR_RIGHT")
     l:HookScript("OnEnter", function() l.hl:SetShown(l.data ~= nil and l.data.can > 0) end)
     l:HookScript("OnLeave", function() l.hl:Hide() end)
+    watch(l, function() return l.data and l.data.can > 0 and l.data.name or nil end)
     l:Hide()
     lanes[i] = l
   end
@@ -729,14 +860,17 @@ function Campfire.New(api)
 
   local shown, panLook, panName = 0, nil, nil
   function camp.draw()
+    lay()
     if not win:IsShown() and not camp.mini:IsShown() then return end
     local rank = api.chef().rank or 0
     shore.light(rank); camp.small.light(rank)
     local what, row = hob.next()
-    local say = SAY[what] or what == "short" and ("Needs " .. row.short.name) or ""
+    local aim = SpellIsTargeting and SpellIsTargeting() and what == "light"
+    local say = aim and "Click the ground" or SAY[what] or what == "wait" and "Campfire not ready"
+      or what == "short" and ("Needs " .. (hob.ovenless(row) and api.itemName(OVEN) or row.short.name)) or ""
     camp.mini.text:SetText(say)
     if not win:IsShown() then return end
-    nextText:SetText(water.capturing() and "Press a key" or api.pole() and "" or (SAY[what] and api.keyed() and water.shortKey() .. ": " or "") .. say)
+    nextText:SetText(water.capturing() and "Press a key" or api.pole() and "" or (SAY[what] and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
     local rows = hob.rows()
     local more = rows.cooked - rows.raw
     big:SetText(api.gold(rows.cooked))
@@ -759,16 +893,17 @@ function Campfire.New(api)
         local y = GROUND + 23 + (i - 1) * step
         local f = api.session().fish[d.name]
         local raw = not d.pays and d.done == 0
-        local short = d.short and d.pays
-        l.dim = (raw or short and d.can == 0) and 0.5 or 1
+        local bare = d.pays and d.batches > 0 and hob.ovenless(d)          -- the oven is what it wants first
+        local short = bare or d.short and d.pays
+        l.dim = (raw or bare or short and d.can == 0) and 0.5 or 1
         l:ClearAllPoints(); l:SetPoint("LEFT", win, "TOPLEFT", 0, -y); l:SetHeight(step)
         l.icon:SetTexture(f and f.icon or 134400); l.icon:SetAlpha(l.dim)
         l.count:SetText("x" .. (d.left > 0 and d.left or d.n)); l.count:SetAlpha(l.dim)
-        l.worth:SetText(short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
+        l.worth:SetText(bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
         -- what it is short of, in the place the end of the skewer has otherwise
         l.worth:ClearAllPoints(); l.worth:SetPoint("RIGHT", short and -33 or -13, 0)
         l.mat:SetShown(short and true or false)
-        if short then l.mat:SetTexture(api.itemIcon(d.short.id)) end
+        if short then l.mat:SetTexture(api.itemIcon(bare and OVEN or d.short.id)) end
         local long = short and 136 or 174
         if short then l.worth:SetTextColor(1, 0.78, 0.45)
         elseif raw or d.unpriced then l.worth:SetTextColor(0.72, 0.64, 0.62)
@@ -792,17 +927,28 @@ function Campfire.New(api)
   -- Is there something to do at the fire, or was there a moment ago? Without a pole the window stays up for as long.
   function camp.busy()
     local what = hob.next()
-    if what == "cooking" or what == "cook" or what == "light" or what == "open" and api.db().cookbook then workAt = GetTime(); return true end
-    return what == "done" and workAt ~= nil and GetTime() - workAt < 12
+    if what == "cooking" or what == "cook" or what == "light" or what == "kit" or what == "oven" or what == "wait" or what == "open" and api.db().cookbook then workAt = GetTime(); return true end
+    return (what == "done" or what == "short") and workAt ~= nil and GetTime() - workAt < 12
   end
 
-  local near, warmAt, stove
+  -- with the window away, a dish waiting for an oven brings it back where there is one
+  local function look()
+    C_Timer.After(2, look)
+    if win:IsShown() or camp.mini:IsShown() or not api.db().cookbook or not next(api.session().fish) then return end
+    local what = hob.next()
+    if hob.oven() and (what == "cook" or what == "open") then api.update() end
+  end
+  C_Timer.After(2, look)
+
+  local near, warmAt
   local function moment(dt)
     time_ = time_ + dt
     local recipe, q = hob.now()
     local cooking = hob.cooking()
     local stage = "idle"
-    if recipe == FIRE then stage = "light"
+    local thing = recipe and hob.places(recipe)
+    if thing == "fire" then stage = "light"
+    elseif thing or recipe == FIRE then stage = "make"
     elseif cooking then
       stage = "cook"
       if recipe then panLook, panName = lookOfRecipe(recipe) else q = 1 end
@@ -827,9 +973,9 @@ function Campfire.New(api)
     -- walked up to a fire or away from one, a cook that stopped halfway, or nothing left to stay up for
     if not warmAt or time_ - warmAt > 0.5 then
       warmAt = time_
-      stove = hob.stove()
-      shore.indoors(stove); camp.small.indoors(stove)
-      local here = (lit and 1 or 0) + (cooking and 2 or 0) + (camp.busy() and 4 or 0)
+      local oven = hob.oven()
+      shore.oven(oven); camp.small.oven(oven)
+      local here = (lit and 1 or 0) + (cooking and 2 or 0) + (camp.busy() and 4 or 0) + (oven and 8 or 0) + (SpellIsTargeting and SpellIsTargeting() and 16 or 0)
       if here ~= near then near = here; api.update() end
     end
   end
@@ -846,11 +992,13 @@ function Campfire.New(api)
   mini:SetSize(64, 64); mini:Hide()
   camp.mini = mini
   water.movable(mini, "miniPos")
-  camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 43, fire = 22, k = 0.56,
-                                 stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } }, window = { 12, 4, 42, 17, 30 }, pipe = 11.8 })
+  camp.small = scene(mini, 64, { mask = TEX .. "disc", ground = 44, x = 47, fire = 26, k = 0.56, away = 16.5,
+                                 stars = { { 18, 14 }, { 26, 9 }, { 34, 13 }, { 42, 8 }, { 49, 15 } } })
   mini.text = label(mini, 14, false, "CENTER"); mini.text:SetPoint("TOP", mini, "BOTTOM", 0, -1)
   mini.handle(mini, act)
   water.tip(mini, function(t) totals(t); nextTip(t) end)
+  watch(mini)
+  shore.oven(false); camp.small.oven(false)
   mini:SetScript("OnUpdate", tick)
   return camp
 end

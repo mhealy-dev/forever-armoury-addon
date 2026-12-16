@@ -855,7 +855,7 @@ W, C, CM = ForeverArmouryFishingWaterline, ForeverArmouryFishingCampfire, Foreve
 items[13888] = { "Darkclaw Lobster", "", 7, 0, {} }; items[13933] = { "Lobster Stew", "", 0, 0, {} }; items[159] = { "Refreshing Spring Water", "", 0, 0, {} }
 items[4603] = { "Raw Spotted Yellowtail", "", 7, 0, {} }; items[6887] = { "Spotted Yellowtail", "", 0, 0, {} }
 items[13755] = { "Winter Squid", "", 7, 0, {} }; items[13928] = { "Grilled Squid", "", 0, 0, {} }; items[3713] = { "Soothing Spices", "", 0, 0, {} }
-items[4470] = { "Simple Wood", "", 7, 0, {} }; items[279981] = { "Basic Campfire", "", 0, 0, {} }
+items[4470] = { "Simple Wood", "", 7, 0, {} }; items[279981] = { "Basic Campfire Kit", "", 0, 0, {} }; items[279982] = { "Iron Oven", "", 0, 0, {} }
 for id, p in pairs({ [13888] = 1000, [13933] = 2000, [159] = 5, [4603] = 500, [6887] = 300, [13755] = 400, [13928] = 900, [3713] = 20 }) do prices[id] = p end
 cookbook = {
   { recipe = 13933, name = "Lobster Stew", learned = true, out = 13933, reagents = { { 13888, 1 }, { 159, 1 } } },
@@ -885,13 +885,28 @@ C_TradeSkillUI.CraftRecipe = function(id, n)
       casting = nil
       fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id)
       for _, g in ipairs(recipe.reagents) do held[g[1]] = held[g[1]] - g[2] end
-      if id == 1229737 then nearFire = true
+      if id == 1229737 then held[279981] = (held[279981] or 0) + 1
       else dishes = dishes + 1; held[recipe.out] = (held[recipe.out] or 0) + ((extraEvery and dishes % extraEvery == 0) and 2 or 1) end
       fire("BAG_UPDATE_DELAYED")
       if left > 1 then C_Timer.After(0.1, function() one(left - 1) end) end
     end)
   end
   one(n)
+end
+held[4471] = 1                             -- Flint and Tinder
+-- a kit or the oven used: ten seconds to put up
+local function put(spell, item, done)
+  casting = { GetTime() * 1000, GetTime() * 1000 + 10000 }
+  fire("UNIT_SPELLCAST_START", "player", "guid", spell)
+  C_Timer.After(10, function() casting = nil; held[item] = held[item] - 1; done(); fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", spell); fire("BAG_UPDATE_DELAYED") end)
+end
+function light() put(1307227, 279981, function() nearFire = true end) end
+function use()                              -- the key, on the secure button
+  check(binding == "ForeverArmouryFishingKit", "the key uses an item: " .. tostring(binding))
+  local item = _G[binding].macrotext
+  press(binding)
+  if item == "/use item:279981" then light() elseif item == "/use item:279982" then put(1307226, 279982, function() end) end
+  advance(0.3)
 end
 function readBook() tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(0.7); tradeSkill = nil; fire("TRADE_SKILL_CLOSE"); advance(0.3) end
 function fished(id, n) catch(id, n); has(id, (held[id] or 0) + n); advance(0.5) end
@@ -910,10 +925,11 @@ check(binding == "ForeverArmouryFishingCast", "with the pole on the key fishes: 
 check(shown("sell raw"), "the yellowtail sells for more raw")
 poleOff()
 check(C:IsShown() and not W:IsShown(), "the pole off: the fire stays up alone")
-check(binding == "ForeverArmouryFishingCook" and shown("F: Light a fire"), "and the key lights it: " .. tostring(binding))
-press(binding); advance(1); check(crafted[1] == "1229737x1" and #crafted == 1, "a fire: " .. tostring(crafted[1]))
-press(binding); check(#crafted == 1, "a press while it is being lit does nothing")
-advance(3.5); check(shown("F: Cook"), "then cook")
+check(binding == "ForeverArmouryFishingCook" and shown("F: Make a campfire kit"), "and the key makes a kit: " .. tostring(binding))
+press(binding); advance(1); check(crafted[1] == "1229737x1" and #crafted == 1, "a kit: " .. tostring(crafted[1]))
+press(binding); check(#crafted == 1, "a press while it is being made does nothing")
+advance(3.5); check(shown("F: Light a fire") and not nearFire, "then lights it")
+use(); advance(11); check(nearFire and held[279981] == 0 and shown("F: Cook"), "then cooks")
 press(binding); advance(1); check(crafted[2] == "13933x3", "all the lobster: " .. tostring(crafted[2]))
 advance(6); check(DB.session.cooked["Darkclaw Lobster"] == 2 and lane("Darkclaw Lobster").count.text == "x1", "two done, one to go")
 advance(5); check(DB.session.cooks == 3 and shown("Done"), "all three")
@@ -946,8 +962,8 @@ check(#crafted == 2 and DB.campPos, "a drag moves it and cooks nothing")
 inv[16] = 900
 """ + CAMP + r"""
 readBook(); pick("Cooking"); fished(13888, 2); fished(4603, 3); has(159, 9); has(4470, 1); advance(1)
-click(lane("Raw Spotted Yellowtail")); check(crafted[1] == "1229737x1", "the fire first")
-advance(4); poleOff(); press(binding); check(crafted[2] == "6887x3", "then the kind that was picked: " .. tostring(crafted[2]))
+click(lane("Raw Spotted Yellowtail")); check(crafted[1] == "1229737x1", "the kit first")
+advance(4); poleOff(); use(); advance(11); press(binding); check(crafted[2] == "6887x3", "then the kind that was picked: " .. tostring(crafted[2]))
 advance(1.5); stopCook(); advance(1.5)
 check((DB.session.cooked or {})["Raw Spotted Yellowtail"] == nil, "a cook broken off cooks nothing")
 press(binding); check(crafted[3] == "13933x2", "and the key goes back to what pays: " .. tostring(crafted[3]))
@@ -966,7 +982,7 @@ nearFire = true; readBook(); pick("Cooking"); fished(13888, 4); has(159, 9); pol
 local pan, fire, sparks = nil, {}, {}
 for _, k in ipairs(kids) do
   local t = k.parent == C and rawget(k, "texture") or nil
-  if t and t:find("pan", 1, true) then pan = k elseif t and t:find("flame", 1, true) then fire[#fire + 1] = k
+  if t and t:find("pan", 1, true) then pan = k elseif t and t:find("flame", 1, true) and k.shown then fire[#fire + 1] = k
   elseif t and t:find("disc", 1, true) and k.sub == 7 then sparks[#sparks + 1] = k end
 end
 check(pan and #fire == 3 and #sparks > 0, "the pan, the flames and the sparks")
@@ -982,27 +998,58 @@ for _ = 1, 115 do
 end
 check(seen > 90, "it was cooking: " .. seen)
 """,
-"cooking buddy: a stove indoors, the campfire outside and at a fire of your own": r"""
+"cooking buddy: the Iron Oven goes down by the fire, for the dishes that want one": r"""
 inv[16] = 900
 """ + CAMP + r"""
-indoors = false
-function IsIndoors() return indoors end
-readBook(); pick("Cooking"); fished(13888, 3); has(159, 9); has(4470, 1)
-local sea, bars = nil, {}
-for _, k in ipairs(kids) do
-  local t = k.parent == C and rawget(k, "texture") or nil
-  if t and t:find("wave", 1, true) then sea = k elseif t and t:find("plank", 1, true) and k.sub == 7 then bars[#bars + 1] = k end
-end
-local function stove() check(sea.shown ~= bars[1].shown, "one or the other"); return bars[1].shown end
-advance(1); check(not stove(), "no fire near: the shore")
-indoors = true; advance(1); check(not stove(), "indoors with no fire: still the shore")
-nearFire = true; advance(1); check(stove(), "a fire indoors: the stove")
-indoors = false; advance(1); check(not stove(), "a fire outside: a campfire")
-nearFire = false; poleOff(); press(binding); advance(4); indoors = true; advance(1)
-check(crafted[1] == "1229737x1" and not stove(), "a fire of your own, under a roof: a campfire")
-advance(3); nearFire = false; advance(1); nearFire = true; advance(1)
-check(stove(), "away from it and up to another: the stove")
-press(binding); advance(12); check(DB.session.cooks == 3 and stove(), "and it cooks there")
+cookbook[1].recipe = 18245                        -- Lobster Stew, which wants an oven
+readBook(); pick("Cooking"); fished(13888, 3); fished(13755, 2); has(159, 9); has(3713, 9); has(279981, 2); advance(1)
+local bars = {}
+for _, k in ipairs(kids) do local t = k.parent == C and rawget(k, "texture") or nil; if t and t:find("plank", 1, true) and k.sub == 7 then bars[#bars + 1] = k end end
+check(lane("Darkclaw Lobster").worth.text == "needs" and lane("Darkclaw Lobster").mat.texture == "icon279982", "no oven: that is what it needs")
+check(over(lane("Darkclaw Lobster")):find("Iron Oven: needed", 1, true), "and on its tooltip: " .. tipText())
+poleOff(); use(); advance(11); press(binding); advance(1)
+check(crafted[1] == "13928x2", "without an oven the key cooks what it can: " .. tostring(crafted[1]))
+advance(8); check(C:IsShown() and shown("Needs Iron Oven") and binding == nil, "then says what is missing")
+has(279982, 1); advance(1); check(shown("F: Place the oven") and binding == "ForeverArmouryFishingKit", "one in the bags: " .. tostring(binding))
+check(not bars[1].shown, "not there yet")
+use(); check(ForeverArmouryFishingKit.macrotext == "/use item:279982", "the item is used"); advance(11.5)
+check(bars[1].shown and shown("F: Cook"), "it stands by the fire")
+check(over(lane("Darkclaw Lobster")):find("Iron Oven: here", 1, true), "here: " .. tipText())
+press(binding); advance(1); check(crafted[2] == "18245x3", "and the stew is cooked: " .. tostring(crafted[2]))
+""",
+"cooking buddy: what the game says a recipe is missing is believed": r"""
+inv[16] = 900
+""" + CAMP + r"""
+cookbook[1].recipe = 18245; ovenNear = false
+C_TradeSkillUI.IsNearProfessionSpellFocus = nil
+C_TradeSkillUI.GetRecipeRequirements = function(id) return { { name = "x", met = id == 18245 and ovenNear or id ~= 18245 and nearFire } } end
+readBook(); pick("Cooking"); fished(13888, 3); has(159, 9); has(279981, 2); poleOff()
+check(binding == nil and not C:IsShown(), "no oven here, nothing to do")
+nearFire = true; ovenNear = true; advance(3); check(C:IsShown() and shown("F: Cook") and binding == "ForeverArmouryFishingCook", "somebody else's fire and oven")
+ovenNear = false; advance(4); check(shown("Needs Iron Oven"), "and away from them")
+""",
+"cooking buddy: an oven that won't go down is left alone": r"""
+inv[16] = 900
+""" + CAMP + r"""
+cookbook[1].recipe = 18245; nearFire = true
+readBook(); pick("Cooking"); fished(13888, 3); has(159, 9); has(279982, 1); poleOff()
+for _ = 1, 2 do check(binding == "ForeverArmouryFishingKit", "tries"); press(binding); advance(1.5) end
+check(binding == nil and allSaid():find("the oven wouldn't go down", 1, true), "let go after two: " .. tostring(binding))
+""",
+"cooking buddy: the mouse: the secure button lies where a click uses a kit, and only there": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking"); fished(13888, 2); fished(4603, 3); has(159, 9); has(279981, 1); advance(1)
+local cover, l = ForeverArmouryFishingKitClick, lane("Raw Spotted Yellowtail")
+check(not cover.shown, "away until the mouse is there")
+l.scripts.OnEnter(l); check(cover.shown and cover.macrotext1 == "/use item:279981", "over the skewer: " .. tostring(cover.macrotext1))
+l.scripts.OnLeave(l); cover.scripts.OnEnter(cover); check(cover.shown, "it stays under the mouse")
+cover.scripts.PreClick(cover, "LeftButton"); light(); advance(11)
+check(not cover.shown, "the fire lit: a plain click cooks")
+click(l); check(crafted[1] == "4603" or crafted[1] == "6887x3", "the kind that was picked: " .. tostring(crafted[1])); advance(12)
+nearFire = false; placedAway = true; has(279981, 1)
+l = lane("Darkclaw Lobster"); l.scripts.OnEnter(l)
+fire("PLAYER_REGEN_DISABLED"); check(not cover.shown, "gone before a fight")
 """,
 "cooking buddy: a game that cooks only with its Cooking window open": r"""
 inv[16] = 900

@@ -128,8 +128,8 @@ Every action takes a key press of your own; the part only decides what the next 
 **Cooking Buddy.** Right-click the window and choose Cooking, or `/fa fishing cook`: the angler at a campfire, with the catch on skewers, a kind each, browning as it is cooked. In the sky: what the catch is worth with what pays cooked (Master Chef's extra dishes counted at its chance), how much of that the cooking adds, and the time left. A kind that sells for more raw is grey.
 
 - Click a fish to cook all of that kind you have, as far as the materials go. What a kind is short of is at the end of its skewer; hover it for each material, have and need, and hover the worth for all that is still needed.
-- With the pole off the window stays up while there is something to cook, and the fishing key lights a fire (a Basic Campfire, from Simple Wood) if none is near and cooks what pays best. Close it from its menu to have the key back. The key lights no fire in an inn or a city.
-- At a fire indoors that you didn't light he is in a kitchen, at an iron stove. The game doesn't say what kind of fire is near, so a campfire somebody else lit under a roof is drawn as a stove too.
+- With the pole off the window stays up while there is something to cook, and the fishing key does the next thing: makes a Basic Campfire Kit from Simple Wood if you have no kit, lights the fire (then click the ground beside you), places the oven, and cooks what pays best. Close it from its menu to have the key back. The key lights no fire in an inn or a city.
+- Dishes like Lobster Stew and Grilled Squid are cooked at an Iron Oven, an item placed beside a campfire. With one in your bags it goes down after the fire, and stands by it in the window. A kind that wants one you don't have says so, and the key leaves it for the ones it can cook.
 - The addon reads your recipes when the game's Cooking window is open, so open that once. Each cook takes a click or a key press of your own.
 
 With `/fa fishing look classic` Cooking is the plain window from before:

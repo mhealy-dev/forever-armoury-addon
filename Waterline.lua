@@ -598,6 +598,7 @@ function Waterline.New(api)
   -- for the Cooking window
   view.movable, view.tip, view.shortKey = movable, tip, shortKey
   function view.capturing() return capturing end
+  view.menu = openMenu
 
   local win = CreateFrame("Frame", "ForeverArmouryFishingWaterline", UIParent)
   win:SetSize(W, H); win:Hide()
