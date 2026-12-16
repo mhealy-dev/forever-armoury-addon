@@ -686,7 +686,8 @@ check(cf:IsShown(), "and comes back with it")
 })
 
 
-def run(body):
+def run(body, waterline=False):
+    """One scenario; with the Waterline window's file loaded too, or without it (the classic window)."""
     lua = runtime()
     lua.execute(read("test", "fishing_harness.lua"))
     load = lua.eval("function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end")
@@ -698,20 +699,136 @@ def run(body):
       FA.Talents = { Forget = function() end, Loaded = function() return false end, Committed = function() end, CommitFailed = function() end }
       FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
     """)
+    if waterline:
+        load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
     load(read("Fishing.lua"), "Fishing.lua")("ForeverArmoury", fa)
     lua.execute(body)
+    return lua
+
+
+# The Waterline window, with its file loaded: what it shows and does, and the way back to the classic one.
+CATCH = r"""
+function catch(id, n)
+  channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
+  channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620)
+  fishingLoot = true; loot = { { id, n } }; fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}
+end
+function over(f, i) f.scripts.OnEnter(f); return tipText() end
+local real = C_Spell.GetSpellName
+C_Spell.GetSpellName = function(id) return id == 7620 and "Fishing" or real(id) end
+function menuLine(label)
+  local m = ForeverArmouryFishingMenu
+  for _, r in ipairs(m and m.rows or {}) do if r.shown and r.left.text == label then return r end end
+end
+function rightClick(f) f.scripts.OnMouseUp(f, "RightButton") end
+function pick(label) rightClick(W); local r = menuLine(label); check(r, "the menu has " .. label); r.scripts.OnClick(r); advance(0.6) end
+"""
+WATER = START + CATCH + "W, M = ForeverArmouryFishingWaterline, ForeverArmouryFishingPorthole\n"
+WATERLINE = {
+"the window: shown with the pole, the catch by worth, the lure's sun": r"""
+inv[16] = 900; lureOnPole = true; prices[13930] = 2000
+""" + WATER + r"""
+check(W:IsShown() and not ForeverArmouryFishingWindow:IsShown() and not M:IsShown(), "Waterline, not the classic window")
+check(shown("F: Cast"), "what the key does next")
+check(shown("Nothing caught yet"), "nothing yet")
+catch(6358, 3); catch(13930, 1); advance(1)
+check(shown("x3") and shown("x1"), "a line a kind")
+check(shown("35s"), "the worth: 1500 + 2000")
+check(shown("10:00"), "the lure's time")
+for _, k in ipairs(kids) do if rawget(k, "data") and k.data.n == 1 and k.data.name == "Filet of Redgill" then first = k end end
+for _, k in ipairs(kids) do if rawget(k, "data") and k.data.name == "Oily Blackmouth" then second = k end end
+check(first and second and first.y < second.y, "the best earner nearest the top")
+check(over(first):find("item:13930", 1, true), "hover: the item's tooltip")
+fire("UI_ERROR_MESSAGE", 1, "Your fish got away!"); advance(1)
+check(DB.session.away == 1, "a fish got away")
+""",
+"many kinds: the water gets deeper, and the last line has the rest": r"""
+inv[16] = 900
+for i = 1, 14 do items[5000 + i] = { "Fish " .. i, "", 7, 0, {} }; prices[5000 + i] = i * 100 end
+""" + WATER + r"""
+for i = 1, 14 do catch(5000 + i, 1) end
+advance(1)
+check(W.h == 82 + 16 + 10 * 22, "ten lines deep: " .. tostring(W.h))
+check(shown("5 more kinds"), "the rest on the last line")
+local last; for _, k in ipairs(kids) do if rawget(k, "data") and k.data.more then last = k end end
+check(over(last):find("Fish 5 x1: 5s", 1, true), "and named when hovered: " .. tipText())
+""",
+"the menu: stop, reset, lure, food, cooking, log, mini": r"""
+inv[16] = 900
+""" + WATER + r"""
+catch(6358, 2); advance(1)
+pick("Stop"); check(DB.session.state == "stopped", "stopped")
+pick("Start"); check(DB.session.state == "running", "started")
+pick("Lure"); check(DB.lure == "off" and shown("Lure off"), "the lure out of the key")
+pick("Lure"); check(DB.lure == "auto", "and back")
+pick("Food"); check(DB.food == "off", "the food out of the key")
+pick("Line sound"); check(DB.water == false, "the line's sound off")
+pick("Cooking"); check(ForeverArmouryFishingCooking:IsShown(), "Cooking beside the window")
+pick("Log"); check(ForeverArmouryFishingLog:IsShown() and ForeverArmouryFishingLog.parent == W, "the log beside it")
+pick("Mini"); check(M:IsShown() and not W:IsShown() and not ForeverArmouryFishingCooking:IsShown(), "the porthole alone")
+rightClick(M); local r = menuLine("Full size"); r.scripts.OnClick(r); advance(0.6)
+check(W:IsShown() and not M:IsShown(), "the window again")
+pick("Reset"); check(next(DB.session.fish) == nil and shown("Nothing caught yet"), "reset")
+pick("Close"); check(not W:IsShown() and DB.shown == false, "closed")
+slash(""); check(W:IsShown(), "/fa fishing brings it back")
+slash("off"); check(not W:IsShown() and not M:IsShown() and not ForeverArmouryFishingWindow:IsShown(), "the part off: no window")
+""",
+"setting the key: click the sky, press it; Escape leaves it": r"""
+ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "" } }
+inv[16] = 900
+""" + WATER + r"""
+check(shown("Click to set a key"), "asks for one")
+local ears, sky
+for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == W and k.points[1] and k.points[1][2] == 190 then sky = k end end
+local function listening() for _, k in ipairs(kids) do if k.scripts.OnKeyDown then return k end end end
+sky.scripts.OnMouseDown(sky); sky.scripts.OnMouseUp(sky, "LeftButton")
+ears = listening(); check(ears, "listens")
+ears.scripts.OnKeyDown(ears, "LSHIFT"); check(listening(), "a modifier alone is not the key")
+ears.scripts.OnKeyDown(ears, "ESCAPE"); check(DB.key == "" and not listening(), "Escape: none set, and it listens no more")
+sky.scripts.OnMouseDown(sky); sky.scripts.OnMouseUp(sky, "LeftButton")
+ears = listening(); ears.scripts.OnKeyDown(ears, "G"); advance(0.5)
+check(DB.key == "G" and binding and shown("G: Cast"), "the key is G")
+""",
+"the classic window is a command away, and comes back": r"""
+inv[16] = 900
+""" + WATER + r"""
+catch(6358, 2); advance(1)
+slash("look classic"); advance(0.5)
+check(DB.look == "classic" and ForeverArmouryFishingWindow:IsShown() and not W:IsShown(), "classic")
+check(ForeverArmouryFishingWindow.value.text == "1000c", "with the session's catch")
+button("Log").scripts.OnClick(button("Log")); advance(1)
+check(ForeverArmouryFishingLog.parent == ForeverArmouryFishingWindow, "its log is its own")
+slash("look waterline"); advance(0.5)
+check(W:IsShown() and not ForeverArmouryFishingWindow:IsShown(), "Waterline again")
+check(ForeverArmouryFishingLog.parent == W, "with the log beside it")
+""",
+"without its file the classic window is used": r"""
+inv[16] = 900
+""" + START + r"""
+check(ForeverArmouryFishingWindow:IsShown(), "classic")
+""",
+}
 
 
 class FishingPart(unittest.TestCase):
     pass
 
 
-def _case(body):
-    return lambda self: run(body)
+def _case(body, waterline=False):
+    def case(self):
+        run(body, waterline)
+    return case
 
 
 for _n, (_name, _body) in enumerate(SCENARIOS.items()):
     setattr(FishingPart, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
+
+for _n, (_name, _body) in enumerate(WATERLINE.items()):
+    setattr(FishingPart, "test_w%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body, not _name.startswith("without")))
+# every scenario that doesn't look at the classic window's own pieces holds with Waterline too
+for _n, (_name, _body) in enumerate(SCENARIOS.items()):
+    if "ForeverArmouryFishingWindow" not in _body and "button(" not in _body and "Mini" not in _body and "speakerButton" not in _body and "No key yet" not in _body:
+        setattr(FishingPart, "test_y%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body, True))
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

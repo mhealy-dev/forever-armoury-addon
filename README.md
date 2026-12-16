@@ -108,7 +108,9 @@ Fishing is a part that is off until you turn it on: `/fa fishing on`, or its swi
 
 Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
 
-**The window** shows with a fishing pole on (`/fa fishing` brings it up without one):
+**The window** is drawn as water and shows with a fishing pole on (`/fa fishing` brings it up without one). In the sky: what the catch is worth, gold an hour and the session's clock; the sun is the lure, setting as it wears off, with its time under it (red in the last minute); on the right, what the key does next, or the line and its bobber while it is out. Under water: a line a kind with its count and worth, the best earner at the top, the fish swimming beside it. Hover any of it for more (your skill and what adds to it, food, Luremaster, fish that got away). Click the sun to take lures out of the key or put them back. Right-click for everything else: stop, reset, food, gear, sounds, Cooking, the log, the key, Mini. The game doesn't tell an addon when a fish bites, so the bobber goes under as you pull it in. Mini is a small round porthole of the same.
+
+**The classic window**, the one before it, is still there: `/fa fishing look classic`, and `/fa fishing look waterline` to come back. It shows with a fishing pole on:
 
 - The session's timer with Stop and Reset. The first cast starts it.
 - **Lure** and **Food** buttons with the lure's and the food buff's countdowns: click one to take that step out of the key (grey, "off") or back in. A lure or food you chose is kept through off and on. A sound plays when a lure or a meal starts and another when it is done.
@@ -153,6 +155,7 @@ Every action takes a key press of your own; the part only decides what the next 
 | `/fa fishing log [n]` | the last n lines of the fishing log (10 if not said): day, place, skill and its parts, casts, got away, worth |
 | `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
+| `/fa fishing look waterline` / `classic` | which window |
 | `/fa fishing start` / `stop` / `reset` | the session |
 | `/fa fishing add <how many> <item>` | add to the session's catch (under 0 takes away) |
 
@@ -211,6 +214,8 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `Ledger.lua`: the account's gold and trades, written down from the game's events and read back as sums, rows and lines (`FA.Ledger`).
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
+- `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
+- `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.
 - `test/fishing.py`, `test/fishing_harness.lua`: the Fishing part's checks, against a game stub of their own. `python test/run.py` runs them with the rest.
 - `docs/gear-route.md`: the leveling gear part's design: the code, what the site adds, and what is still to check in the beta.
 - `test/run.py`: everything checked in the game's Lua 5.1 (LuaJIT when lupa has it) against a stub of the game: both talent APIs, the trait system's staging with tier gates, commit, a commit failed late, and rollback, dual spec, combat, Talented, the gear route code read and written (a whole route of the site's round-trips), the next pieces at a level against what is worn and carried, and a Legacy plan code read and written (the site's sample byte for byte) and bought across a stub of the three Legacy configs (the cap, the points, a refused purchase and a failed commit rolling back one tree, combat, the window's staged changes, a plan from another build), and the panels drawn against a mock of the frame API. `pip install lupa`, then `python test/run.py`; it passes under any locale, and with `LC_ALL=C`.

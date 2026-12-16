@@ -34,8 +34,11 @@ cursor = nil
 loot = {}
 refuseOffhandWithTwoHand = true
 
-local function obj(name)
-  local o = { scripts = {}, heard = {}, shown = true, name = name }
+-- Frames and what is drawn on them keep their place, size, texture and colour, for test/draw.py to make a picture of.
+kids = {}             -- every frame, texture, line and text, in the order made
+local function obj(name, kind, parent, layer, sub)
+  local o = { scripts = {}, heard = {}, shown = true, name = name, kind = kind, parent = parent, layer = layer, sub = sub, points = {}, masks = {}, alpha = 1 }
+  kids[#kids + 1] = o
   local methods = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
@@ -49,8 +52,32 @@ local function obj(name)
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetAttribute = function(self, k, v) self[k] = v end,
-    CreateFontString = function() local t = obj(); strings[#strings + 1] = t; return t end,
-    CreateTexture = function() return obj() end,
+    CreateFontString = function(self, _, layer) local t = obj(nil, "text", self, layer or "ARTWORK", 0); strings[#strings + 1] = t; return t end,
+    CreateTexture = function(self, _, layer, _, sub) return obj(nil, "texture", self, layer or "ARTWORK", sub or 0) end,
+    CreateMaskTexture = function(self) return obj(nil, "mask", self) end,
+    CreateLine = function(self, _, layer, _, sub) return obj(nil, "line", self, layer or "ARTWORK", sub or 0) end,
+    SetPoint = function(self, ...) self.points[#self.points + 1] = { n = select("#", ...), ... } end,
+    ClearAllPoints = function(self) self.points = {} end,
+    SetAllPoints = function(self, to) self.points = { { n = 1, all = to or self.parent or false } } end,
+    SetSize = function(self, w, h) self.w, self.h = w, h end,
+    SetWidth = function(self, w) self.w = w end,
+    SetHeight = function(self, h) self.h = h end,
+    SetShown = function(self, v) if v then self:Show() else self:Hide() end end,
+    SetTexture = function(self, t) self.texture, self.solid = t, nil end,
+    SetColorTexture = function(self, r, g, b, a) self.solid = { r, g, b, a or 1 } end,
+    SetVertexColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetTextColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetAlpha = function(self, a) self.alpha = a end,
+    SetRotation = function(self, a) self.rotation = a end,
+    SetTexCoord = function(self, l, r, t, b) self.coord = { l, r, t, b } end,
+    AddMaskTexture = function(self, m) self.masks[#self.masks + 1] = m end,
+    SetFont = function(self, file, size) self.font, self.size = file, size; return true end,
+    SetJustifyH = function(self, j) self.justify = j end,
+    SetStartPoint = function(self, _, _, x, y) self.from = { x, y } end,
+    SetEndPoint = function(self, _, _, x, y) self.to = { x, y } end,
+    SetThickness = function(self, t) self.thick = t end,
+    SetClipsChildren = function(self, v) self.clips = v end,
+    GetEffectiveScale = function() return 1 end,
     RegisterEvent = function(self, e) self.heard[e] = true end,
     RegisterUnitEvent = function(self, e) self.heard[e] = true end,
     UnregisterEvent = function(self, e) self.heard[e] = nil end,
@@ -59,7 +86,7 @@ local function obj(name)
   }
   return setmetatable(o, { __index = function(_, k) return methods[k] or function() end end })
 end
-function CreateFrame(_, name) local f = obj(name); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+function CreateFrame(_, name, parent) local f = obj(name, "frame", parent); frames[#frames + 1] = f; if name then _G[name] = f end return f end
 UIParent, WorldFrame, GameTooltip, UIErrorsFrame = obj(), obj(), obj(), obj()
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) printed[#printed + 1] = tostring(text) end }
 standalone = false     -- whether the addon the part began as is loaded too
@@ -71,6 +98,14 @@ function hooksecurefunc(a, b, c)
 end
 function print(...) local t = {}; for i = 1, select("#", ...) do t[i] = tostring(select(i, ...)) end; printed[#printed + 1] = table.concat(t, " ") end
 function GetTime() return now end
+function GetCursorPosition() return 500, 400 end
+tipLines = {}         -- the tooltip's lines, since it was last given an owner
+GameTooltip.SetOwner = function() tipLines = {} end
+GameTooltip.AddLine = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.AddDoubleLine = function(_, a, b) tipLines[#tipLines + 1] = tostring(a) .. ": " .. tostring(b) end
+GameTooltip.SetText = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.SetHyperlink = function(_, t) tipLines[#tipLines + 1] = t end
+function tipText() return table.concat(tipLines, "\n") end
 function InCombatLockdown() return combat end
 C_Timer = { After = function(d, f) timers[#timers + 1] = { at = now + d, f = f } end }
 C_CVar = { GetCVar = function(n) return cvars[n] end, SetCVar = function(n, v) cvars[n] = tostring(v) end }

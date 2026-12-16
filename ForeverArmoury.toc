@@ -25,4 +25,5 @@ Legacy.lua
 LegacyUI.lua
 Ledger.lua
 LedgerUI.lua
+Waterline.lua
 Fishing.lua
