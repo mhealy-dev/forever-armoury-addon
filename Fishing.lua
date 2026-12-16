@@ -395,12 +395,12 @@ local function boot()
   end
 
   -- The line's sound, heard from the cast until the line comes in, so that with your eyes elsewhere you know by ear
-  -- whether you are fishing: the reel, a few soft clicks about once a second with a longer pause now and then (the
-  -- addon's own sounds, tools/reel_sound.py), or one of the game's water loops. The game repeats those by itself; once a second the
+  -- whether you are fishing: the reel, a few soft clicks about once a second with a longer pause now and then (a
+  -- recording of a real one, CC0: tools/reel_sound.py), or one of the game's water loops. The game repeats those by itself; once a second the
   -- window's driver looks whether it is still heard and starts it again if not. The lake is the quiet one, a soft
   -- lapping some 12 dB under the river; the river is steady and loud.
   water.kits = { river = 1113, stream = 1112, lake = 1111, sea = 1114 }
-  water.reels = 5             -- Sounds/reel1.mp3 ... reel5.mp3
+  water.reels = 6             -- Sounds/reel1.mp3 ... reel6.mp3
   function water.stop(fade)
     water.turning = nil
     if water.handle and StopSound then pcall(StopSound, water.handle, fade or 400) end
