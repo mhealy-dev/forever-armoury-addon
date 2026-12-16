@@ -5,7 +5,9 @@ fly reel wound in slowly, by paulprit on Freesound, both CC0 (public domain):
     https://freesound.org/people/paulprit/sounds/507078/    Angel Fly Fish Reel Slow Wind_1
 
     python tools/reel_sound.py <folder>     the folder holds 507077.mp3 and 507078.mp3 (Freesound's high-quality
-                                            previews); writes Sounds/reel1.mp3 ... reel6.mp3 (needs numpy and av)
+                                            previews); writes Sounds/flyreel1.mp3 ... flyreel6.mp3 (needs numpy and av)
+
+The game keeps a sound it has played in memory by its name until it is closed: changed sounds need new names.
 
 A turn is six or seven clicks, cut just before its first and just before the click after its last. Two are the reel
 starting, two the reel coming to rest, two from the middle of a wind."""
@@ -55,4 +57,4 @@ def write(path, x):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for n, (name, start, end) in enumerate(TURNS, 1):
-        write(os.path.join(OUT, "reel%d.mp3" % n), turn(read(os.path.join(sys.argv[1], name + ".mp3")), start, end))
+        write(os.path.join(OUT, "flyreel%d.mp3" % n), turn(read(os.path.join(sys.argv[1], name + ".mp3")), start, end))

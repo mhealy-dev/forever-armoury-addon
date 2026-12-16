@@ -387,7 +387,7 @@ for i = 2, #files do
   check(files[i].path ~= files[i - 1].path, "not the same turn twice running")
 end
 check(short > 0.8 and long < 3.8 and long > short, ("the gaps: %.2f to %.2f"):format(short, long))
-check(files[1].path:find("^Interface\\AddOns\\ForeverArmoury\\Sounds\\reel%d%.mp3$") and files[1].channel == "Dialog", files[1].path)
+check(files[1].path:find("^Interface\\AddOns\\ForeverArmoury\\Sounds\\flyreel%d%.mp3$") and files[1].channel == "Dialog", files[1].path)
 local n = #files
 reel(); advance(5); check(#files == n, "quiet when the line is in")
 cast(); advance(0.3); reel(); advance(0.1); cast(); for _ = 1, 100 do advance(0.1) end

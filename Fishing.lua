@@ -400,7 +400,7 @@ local function boot()
   -- window's driver looks whether it is still heard and starts it again if not. The lake is the quiet one, a soft
   -- lapping some 12 dB under the river; the river is steady and loud.
   water.kits = { river = 1113, stream = 1112, lake = 1111, sea = 1114 }
-  water.reels = 6             -- Sounds/reel1.mp3 ... reel6.mp3
+  water.reels = 6             -- Sounds/flyreel1.mp3 ... flyreel6.mp3
   function water.stop(fade)
     water.turning = nil
     if water.handle and StopSound then pcall(StopSound, water.handle, fade or 400) end
@@ -433,11 +433,11 @@ local function boot()
       local n = math.random(water.reels - 1)
       if n >= (water.lastReel or water.reels) then n = n + 1 end
       water.lastReel = n
-      local ok, will, handle = pcall(PlaySoundFile, "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\reel" .. n .. ".mp3", "Dialog")
+      local ok, will, handle = pcall(PlaySoundFile, "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\flyreel" .. n .. ".mp3", "Dialog")
       water.handle = ok and will and handle or nil
       if not (ok and will) and not water.missingSaid then
         water.missingSaid = true
-        say("the reel's sound couldn't be played. If the addon was just updated, close the game and start it again: it finds new sounds only then.")
+        say("the reel's sound couldn't be played. Type /reload, or close the game and start it again if that doesn't bring it.")
       end
       water.reel(turning, math.random() < 0.25 and 2 + math.random() * 1.5 or 0.85 + math.random() * 0.4)
     end)
