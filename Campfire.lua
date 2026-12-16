@@ -877,22 +877,23 @@ function Campfire.New(api)
   local cover = api.secure("ForeverArmouryFishingKitClick")
   cover:RegisterForClicks("AnyUp"); cover:RegisterForDrag("LeftButton")
   cover:SetAttribute("useOnKeyDown", false); cover:SetAttribute("type1", "macro")
-  cover:SetFrameStrata("HIGH"); cover:Hide()
+  cover:SetFrameStrata("MEDIUM"); cover:Hide()
   camp.cover = cover
   local over, dragging                                   -- the part of the window the mouse is on: { part, name }
   local function lay()
     if InCombatLockdown() or dragging then return end
     local name = over and over.name and over.name()
     local macro = over and over.part:IsShown() and not (over.name and not name) and hob.macro(name) or nil
-    -- the window's X stays above the button that takes the clicks
-    for _, x in ipairs({ camp.close, camp.mini and camp.mini.close }) do x:SetFrameStrata(macro and "HIGH" or "MEDIUM") end
     if not macro then cover:Hide() return end
     local p = over.part
     cover:SetAttribute("macrotext1", macro)
+    -- above the window's parts, under its X and whatever lies in front of the window
+    cover:SetFrameLevel((p == camp.mini and p or win):GetFrameLevel() + 20)
     cover:ClearAllPoints(); cover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", p:GetLeft() or 0, p:GetBottom() or 0)
     cover:SetSize(p:GetWidth() or W, p:GetHeight() or 22)
     cover:Show()
   end
+  win.restacked = lay
   camp.close = FA.Waterline.Close(win, 0.28, api.closeCamp)
   function camp.uncover() over, dragging = nil, nil; cover:Hide() end
   local function watch(part, name)
@@ -908,7 +909,9 @@ function Campfire.New(api)
   cover:SetScript("OnDragStart", function(...) dragging = true; pass("OnDragStart")(...) end)
   cover:SetScript("OnDragStop", function(...) pass("OnDragStop")(...); if not InCombatLockdown() then camp.uncover() end end)
   cover:SetScript("PreClick", function(_, button)
-    if button ~= "LeftButton" or not over then return end
+    if not over then return end
+    FA.Waterline.Front(over.part == camp.mini and camp.mini or win)
+    if button ~= "LeftButton" then return end
     if over.name then hob.choose(over.name()) end
     hob.placing()
   end)

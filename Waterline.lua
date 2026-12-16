@@ -584,6 +584,17 @@ function Waterline.Close(f, rest, act)
   return b
 end
 
+--[[ The windows and the portholes, the one behind first. Windows on one level are drawn as one, all their backgrounds
+     and then all their text; so each has levels of its own, and the one shown or clicked last is in front. ]]
+local stack = {}
+function Waterline.Front(f)
+  if stack[#stack] == f then return end
+  for i = #stack, 1, -1 do if stack[i] == f then table.remove(stack, i) end end
+  stack[#stack + 1] = f
+  for i, w in ipairs(stack) do w:SetFrameLevel(i * 40) end       -- the X is the highest in a window, 30 up
+  for _, w in ipairs(stack) do local moved = rawget(w, "restacked"); if moved then moved() end end
+end
+
 function Waterline.New(api)
   local view = {}
   local time_, castAt, pulled, pullName, capturing = 0, nil, nil, nil, false
@@ -624,11 +635,13 @@ function Waterline.New(api)
   -- a frame you can drag by any part of it and right-click anywhere
   local function movable(f, field)
     f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true); f:SetMovable(true)
+    Waterline.Front(f)
+    f:HookScript("OnShow", Waterline.Front)
     f.handle = function(part, click)
       part:EnableMouse(true); part:RegisterForDrag("LeftButton")
       part:SetScript("OnDragStart", function() GameTooltip:Hide(); f.dragged = true; f:StartMoving() end)
       part:SetScript("OnDragStop", function() f:StopMovingOrSizing(); api.saved(field, f) end)
-      part:SetScript("OnMouseDown", function() f.dragged = false end)
+      part:SetScript("OnMouseDown", function() f.dragged = false; Waterline.Front(f) end)
       part:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then openMenu() elseif not f.dragged and click then click() end
       end)

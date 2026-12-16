@@ -1045,6 +1045,27 @@ cast(); advance(2); land(13888); advance(2); check(P0.shown and DB.trophies.best
 advance(4); prices[4603] = 5000; cast(); advance(2); land(4603); advance(2); check(P0.shown and DB.trophies.best == 5000, "worth more than any before")
 advance(4); ForeverArmouryDB.fishing.session.fish = {}; cast(); advance(2); land(13888); advance(2); check(not P0.shown, "a reset doesn't make them new")
 """,
+"the two windows on one spot: one of them is wholly in front, the one shown or clicked last": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); fished(13888, 3); fished(4603, 2); has(159, 9); pick("Cooking"); advance(1)
+local function inside(k, f) while k do if k == f then return true end k = rawget(k, "parent") end end
+local function span(f)
+  local lo, hi = 1e9, 0
+  for _, k in ipairs(kids) do if k.kind == "frame" and inside(k, f) then lo, hi = math.min(lo, k:GetFrameLevel()), math.max(hi, k:GetFrameLevel()) end end
+  return lo, hi
+end
+local function front(a, b, why) local lo, hi = span(a); local _, under = span(b); check(lo > under, why .. ": from " .. lo .. ", the other up to " .. under); check(hi < 1000, "no climbing") end
+front(C, W, "Cooking, opened last")
+W.scripts.OnMouseDown(W); front(W, C, "Fishing, clicked")
+local l = lane("Darkclaw Lobster"); l.scripts.OnMouseDown(l); front(C, W, "Cooking, a skewer clicked")
+for _ = 1, 50 do W.scripts.OnMouseDown(W); C.scripts.OnMouseDown(C) end; front(C, W, "over and over")
+has(279981, 1); advance(1); l.scripts.OnEnter(l)
+local cover = ForeverArmouryFishingKitClick; local _, under = span(W); local lo = span(C)
+local x; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and k.w == 22 then x = k end end
+check(cover.shown and cover:GetFrameLevel() > l:GetFrameLevel() and cover:GetFrameLevel() < x:GetFrameLevel(), "the secure button over the skewers and under the X: " .. cover:GetFrameLevel())
+W.scripts.OnMouseDown(W); local top = span(W); check(not cover.shown or cover:GetFrameLevel() < top, "and never over the window in front")
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
