@@ -94,7 +94,7 @@ def pole(name, body, wrap, band, bow=3.2, bands=(0.18, 0.36, 0.56), twigs=(), re
     k = w * n / 46
     at = lambda x, y: (w * n / 2 + x * k, h * n / 2 + y * k)
     curve = lambda u: (-21.5 + 43 * u, -4 * bow * u ** 0.8 * (1 - u))        # u: 0 the tip, 1 the butt
-    half = lambda u: 0.45 + 1.45 * u ** 0.9
+    half = lambda u: 0.36 + 0.84 * u ** 0.9
     im = Image.new("RGBA", (w * n, h * n), tuple(body) + (0,))
     dr = ImageDraw.Draw(im)
     lit = lambda c, f: tuple(min(255, round(v * f)) for v in c) + (255,)
@@ -108,14 +108,14 @@ def pole(name, body, wrap, band, bow=3.2, bands=(0.18, 0.36, 0.56), twigs=(), re
             dr.polygon(edge, fill=lit(c, 1.18 - 0.075 * j))
     for u, dx, dy in twigs:
         x, y = curve(u)
-        dr.polygon([at(x - 1.1, y), at(x + dx, y + dy), at(x + 1.1, y)], fill=lit(body, 0.95))
+        dr.polygon([at(x - 0.8, y), at(x + dx, y + dy), at(x + 0.8, y)], fill=lit(body, 0.95))
     stretch(0, 1, body)
     for u in bands:
         stretch(u - 0.014, u + 0.014, band, 1.35)
     if reel:
         x, y = curve(0.66)
-        for r, c in ((2.6, lit(reel, 0.75)), (1.9, lit(reel, 1.1)), (0.8, lit(reel, 0.5))):
-            (cx, cy), r = at(x, y + 3.2), r * k
+        for r, c in ((1.9, lit(reel, 0.75)), (1.4, lit(reel, 1.1)), (0.6, lit(reel, 0.5))):
+            (cx, cy), r = at(x, y + 2.3), r * k
             dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c)
     stretch(0.74, 0.97, wrap, 1.35)
     for u in (0.79, 0.84, 0.89, 0.94):                      # the turns of the cloth
