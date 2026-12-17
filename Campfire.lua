@@ -8,6 +8,8 @@
      A fire is an item: Simple Wood makes a Basic Campfire Kit, and the kit is used on the ground. The best recipes want
      an Iron Oven too, another item, placed by the fire; then it stands between the fire and him, and he cooks on it.
 
+     At a vendor who has what a line is short of, the next step is to buy it: all the line needs, the top line first.
+
      The game cooks only on a press or a click of yours: step() is what one does, and using a kit or an oven takes one of
      the game's own secure buttons (the key's in Fishing.lua, the mouse's below). Whether the Cooking window has to be open
      for it isn't written anywhere, so a cook that doesn't start asks for the window, and the next press opens it. ]]
@@ -201,6 +203,79 @@ function Campfire.Hob(api)
     return buy
   end
 
+  --[[ The vendor you are at: what is sold there for money, { [item id] = { at, per, price, stock } }, per being how many
+       come at once for the price; nil away from one. ]]
+  local shop
+  function hob.vendor(open)
+    shop = nil
+    local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo
+    if not open or not GetMerchantNumItems or not GetMerchantItemID then return end
+    shop = {}
+    for i = 1, GetMerchantNumItems() or 0 do
+      local id, price, per, stock, sold, other = GetMerchantItemID(i), nil, nil, nil, nil, nil
+      if info then
+        local d = info(i)
+        if d then price, per, stock, sold, other = d.price, d.stackCount, d.numAvailable, d.isPurchasable, d.hasExtendedCost or d.currencyID end
+      elseif GetMerchantItemInfo then
+        local _, _, p, s, a, can, _, ext, cur = GetMerchantItemInfo(i)
+        price, per, stock, sold, other = p, s, a, can, ext or cur
+      end
+      if id and price and sold ~= false and not other then shop[id] = { at = i, per = math.max(1, per or 1), price = price, stock = stock or -1 } end
+    end
+  end
+  -- what is in the bags, with what was just bought and isn't there yet
+  local coming = {}
+  local function owned(id)
+    local n, c = api.count(id), coming[id]
+    if not c then return n end
+    if n >= c.was + c.n or GetTime() - c.at > 3 then coming[id] = nil; return n end
+    return c.was + c.n
+  end
+  --[[ What a click buys here, for each kind { row, items = { { id, name, n, cost, at } }, cost }, and the topmost that pays.
+       A line takes what it needs of a spice before the lines under it. Whole bundles, what the vendor has, what you can pay. ]]
+  function hob.buys()
+    local by, first, pool = {}, nil, {}
+    if not shop or not api.db().cookbook then return by end
+    for _, r in ipairs(hob.rows().list) do
+      local buy, purse = { row = r, items = {}, cost = 0 }, GetMoney and GetMoney() or 0
+      for _, m in ipairs(r.mats) do
+        pool[m.id] = pool[m.id] or owned(m.id)
+        local s, need = shop[m.id], m.want - pool[m.id]
+        if s and need > 0 then
+          local times = math.ceil(need / s.per)
+          if s.stock >= 0 then times = math.min(times, s.stock) end
+          if s.price > 0 then times = math.min(times, math.floor((purse - buy.cost) / s.price)) end
+          if times > 0 then
+            buy.items[#buy.items + 1] = { id = m.id, name = m.name, n = times * s.per, cost = times * s.price, at = s.at, per = s.per }
+            buy.cost = buy.cost + times * s.price
+          end
+        end
+        if r.pays then pool[m.id] = math.max(0, pool[m.id] - m.want) end
+      end
+      if #buy.items > 0 then
+        by[r.name] = buy
+        if r.pays then first = first or buy end
+      end
+    end
+    return by, first
+  end
+  local function purchase(buy)
+    for _, it in ipairs(buy.items) do
+      if GetMerchantItemID(it.at) == it.id then
+        local most = GetMerchantItemMaxStack and GetMerchantItemMaxStack(it.at) or it.per
+        most = math.max(it.per, math.floor(most / it.per) * it.per)
+        local was, left = owned(it.id), it.n
+        coming[it.id] = { was = was, n = it.n, at = GetTime() }
+        while left > 0 do
+          local n = math.min(left, most)
+          BuyMerchantItem(it.at, n)
+          left = left - n
+        end
+      end
+    end
+    C_Timer.After(3.1, function() api.update() end)        -- what didn't come is there to be bought again
+  end
+
   -- cooks and seconds left, of what pays; and how much of it is still raw (0 to 1)
   function hob.left()
     local cooks, sec, raw, all = 0, 0, 0, 0
@@ -209,7 +284,7 @@ function Campfire.Hob(api)
     for _, r in ipairs(hob.rows().list) do
       if r.pays then
         cooks = cooks + r.batches
-        sec = sec + r.batches * (times[r.recipe] and times[r.recipe].base or 3) / (1 + (gear and gear.speed or 0))
+        sec = sec + r.batches * (times[r.recipe] and times[r.recipe].base or 3) * (1 - (gear and gear.worn and gear.speed or 0))
         raw, all = raw + r.left, all + r.n
       end
     end
@@ -282,12 +357,16 @@ function Campfire.Hob(api)
   end
 
   --[[ What the next press does: "cooking" (nothing: it is under way), "open" the Cooking window, "kit" (make one), "light"
-       the fire, "wait" for a kit's cooldown, place the "oven", "cook", "short" of something; "done", or nil with nothing to
-       cook. With it the row it is about, and for "light" and "oven" the item to use. Only what pays is cooked, unless you
+       the fire, "wait" for a kit's cooldown, place the "oven", "cook", "short" of something, "buy" it here; "done", or nil with
+       nothing to cook. With it the row it is about, for "light" and "oven" the item to use, for "buy" what is bought. Only what pays is cooked, unless you
        click a kind yourself; want: the kind it would be about if you did. ]]
   function hob.next(want)
     if hob.cooking() then return "cooking" end
     if not api.db().cookbook then return "open" end
+    local by, first = hob.buys()
+    local buy = first
+    if want then buy = by[want] end
+    if buy then return "buy", buy.row, buy end
     local list = hob.rows().list
     local pick, short, some
     for _, r in ipairs(list) do
@@ -377,15 +456,18 @@ function Campfire.Hob(api)
       for _, r in ipairs(hob.rows().list) do
         if r.name == name then
           if r.batches == 0 then return end
+          local buy = hob.buys()[name]
+          if buy then purchase(buy); api.update() return end
           if r.can == 0 then api.say(("%s needs %s x%d, and you have %d."):format(r.into, r.short.name, r.short.want, r.short.have)) return end
           chosen, skip[r.recipe] = name, nil
         end
       end
     end
-    local what, row = hob.next()
+    local what, row, item = hob.next(name)
     if what == "open" then
       local T = C_TradeSkillUI
       if T and T.OpenTradeSkill then pcall(T.OpenTradeSkill, COOKING) end
+    elseif what == "buy" then purchase(item)
     elseif what == "kit" then craft(FIRE, 1)
     elseif what == "cook" then craft(row.recipe, row.can) end
     api.update()
@@ -900,6 +982,7 @@ function Campfire.New(api)
   local function stepIcon(what, row, item)
     if what == "cook" then return api.itemIcon(row.out) end
     if what == "light" or what == "oven" then return api.itemIcon(item) end
+    if what == "buy" then return api.itemIcon(item.items[1].id) end
     if what == "kit" then return api.itemIcon(KITS[1][1]) end
     if what == "open" then return COOKING_ICON end
   end
@@ -973,8 +1056,13 @@ function Campfire.New(api)
   end
   -- on: the mouse is on the icon, which is what takes the click
   local function nextTip(t, on)
-    local what, row = hob.next()
-    if SAY[what] then
+    local what, row, item = hob.next()
+    if what == "buy" then
+      t:AddLine((on and "Click: " or "Click the icon: ") .. "buy for " .. row.into, 1, 1, 1)
+      for _, it in ipairs(item.items) do pair(t, it.name, "x" .. it.n) end
+      pair(t, "Costs", api.gold(item.cost))
+      if api.keyed() then t:AddLine("So does " .. api.db().key, 0.6, 0.6, 0.6) end
+    elseif SAY[what] then
       t:AddLine((on and "Click: " or "Click the icon: ") .. (what == "cook" and ("cook %s x%d"):format(row.name, row.can * row.need) or (SAY[what]:gsub("^%u", string.lower))), 1, 1, 1)
       if api.keyed() then t:AddLine("So does " .. api.db().key, 0.6, 0.6, 0.6)
       elseif api.pole() then t:AddLine("The fishing key cooks once the pole is off", 0.6, 0.6, 0.6) end
@@ -1017,7 +1105,8 @@ function Campfire.New(api)
     l.dish = badge(l, 18, 2.2); l.icon = l.dish.icon; l.icon:SetPoint("LEFT", 13, 0)         -- the dish it makes
     l.count = label(l, 15); l.count:SetPoint("LEFT", 40, 0)
     l.worth = label(l, 15, false, "RIGHT"); l.worth:SetPoint("RIGHT", -13, 0)
-    l.mat = l:CreateTexture(nil, "OVERLAY"); l.mat:SetSize(16, 16); l.mat:SetPoint("RIGHT", -13, 0); l.mat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    l.mat = l:CreateTexture(nil, "OVERLAY"); l.mat:SetSize(16, 16); l.mat:SetPoint("RIGHT", -66, 0); l.mat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    l.need = label(l, 15, false, "RIGHT"); l.need:SetPoint("RIGHT", l.mat, "LEFT", -3, 0); l.need:SetTextColor(1, 0.78, 0.45)
     l.home = win
     win.handle(l, function() if l.data and not l.data.learn then hob.step(l.data.name) end end)
     water.tip(l, function(t)
@@ -1042,7 +1131,7 @@ function Campfire.New(api)
         if more > 0 then t:AddLine("and " .. more .. " more", 0.6, 0.6, 0.6) end
       elseif d.batches > 0 and hob.ovenless(d) then item(api.itemName(OVEN), "needed", true) end
     end, "ANCHOR_RIGHT")
-    l:HookScript("OnEnter", function() l.over = true; l.hl:SetShown(l.data ~= nil and l.data.can > 0); camp.draw() end)
+    l:HookScript("OnEnter", function() l.over = true; l.hl:SetShown(l.data ~= nil and (l.data.can > 0 or hob.buys()[l.data.name] ~= nil)); camp.draw() end)
     l:HookScript("OnLeave", function() l.over = false; l.hl:Hide(); camp.draw() end)
     watch(l, function() return l.data and l.data.can > 0 and l.data.name or nil end)
     l.over = false
@@ -1070,7 +1159,8 @@ function Campfire.New(api)
     shore.light(rank); camp.small.light(rank)
     local what, row, item = hob.next()
     local aim = SpellIsTargeting and SpellIsTargeting() and what == "light"
-    local say = aim and "Click the ground" or SAY[what] or what == "wait" and "Campfire not ready"
+    local act = SAY[what] or what == "buy" and (#item.items == 1 and "Buy x" .. item.items[1].n or "Buy ingredients")
+    local say = aim and "Click the ground" or act or what == "wait" and "Campfire not ready"
       or what == "short" and ("Needs " .. (hob.ovenless(row) and api.itemName(OVEN) or row.short.name)) or ""
     camp.mini.text:SetText(say)
     local icon = not aim and stepIcon(what, row, item) or nil
@@ -1078,14 +1168,14 @@ function Campfire.New(api)
     go.set(not water.capturing() and icon or nil, true, goOver)
     camp.hit:SetShown(go.on); camp.mini.hit:SetShown(icon ~= nil)
     if not win:IsShown() then return end
-    nextText:SetText(water.capturing() and "Press a key" or (SAY[what] and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
+    nextText:SetText(water.capturing() and "Press a key" or (act and not aim and api.keyed() and water.shortKey() .. ": " or "") .. say)
     local rows = hob.rows()
     local more = rows.cooked - rows.raw
     big:SetText(api.gold(rows.cooked))
     gain:SetText(more > 0 and ("+" .. api.gold(more) .. " cooked") or "")
     local cooks, sec = hob.left()
     clock:SetText(cooks > 0 and water.ms(math.ceil(sec)) or what == "done" and "Done" or "")
-    local list = hob.lanes(LANES)
+    local list, buys = hob.lanes(LANES), hob.cooking() and {} or hob.buys()
     shown = #list
     local height = math.max(H, GROUND + 16 + shown * 22)
     win:SetHeight(height)
@@ -1100,24 +1190,31 @@ function Campfire.New(api)
       if d then
         local y = GROUND + 23 + (i - 1) * step
         local f = api.session().fish[d.name]
-        local raw = not d.pays and d.done == 0 and not d.learn
-        local bare = d.pays and d.batches > 0 and hob.ovenless(d)          -- the oven is what it wants first
-        local short = not d.learn and (bare or d.short and d.pays)
-        l.dim = d.learn and 0.38 or (raw or bare or short and d.can == 0) and 0.5 or 1
+        local bare = not d.learn and d.batches > 0 and hob.ovenless(d)     -- the oven is what it wants first
+        local short = not d.learn and (bare or d.short)
+        l.dim = d.learn and 0.38 or short and 0.5 or 1                     -- faint until all of it is there
         l:ClearAllPoints(); l:SetPoint("LEFT", win, "TOPLEFT", 0, -y); l:SetHeight(step)
         local can = d.can > 0 and not hob.cooking()
-        l.dish.set(api.itemIcon(d.out) or f and f.icon or 134400, can and (d.pays or l.over), l.over, l.dim)
-        l.count:SetText("x" .. (d.left > 0 and d.left or d.n)); l.count:SetAlpha(l.dim)
-        l.worth:SetText(d.learn and "no recipe" or can and l.over and "Cook " .. d.can * d.need or bare and "needs" or short and ("needs %d"):format(d.short.want - d.short.have) or raw and "sell raw" or api.gold(d.cooked))
-        -- what it is short of, in the place the end of the skewer has otherwise
-        l.worth:ClearAllPoints(); l.worth:SetPoint("RIGHT", short and -33 or -13, 0)
-        l.mat:SetShown(short and true or false)
-        if short then l.mat:SetTexture(api.itemIcon(bare and OVEN or d.short.id)) end
-        local long = (short or d.learn) and 136 or 174
-        if can and l.over then l.worth:SetTextColor(1, 0.85, 0.5)
-        elseif short then l.worth:SetTextColor(1, 0.78, 0.45)
-        elseif raw or d.unpriced or d.learn then l.worth:SetTextColor(0.72, 0.64, 0.62)
+        local buy = not d.learn and buys[d.name]
+        l.dish.set(api.itemIcon(d.out) or f and f.icon or 134400, (can or buy) and (d.pays or l.over), l.over, l.dim)
+        -- how many; with the mouse on the line, what a click does
+        local does = l.over and (buy and (#buy.items == 1 and "Buy " .. buy.items[1].n or "Buy") or can and "Cook " .. d.can * d.need)
+        l.does = does and true or false
+        l.count:SetText(does or "x" .. (d.left > 0 and d.left or d.n)); l.count:SetAlpha(does and 1 or l.dim)
+        if does then l.count:SetTextColor(1, 0.85, 0.5) else l.count:SetTextColor(0.95, 0.92, 0.90) end
+        -- what it fetches cooked: the redder, the more of what it fetches raw is lost
+        local lost = d.raw > d.cooked and clamp((d.raw - d.cooked) / d.raw) or 0
+        l.worth:SetText(api.gold(math.max(0, d.cooked)))
+        if lost > 0 then
+          local red = clamp(0.2 + lost * 1.2)
+          l.worth:SetTextColor(mix(0.95, 1, red), mix(0.88, 0.22, red), mix(0.84, 0.18, red))
+        elseif d.unpriced or d.learn then l.worth:SetTextColor(0.72, 0.64, 0.62)
         else l.worth:SetTextColor(0.95, 0.92, 0.90) end
+        -- what it is short of, where the end of the skewer is otherwise
+        l.mat:SetShown(short and true or false)
+        l.need:SetText(short and not bare and d.short.want - d.short.have or "")
+        if short then l.mat:SetTexture(api.itemIcon(bare and OVEN or d.short.id)) end
+        local long = short and 118 or 160
         l.rod:ClearAllPoints(); l.rod:SetPoint("LEFT", win, "TOPLEFT", 80, -y); l.rod:SetSize(long, 1.4); l.rod:SetAlpha(l.dim)
         l.warm:ClearAllPoints(); l.warm:SetPoint("CENTER", win, "TOPLEFT", 167, -y); l.warm:SetSize(220, step * 1.5)
         local look = lookOf(d)
@@ -1182,7 +1279,9 @@ function Campfire.New(api)
         l.dish.pulse(time_ - i * 0.3, 0.55)
         local hot = stage == "cook" and l.data and panName == l.data.name
         l.warm:SetAlpha((hot and 0.5 or 0.16) * (0.4 + shore.fire * 0.6) * (l.dim or 1))
-        if hot then l.count:SetTextColor(1, 0.91, 0.65) else l.count:SetTextColor(0.95, 0.92, 0.90) end
+        if not l.does then
+          if hot then l.count:SetTextColor(1, 0.91, 0.65) else l.count:SetTextColor(0.95, 0.92, 0.90) end
+        end
       end
     end
     -- walked up to a fire or away from one, a cook that stopped halfway, or nothing left to stay up for
