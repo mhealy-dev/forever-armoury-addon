@@ -1287,6 +1287,38 @@ click(lane("Winter Squid")); check(log() == "3713x4", "what never came can be bo
 goods[2][4], goods[3][4] = 1, 0; fire("MERCHANT_UPDATE"); check(shown("F: Buy x5"), "no more than the vendor has")
 fire("MERCHANT_CLOSED"); advance(0.3); check(not shown("Buy"), "away from the vendor again")
 """,
+"the camp moves a little every frame, and nothing in it jumps": r"""
+inv[16] = 900; math.randomseed(4)
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 3); has(159, 20); poleOff(); advance(2)
+local function where()
+  local at = {}
+  for i, k in ipairs(kids) do
+    local spark = k.kind == "texture" and k.w == k.h and (k.w or 9) < 2.5
+    if k.parent == C and k.shown and k.alpha > 0.2 and not spark then
+      if k.kind == "line" and rawget(k, "from") then at[i] = { k.from[1], k.from[2] }; at[-i] = { k.to[1], k.to[2] }
+      elseif k.kind == "texture" and #k.points == 1 and k.points[1].n == 5 then at[i] = { k.points[1][4], k.points[1][5] } end
+    end
+  end
+  return at
+end
+press(binding)
+local last, most = where(), 0
+for i = 1, 60 * 14 do
+  advance(1 / 60, 1 / 60)
+  local at, moved = where(), false
+  for k, p in pairs(at) do
+    local q = last[k]
+    local d = q and math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) or 0
+    if d > 0 then moved = true; check(kids[math.abs(k)].snap == false, "not held to whole pixels: " .. tostring(kids[math.abs(k)].texture)) end
+    most = math.max(most, d)
+  end
+  check(moved, "a frame like the one before: " .. i)
+  last = at
+end
+check(DB.session.cooks == 3 and shown("Done"), "through lighting up, three cooks and a meal")
+check(most < 2.5, "a jump of " .. most)
+""",
 "cook everything: what is worth more raw is cooked too": r"""
 inv[16] = 900
 """ + CAMP + r"""

@@ -136,10 +136,18 @@ Waterline.worn = function() return false, false end
 Waterline.pole = function() end                  -- the item id of the pole in the hand: the better ones have their own look
 local POLES = { [6366] = "pole_darkwood", [6367] = "pole_iron", [19022] = "pole_pagle", [19970] = "pole_arcanite" }
 Waterline.rod = function() return false end      -- Cookie's Stirring Rod equipped: the cook's stick
+-- What moves is drawn where it is, between two pixels too: snapped to whole ones it would go in little jumps.
+function Waterline.Free(...)
+  for i = 1, select("#", ...) do
+    local t = select(i, ...)
+    if t and t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end
+  end
+end
 function Waterline.Dress(f, tex, k)
   local hat, boots = tex("hat", "BORDER", 4), { tex("boot", "BORDER", 3), tex("boot", "BORDER", 3) }
   hat:SetVertexColor(0.86, 0.68, 0.38); hat:SetSize(18 * k, 9 * k); hat:Hide()
   for _, b in ipairs(boots) do b:SetVertexColor(0.66, 0.43, 0.22); b:SetSize(9 * k, 9 * k); b:SetTexCoord(1, 0, 0, 1); b:Hide() end
+  Waterline.Free(hat, boots[1], boots[2])
   local d = {}
   -- the middle of the head, in pixels from the frame's top left, and the body's lean
   function d.head(x, y, lean)

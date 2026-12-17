@@ -957,13 +957,18 @@ local function boot()
       end
     end
   end
+  local speedOf = {}                                       -- by item id: its tooltip is read once, not all the bags' again and again
   local function cookingGear(wornOnly)
     if not wornOnly and speedWas ~= nil and GetTime() - speedAt < 30 then return speedWas or nil end
     local best
     local function try(kind, a, b, id, worn)
       if not id then return end
-      local ok, lines = pcall(tooltipLines, kind, a, b)
-      local v = ok and cookSpeedOf(lines) or id == 5198 and 0.25      -- Cookie's Stirring Rod, its tooltip not read yet
+      local v = speedOf[id]
+      if v == nil then
+        local ok, lines = pcall(tooltipLines, kind, a, b)
+        v = ok and cookSpeedOf(lines) or id == 5198 and 0.25 or false      -- Cookie's Stirring Rod, its tooltip not read yet
+        if ok and type(lines) == "table" and #lines > 1 then speedOf[id] = v end
+      end
       if v and (not best or v > best.speed) then best = { speed = v, name = itemNameOf(id), worn = worn } end
     end
     for slot = 1, 19 do try("inv", slot, nil, GetInventoryItemID("player", slot), true) end
