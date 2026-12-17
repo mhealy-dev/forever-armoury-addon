@@ -751,6 +751,18 @@ local function due()   -- one key an item and version, however many auctions of 
   end
   return keys
 end
+--[[ The items due, in the order the page that is up lists its auctions (FA.ScanOrder: their records, top to bottom), so
+     a scan runs down the list as the player sees it. Those it doesn't list come after, as they were. ]]
+local function topDown(keys)
+  local recs = FA.ScanOrder and FA.ScanOrder()
+  if not recs then return keys end
+  local rank, n = {}, #recs
+  for i, rec in ipairs(recs) do local one = oneOf(rec); if one and not rank[one] then rank[one] = i end end
+  local at = {}
+  for i, key in ipairs(keys) do at[key] = rank[key.itemID .. ":" .. (key.itemSuffix or 0)] or n + i end
+  table.sort(keys, function(x, y) return at[x] < at[y] end)
+  return keys
+end
 --[[ Sent: not asked again until it has gone without an answer or CHECK_EVERY has gone by (suffix nil: every version).
      Only an answer marks an auction as checked. ]]
 local function asked(itemID, suffix)
@@ -819,7 +831,7 @@ function Ledger.PlanChecks()
     end
     if #queue == 0 then forced = false end
     if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
-      local key = table.remove(queue, 1)
+      local key = table.remove(topDown(queue), 1)
       -- a search for an item the game hasn't loaded is often dropped: asking about it loads it
       if AH.GetItemKeyInfo and loads < 20 then
         local ok, info = pcall(AH.GetItemKeyInfo, key)

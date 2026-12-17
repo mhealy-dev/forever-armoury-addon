@@ -207,8 +207,8 @@ function PAGE.undercut(rows)
         { name .. ((row.left or 1) > 1 and (" x" .. row.left) or ""), qualityTone(quality) },
         { rec.low and Sell.Money(rec.low) or (row.under ~= nil and "Nobody" or "-"), money = rec.low },
         { Sell.Money(rec.price), money = rec.price },
-        { Sell.Ago(rec.ck) },
-        { said, tone },
+        { Sell.Ago(rec.ck), by = rec.ck },
+        { said, tone, by = said == "Yes" and 1 or said == "No" and 2 or said ~= "-" and 3 or nil },
       },
       -- undercut and to come down: a click on it cancels it, whichever the Cancel button would take next
       click = row.cancel and function(button) if button ~= "RightButton" then Sell.Cancel(rec.a) end end or nil }
@@ -507,13 +507,44 @@ end
 
 local TITLE = { rule = "Price rule", lists = "Lists", filters = "Filters", share = "Share", settings = "Keys" }
 local HEADS = { sell = { "Item", "Lowest", "Your price", "Deposit", "Status" }, undercut = { "Item", "Lowest", "Your price", "Checked", "Undercut" } }
+--[[ A click on a heading puts the list in that order, once: the prices that come in after it move nothing. Prices and
+     checks go highest or latest first, words from A, and a second click turns it round. A row with nothing in that
+     column goes after the rest, and junk stays last on the Sell page, where it is posted last. ]]
+local function sortBy(v, col)
+  local was = Sell.Sorted(v)
+  local first = col >= 2 and col <= 4
+  local desc = first
+  if was and was.col == col then desc = not was.desc end
+  local rows, keys = {}, {}
+  PAGE[v](rows)
+  local list = {}
+  for i, r in ipairs(rows) do
+    if r.kind == "cells" then
+      local c = r.cells[col]
+      local by = c.by or c.money
+      if by == nil and (col == 1 or (col == 5 and v == "sell" and c[1] ~= "")) then by = c[1] end
+      list[#list + 1] = { key = r.auction or r.item.key, by = by, junk = r.item ~= nil and r.item.quality == 0, i = i }
+    end
+  end
+  table.sort(list, function(x, y)
+    if x.junk ~= y.junk then return y.junk end
+    if (x.by == nil) ~= (y.by == nil) then return y.by == nil end
+    if x.by ~= y.by then if desc then return x.by > y.by end return x.by < y.by end
+    return x.i < y.i
+  end)
+  for i, x in ipairs(list) do keys[i] = x.key end
+  Sell.Reorder(v, keys, col, desc)
+  scroll = 0
+  FA.RefreshSell()
+end
 local function drawHeads(v, rows, width)
+  local sorted = HEADS[v] and (Sell.Sorted(v) or { col = 1 })
   local names = HEADS[v] or (rows[1] and rows[1].example and HEADS.sell) or { TITLE[v] }
   local at = L.Columns(width)
   for i, h in ipairs(page.heads) do
     h:SetShown(names[i] ~= nil)
     if names[i] then
-      h:SetText(names[i])
+      h:Say(names[i], HEADS[v] and function() sortBy(v, i) end or nil, sorted and sorted.col == i and (sorted.desc and "desc" or "asc") or nil)
       h:ClearAllPoints(); h:SetPoint("TOPLEFT", 2 + at[i][1], -TOP)
       h:SetWidth(#names == 1 and width or at[i][2])
     end

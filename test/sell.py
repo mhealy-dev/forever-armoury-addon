@@ -1460,6 +1460,58 @@ closeHouse(); openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED");
 eq(list():find("3", 1, true), nil, "the next visit lists only what is up: " .. list())
 ''',
 
+'a heading clicked puts the list in order once, and Check prices runs down it': r'''
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); give(0, 3, 4306, 10); give(0, 4, 3299, 2); give(0, 5, 1210, 1)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 900, qty = 50 } }; market[4306] = { { price = 200, qty = 9 } }; market[3299] = { { price = 5000, qty = 2 } }
+''' + START + r'''
+Sell.AddList("Two"); Sell.SetList(2770, 1); Sell.SetList(4306, 1)
+openHouse(); FA.ShowSellTab(true)
+local page = ForeverArmourySellTabPage
+local function list() local out = {}; for _, r in ipairs(FA.SellRows("sell")) do if r.item then out[#out + 1] = r.item.id end end return table.concat(out, " ") end
+local function asked(from) local out = {}; for i = from + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end return table.concat(out, " ") end
+local function click(i) page.heads[i].scripts.OnClick() end
+eq(list(), "2770 2447 1210 4306 3299", "by name, junk last"); eq(page.heads[1].arrow.shown, true, "the arrow on Item"); eq(page.heads[2].arrow.shown, false, "and on no other")
+Sell.Check(true); advance(8); eq(asked(0), list(), "asked from the top down")
+click(2)
+eq(list(), "2447 4306 2770 1210 3299", "Lowest: highest first, the one nobody sells after them, junk still last"); eq(page.heads[2].arrow.shown, true, "the arrow moves")
+local n = #ah.sent; Sell.Check(true); advance(8); eq(asked(n), list(), "asked in the new order")
+market[2770] = { { price = 99999, qty = 1 } }; Sell.Check(true); advance(8)
+eq(list(), "2447 4306 2770 1210 3299", "a new price moves nothing")
+click(2); eq(list(), "4306 2447 2770 1210 3299", "clicked again: lowest first")
+-- in the middle of a check: what is left to ask goes on in the new order
+n = #ah.sent; Sell.Check(true); advance(0.1); eq(asked(n), "4306", "the first asked"); click(1)
+eq(list(), "2770 2447 1210 4306 3299", "by name"); advance(8); eq(asked(n), "4306 2770 2447 1210 3299", "the rest from the top")
+-- narrowed to one list: only its rows change places
+Sell.SetOnly("Two"); FA.RefreshSell(); click(1); eq(list(), "4306 2770", "from Z"); Sell.SetOnly(nil); FA.RefreshSell()
+eq(list(), "4306 2447 1210 2770 3299", "the others where they were")
+ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell(); eq(page.heads[1].scripts.OnClick, nil, "no order on a page with no table")
+ForeverArmouryDB.sell.view = "sell"; closeHouse(); openHouse(); FA.ShowSellTab(true); eq(list(), "2770 2447 1210 4306 3299", "the next visit: by name")
+''',
+
+'Scan undercuts runs down the list as it is sorted, on the Undercut page and on the Ledger tab': r'''
+local function auction(id, item, price) return { auctionID = id, itemKey = { itemID = item, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = price, timeLeftSeconds = 40000 } end
+owned = { auction(1, 4306, 400), auction(2, 765, 900), auction(3, 2770, 200), auction(4, 2447, 600), auction(5, 2770, 100) }
+market[4306] = { { price = 350, qty = 10 } }; market[765] = { { price = 2000, qty = 9 } }; market[2770] = { { price = 50, qty = 50 } }; market[2447] = { { price = 700, qty = 50 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+local page = ForeverArmourySellTabPage
+ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
+local function list() local out = {}; for _, r in ipairs(FA.SellRows("undercut")) do if r.auction then out[#out + 1] = r.auction end end return table.concat(out, " ") end
+local function scan() local n, out = #ah.sent, {}; FA.SellBar("undercut").ask[3](); advance(9); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end return table.concat(out, " ") end
+eq(list(), "3 5 4 1 2", "by name"); eq(scan(), "2770 2447 4306 765", "scanned from the top down, an item once")
+page.heads[3].scripts.OnClick()
+eq(list(), "2 4 1 3 5", "Your price: highest first"); eq(scan(), "765 2447 4306 2770", "and so is the scan")
+page.heads[5].scripts.OnClick()
+eq(list(), "1 3 5 2 4", "Undercut: every Yes first, in the order they had"); eq(scan(), "4306 2770 765 2447", "and so is the scan")
+click("ForeverArmourySellPost"); advance(4); eq(ah.cancels[1], 1, "Cancel takes the top one"); eq(list(), "1 3 5 2 4", "and nothing moves")
+-- the Ledger tab: its own table's order
+FA.ShowSellTab(false); FA.ShowLedgerTab(true)
+local w = ForeverArmouryDB.ledger.win; w.tsort, w.tdesc, w.tquick = "item", true, "all"
+local n, out = #ah.sent, {}
+FA.Ledger.CheckNow(); advance(9); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end
+eq(table.concat(out, " ", 1, 3), "765 2447 2770", "from Z down")
+''',
+
 'with a key for each, the Post key posts and the Cancel key cancels from either page': r'''
 give(0, 1, 2770, 20); give(0, 2, 2447, 5)
 owned = { { auctionID = 1, itemKey = { itemID = 4306, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 10, buyoutAmount = 400, timeLeftSeconds = 40000 },

@@ -555,11 +555,12 @@ local isOpen, frame, hooked = false, nil, false
 local seat, kept, away, last, shownAt = {}, {}, {}, {}, {}   -- by item key: its place; the item as last seen; whether it is out of the bags; what was put up of it; listed by the rules in force
 local seats, rulesNow = 0, 0
 local upSeat, upOrder, upRec, upLeft = {}, {}, {}, {}        -- by auction id: its place; the ids in their order; its record; how many it held
+local sorted = {}                                           -- by page: the heading its list was last put in order by
 local refused, cancelling = {}, nil                         -- auctions the game won't cancel; the one whose cancel was asked for last
 local function newVisit()
   seat, kept, away, last, shownAt, seats = {}, {}, {}, {}, {}, 0
   upSeat, upOrder, upRec, upLeft, cancelling = {}, {}, {}, {}, nil
-  passed, passedUp, have = {}, {}, {}
+  passed, passedUp, have, sorted = {}, {}, {}, {}
 end
 local function seated(list)   -- the list in its order: each in its place, the new ones after them
   local here = {}
@@ -682,6 +683,23 @@ function Sell.ReadBags()
   return list
 end
 function Sell.Have() return have end
+--[[ The player puts a page's list in another order, by a click on a heading: keys are its rows' (item keys on the Sell
+     page, auction ids on Undercut) as they are to stand. They share out the places they had among them, so what the
+     page isn't showing keeps its own; after it every row stays put again, and a check under way goes on in the new order. ]]
+function Sell.Reorder(v, keys, col, desc)
+  local places, at = v == "undercut" and upSeat or seat, {}
+  for i, key in ipairs(keys) do at[i] = places[key] end
+  table.sort(at)
+  for i, key in ipairs(keys) do
+    places[key] = at[i]
+    if v == "undercut" then upOrder[at[i]] = key end
+  end
+  sorted[v] = { col = col, desc = desc == true }
+  if v == "undercut" then return end
+  table.sort(have, function(x, y) return seat[x.key] < seat[y.key] end)
+  table.sort(queue, function(x, y) return seat[x] < seat[y] end)
+end
+function Sell.Sorted(v) return sorted[v] end   -- { col = which heading, desc }, or nil: by name, as it opened
 function Sell.SetHave(list) have = seated(list) end   -- for the tests
 function Sell.SetScan(key, rows) scans[key] = rows and { t = time(), rows = rows } or nil end
 function Sell.Scan(key) return scans[key] end
@@ -1151,6 +1169,17 @@ function Sell.Up()
     end
   end
   return rows
+end
+--[[ The records of the auctions up, as the Undercut page lists them, and after those the ones it is narrowed past. ]]
+function Sell.UpOrder()
+  seatUps()
+  local out, rest, only = {}, {}, Sell.Only()
+  for _, a in ipairs(upOrder) do
+    local to = shownIn(upRec[a].id, only) and out or rest
+    to[#to + 1] = upRec[a]
+  end
+  for _, rec in ipairs(rest) do out[#out + 1] = rec end
+  return out
 end
 --[[ The auction the page lights (its id): the one whose cancel the game has yet to answer, else the one Cancel takes next. ]]
 function Sell.CurrentUp(rows)

@@ -213,12 +213,25 @@ function L.Tab(parent)
   return b
 end
 
---[[ A column's heading. ]]
+--[[ A column's heading, with the game's arrow when the list was put in order by it. ]]
 function L.Head(parent)
   local ok, b = pcall(CreateFrame, "Button", nil, parent, "ColumnDisplayButtonShortTemplate")
   if not ok or not b then b = CreateFrame("Button", nil, parent) end
-  if b.EnableMouse then b:EnableMouse(false) end
   b:SetHeight(19)
+  b.arrow = piece(b, "OVERLAY", "auctionhouse-ui-sortarrow")
+  b.arrow:SetSize(9, 8)
+  b.arrow:Hide()
+  function b.Say(self, words, click, sorted)   -- click: what a click does, or nil; sorted: "asc", "desc" or nil
+    self:SetText(words)
+    self:EnableMouse(click ~= nil)
+    self:SetScript("OnClick", click)
+    self.arrow:SetShown(sorted ~= nil)
+    if not sorted then return end
+    local fs = self.GetFontString and self:GetFontString()
+    self.arrow:ClearAllPoints()
+    if type(fs) == "table" then self.arrow:SetPoint("LEFT", fs, "RIGHT", 3, 0) else self.arrow:SetPoint("LEFT", 12 + #words * 6, 0) end
+    self.arrow:SetTexCoord(0, 1, sorted == "asc" and 1 or 0, sorted == "asc" and 0 or 1)   -- as the game turns its own
+  end
   return b
 end
 

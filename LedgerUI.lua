@@ -1653,6 +1653,29 @@ end
 function Tab.Quick(key) for _, q in ipairs(TQUICK) do if q[1] == key then win().tquick = key end end end
 function Tab.Reset() local w = win(); w.tcols, w.tsecs, w.tsort, w.tdesc, w.tquick = nil, nil, "left", false, "all" end
 
+--[[ The tab's auctions as its table shows them: those the filter keeps, in the order of the heading clicked. ]]
+local function listed(live)
+  local w, keep, test = win(), {}, nil
+  for _, q in ipairs(TQUICK) do if q[1] == w.tquick then test = q[3] end end
+  for _, rec in ipairs(live) do
+    TREND[rec] = TREND[rec] or Ledger.Trend(rec.id, 7)
+    if not test or test(rec) then keep[#keep + 1] = rec end
+  end
+  local value = w.tsort == "item" and function(r) return r.name end or (TCOL[w.tsort] or TCOL.left)[2]
+  table.sort(keep, function(x, y)
+    local a, b = value(x), value(y)
+    if a ~= b then if w.tdesc then return a > b end return a < b end
+    if x.name ~= y.name then return x.name < y.name end
+    return (x.a or 0) < (y.a or 0)
+  end)
+  return keep
+end
+--[[ The auctions in the order the page that is up lists them, for a scan to run down; nil with neither page up. ]]
+function FA.ScanOrder()
+  if FA.SellTabShown and FA.SellTabShown() then return FA.Sell.UpOrder() end
+  if ahPage and ahPage:IsShown() == true then return listed(Ledger.Live(Ledger.Char())) end
+end
+
 function FA.LedgerTabRows()
   local w, ch = win(), Ledger.Char()
   local sum, live = Ledger.LiveSum(ch), Ledger.Live(ch)
@@ -1686,16 +1709,7 @@ function FA.LedgerTabRows()
     local header = { kind = "cells", header = true, cols = widths, cells = { heading("item", "Item") } }
     for _, key in ipairs(cols) do header.cells[#header.cells + 1] = heading(key, TCOL[key][1]) end
     rows[#rows + 1] = header
-    local keep, test = {}, nil
-    for _, q in ipairs(TQUICK) do if q[1] == w.tquick then test = q[3] end end
-    for _, rec in ipairs(live) do if not test or test(rec) then keep[#keep + 1] = rec end end
-    local value = w.tsort == "item" and function(r) return r.name end or (TCOL[w.tsort] or TCOL.left)[2]
-    table.sort(keep, function(x, y)
-      local a, b = value(x), value(y)
-      if a ~= b then if w.tdesc then return a > b end return a < b end
-      if x.name ~= y.name then return x.name < y.name end
-      return (x.a or 0) < (y.a or 0)
-    end)
+    local keep = listed(live)
     if #keep == 0 then rows[#rows + 1] = { kind = "note", left = "None of your auctions fit this filter." } end
     local chosen
     for _, rec in ipairs(live) do if rec.a == tabState.pick then chosen = rec end end
