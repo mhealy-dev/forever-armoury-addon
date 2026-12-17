@@ -148,7 +148,7 @@ Sell.Set(nil, "most", 10); eq(rowOf((Sell.Plan()), "Copper Ore").qty, 10, "ten a
 Sell.Set(nil, "keep", 20); eq(#(Sell.Plan()), 0, "all kept: not in the list")
 ''',
 
-"check prices: a search a second, each item priced by what comes back": r'''
+"check prices: a search at a time, each item priced by what comes back": r'''
 give(0, 1, 2770, 20); give(0, 2, 2447, 5); give(0, 3, 4306, 10); give(0, 4, 1210, 2)
 market[2770] = { { price = 140, qty = 200 }, { price = 150, qty = 80 } }
 market[2447] = { { price = 11, qty = 40 } }
@@ -157,7 +157,7 @@ market[1210] = { { price = 900, qty = 3, own = "acct" }, { price = 950, qty = 10
 openHouse()
 eq(#ah.sent, 0, "nothing is asked till the tab is opened or Check prices is clicked")
 eq(Sell.Check(true), 4, "four to ask")
-advance(0.5); eq(#ah.sent, 1, "the first at once"); advance(1); eq(#ah.sent, 2, "the next a second on")
+advance(0.2); eq(#ah.sent, 1, "the first at once"); advance(0.1); eq(#ah.sent, 1, "the next waits for its answer"); advance(0.2); eq(#ah.sent, 2, "and goes when it is in")
 advance(4)
 eq(#ah.sent, 4, "all four asked"); eq((Sell.Checking()), 0, "none waiting")
 local plan = Sell.Plan()
@@ -553,7 +553,7 @@ market[2447] = { { price = 180, qty = 50 } }; market[1210] = { { price = 800, qt
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
 local page = ForeverArmourySellTabPage
 -- the bags' prices being checked: the first is in, the rest are not
-Sell.Check(true); advance(1.5)
+Sell.Check(true); advance(0.5)
 eq(Sell.Scanning(), "prices", "a check of prices under way")
 local bar = FA.SellBar("sell")
 eq(bar.act, "Checking prices...", "the button says so"); eq(bar.on, false, "and is dead"); eq(bar.skip, nil, "no Skip either")
@@ -561,7 +561,7 @@ check(not Sell.Post(), "a click posts nothing"); eq(#ah.posts, 0, "nothing asked
 advance(8)
 eq(Sell.Scanning(), nil, "over"); check((FA.SellBar("sell")).on, "the button lives again")
 -- the undercut scan: the same for Cancel
-FA.Ledger.CheckNow(); advance(1.2)
+FA.Ledger.CheckNow(); advance(0.7)
 eq(Sell.Scanning(), "undercuts", "an undercut scan under way")
 bar = FA.SellBar("undercut")
 eq(bar.act, "Scanning undercuts...", "the Cancel button says so"); eq(bar.on, false, "and is dead")
@@ -1510,6 +1510,74 @@ local w = ForeverArmouryDB.ledger.win; w.tsort, w.tdesc, w.tquick = "item", true
 local n, out = #ah.sent, {}
 FA.Ledger.CheckNow(); advance(9); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end
 eq(table.concat(out, " ", 1, 3), "765 2447 2770", "from Z down")
+''',
+
+'one request for everything: what it settles needs no search of its own, and a second scan searches only what changed': r'''
+batch()
+local function auction(id, item, qty, price, suffix) return { auctionID = id, itemKey = { itemID = item, itemLevel = 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }, status = 0, quantity = qty, buyoutAmount = price, timeLeftSeconds = 40000 } end
+owned = { auction(11, 2770, 20, 200), auction(12, 765, 5, 300), auction(13, 4306, 10, 400), auction(14, 15215, 1, 50000), auction(15, 2565, 1, 9000) }
+market[2770] = { { price = 180, qty = 50, auction = 5 }, { price = 200, qty = 20, own = "me", auction = 11 } }          -- undercut
+market[765] = { { price = 300, qty = 5, own = "me", auction = 12 } }                                                    -- nobody else
+market[4306] = { { price = 400, qty = 10, own = "me", auction = 13 }, { price = 400, qty = 3, auction = 6 } }           -- matched by one who was there first
+market[15215] = { { price = 40000, qty = 1, auction = 7 }, { price = 50000, qty = 1, own = "me", auction = 14 } }       -- gear, undercut
+market[2565] = { { price = 9000, qty = 1, own = "me", auction = 15 }, { price = 9500, qty = 1, auction = 8 } }          -- gear, the cheapest of two
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
+local function said(id) for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == id then return r.cells[5][1] end end end
+local function scan() local n, out = #ah.sent, {}; FA.SellBar("undercut").ask[3](); advance(6); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end table.sort(out); return table.concat(out, " ") end
+eq(scan(), "2565 4306 15215", "searched by themselves: the match, and the gear that others sell"); eq(#ah.batches, 1, "one request"); eq(ah.batches[1], 5, "for all five")
+eq(said(11), "Yes", "the ore"); eq(said(12), "No", "nobody else sells the herb"); eq(said(13), "No", "matched by one who was first"); eq(said(14), "Yes", "the sword"); eq(said(15), "No", "the cheapest")
+advance(60); eq(scan(), "", "nothing has changed: no search but the one request"); eq(#ah.batches, 2, "which was sent")
+eq(said(13), "No", "as before"); eq(said(14), "Yes", "as before"); eq(FA.SellRows("undercut")[1].cells[4][1], "now", "and checked now")
+market[4306][3] = { price = 400, qty = 2, auction = 99 }; market[2565][1].price, market[2565][2].price = 9000, 8000; market[765][2] = { price = 250, qty = 1, auction = 98 }
+eq(scan(), "2565 4306", "only the two that changed and can't be told")
+eq(said(13), "Yes", "matched by a later seller"); eq(said(15), "Yes", "the rod undercut"); eq(said(12), "Yes", "and the herb, by the one request")
+check(#ForeverArmouryDB.ledger.scanLog >= 3, "how the scans went is kept")
+''',
+
+'one request for the bags: things sold by the piece are priced by it, and the player\'s own and the versions told apart': r'''
+batch()
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); give(0, 3, 4306, 10); give(0, 4, 1210, 2); give(0, 5, 15215, 1, { suffix = 845 }); give(0, 6, 15215, 1, { suffix = 846 })
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 4, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2770] = { { price = 140, qty = 1 }, { price = 150, qty = 80 } }; market[2447] = { { price = 190, qty = 9 }, { price = 200, qty = 4, own = "me" } }
+market[1210] = { { price = 900, qty = 3 } }; market[15215] = { { price = 60000, qty = 1, suffix = 845 }, { price = 70000, qty = 1, suffix = 846 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+FA.SellBar("sell").ask[3](); advance(0.5)
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "the ore, at once"); eq(rowOf((Sell.Plan()), "Peacebloom").price, 189, "under the stranger, not under the player's own")
+eq(rowOf((Sell.Plan()), "Peacebloom").up, 4, "the four that are up are known"); advance(5)
+local plan = Sell.Plan()
+eq(plan[#plan].state ~= nil and Sell.Scanning(), nil, "done")
+local n = {}; for _, x in ipairs(ah.sent) do n[x.id] = (n[x.id] or 0) + 1 end
+eq(n[2770], nil, "no search for the ore"); eq(n[15215], 1, "one for both versions of the sword"); eq(n[4306], 1, "and one for what the answer left out: no answer is not nobody")
+local sw = {}; for _, r in ipairs(plan) do if r.e.name == "Furious Falchion" then sw[#sw + 1] = r.price end end
+table.sort(sw); eq(table.concat(sw, " "), "59999 69999", "each at its own version's price")
+eq(rowOf(plan, "Silk Cloth").price, 300, "nobody sells silk")
+-- passing over the first few for sale needs to know who is above the lowest
+Sell.Set(nil, "bait", 5); eq(rowOf((Sell.Plan()), "Copper Ore").state, "wait", "the one lowest price is not enough for that rule")
+local sent = #ah.sent; FA.SellBar("sell").ask[3](); advance(5); eq(rowOf((Sell.Plan()), "Copper Ore").price, 149, "so it is searched"); check(#ah.sent > sent, "by itself")
+''',
+
+'the one request unanswered, or answered with somebody else\'s search: each item is searched by itself': r'''
+batch(); ah.dropBatch = true
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 900, qty = 50 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true)
+Sell.Check(true); advance(3); eq(#ah.sent, 0, "waiting for it"); eq(Sell.Scanning(), "prices", "and the page says so"); advance(4)
+eq(#ah.sent, 2, "then one by one"); eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "priced"); eq(Sell.Scanning(), nil, "over")
+ah.dropBatch, ah.foreign = false, { { itemKey = { itemID = 99 }, minPrice = 1, totalQuantity = 1 } }
+Sell.Check(true); advance(8); eq(#ah.sent, 4, "somebody else's answer is none"); eq(#ah.batches, 2, "asked twice")
+Sell.Check(true); advance(1); eq(#ah.batches, 2, "and no more this visit"); eq(#ah.sent, 6, "straight to one by one")
+-- a search the game drops is sent once more
+ah.dropSearch = 1; Sell.Check(true); advance(6); eq(#ah.sent, 9, "three for two items"); eq(Sell.Scanning(), nil, "and done")
+''',
+
+'no more than the game allows in a minute': r'''
+for b = 0, 4 do for i = 1, 16 do local id = 5000 + b * 20 + i; items[id] = { name = "Thing " .. id, quality = 1, vendor = 5, class = 7, kind = "Trade Goods", stack = true, ilvl = 1 }; give(b, i, id, 2); market[id] = { { price = 100, qty = 9 } } end end
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(40); eq(#ah.sent, 80, "eighty asked"); Sell.Check(true); advance(15)
+eq(#ah.sent, 90, "ninety in the first minute"); advance(60); eq(#ah.sent, 160, "the rest after it")
 ''',
 
 'with a key for each, the Post key posts and the Cancel key cancels from either page': r'''

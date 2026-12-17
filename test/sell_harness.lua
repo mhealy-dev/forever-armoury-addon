@@ -204,6 +204,28 @@ C_AuctionHouse = {
   GetOwnedAuctionInfo = function(i) return owned[i] end,
   HasFullOwnedAuctionResults = function() return true end,
 }
+-- the search for up to 100 items at once, for the tests that have the game know it: a line an item and version
+function batch()
+  local last = {}
+  ah.batches = {}
+  C_AuctionHouse.GetItemKeyInfo = function(key) return { isCommodity = items[key.itemID].stack == true } end
+  C_AuctionHouse.SearchForItemKeys = function(keys)
+    ah.batches[#ah.batches + 1] = #keys
+    if ah.dropBatch then return end
+    C_Timer.After(0.2, function()
+      last = {}
+      for _, key in ipairs(keys) do
+        local low, qty, mine = nil, 0, false
+        for _, r in ipairs(market[key.itemID] or {}) do
+          if (r.suffix or 0) == (key.itemSuffix or 0) then low, qty, mine = math.min(low or r.price, r.price), qty + r.qty, mine or r.own == "me" end
+        end
+        if low then last[#last + 1] = { itemKey = key, minPrice = low, totalQuantity = qty, containsOwnerItem = mine } end
+      end
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    end)
+  end
+  C_AuctionHouse.GetBrowseResults = function() return ah.foreign or last end
+end
 AuctionHouseFrame = obj("AuctionHouseFrame")
 AuctionHouseFrame.shown = false
 AuctionHouseFrame.Tabs = {}

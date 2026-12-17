@@ -34,7 +34,8 @@ local Sell = {}
 FA.Sell = Sell
 local Ledger = FA.Ledger
 
-Sell.GAP = 1            -- seconds between two searches
+Sell.GAP = 0.1          -- how often a check looks whether the answer is in, and the next search can go
+Sell.WAIT = 4           -- a search unanswered this long was dropped: it is sent once more
 Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.OLD = 900          -- a price checked longer ago than this is not acted on: not posted under, not cancelled for
@@ -540,6 +541,8 @@ end
      last search gave them. ]]
 local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
+local out                -- the search that is out: { key, id, till, again = it is the second try }
+local began, size = 0, 0 -- the check under way: when it began, of how many items
 local posted, confirmed, cancelled = {}, {}, {}
 local gone = {}   -- auctions the game has said are cancelled
 local asks = {}   -- cancels the game has yet to answer: auction id -> { at, name, seen = when its list still had it, quiet }
@@ -561,6 +564,7 @@ local function newVisit()
   seat, kept, away, last, shownAt, seats = {}, {}, {}, {}, {}, 0
   upSeat, upOrder, upRec, upLeft, cancelling = {}, {}, {}, {}, nil
   passed, passedUp, have, sorted = {}, {}, {}, {}
+  out = nil
 end
 local function seated(list)   -- the list in its order: each in its place, the new ones after them
   local here = {}
@@ -774,7 +778,7 @@ function Sell.Plan()
     end
     -- a price checked long ago is no price to post under: the item waits for Check prices again
     local scan = scans[e.key]
-    local row = { e = e, put = was, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD }
+    local row = { e = e, put = was, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD and not (scan.brief and (rule.bait or 1) > 1) }
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
     if row.checked then
@@ -849,13 +853,59 @@ end
 local function step(mine)
   if mine ~= chain then return end
   local AH = C_AuctionHouse
-  if not (houseOpen() and FA.PartOn("sell") and AH and AH.SendSearchQuery) or #queue == 0 then running = false; redraw(); return end
-  if not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
+  if not (houseOpen() and FA.PartOn("sell") and AH and AH.SendSearchQuery) or (#queue == 0 and not out) then
+    if running and #queue == 0 then Ledger.NoteScan("prices", size, 0, now() - began) end
+    running, out = false, nil
+    redraw()
+    return
+  end
+  if out and now() >= out.till then   -- dropped without a word
+    local was = out
+    out = nil
+    if not was.again then table.insert(queue, 1, was.key); queue.again = was.key end
+  end
+  if not out and #queue > 0 and not Ledger.Sweeping() and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
     local key = table.remove(queue, 1)
-    for _, e in ipairs(have) do if e.key == key then send(e); break end end
+    for _, e in ipairs(have) do
+      if e.key == key then
+        out = { key = key, id = e.id, till = now() + Sell.WAIT, again = queue.again == key }
+        Ledger.NoteSend()
+        send(e)
+        break
+      end
+    end
     redraw()
   end
   C_Timer.After(Sell.GAP, function() step(mine) end)
+end
+--[[ An answer has come: the search that was out is done with, and what it answered needs no search of its own. ]]
+local function came(id, keys)
+  if out and out.id == id then out = nil end
+  for i = #queue, 1, -1 do if keys[queue[i]] then table.remove(queue, i) end end
+end
+--[[ The answer to one request for many items (Ledger.Sweep): by "id:suffix", { low, qty = how many are for sale, mine }.
+     What it settles is priced and taken off the check; the rest are searched one by one. ]]
+function Sell.Settle(lines)
+  local ledger, done = FA.PartOn("ledger"), {}
+  for _, e in ipairs(have) do
+    local one = e.id .. ":" .. (not e.commodity and e.k and e.k.itemSuffix or 0)
+    local f, scan = lines[one], scans[e.key]
+    local same = f and Ledger.Unchanged(one, f)
+    if same and scan and not scan.brief and scan.t >= same then scan.t, done[e.key] = time(), true
+    elseif f and e.commodity and (Sell.Rule(e.id).bait or 1) <= 1 and not Ledger.AltHas(e.id) and (ledger or not f.mine) then
+      local rows, mine, qty, low = {}, {}, 0, nil
+      if f.mine then mine, qty, low = Ledger.Mine(one) end
+      for _, rec in ipairs(mine) do rows[#rows + 1] = { price = rec.price, qty = Ledger.Left(rec), own = "me", n = Ledger.Left(rec), a = rec.a } end
+      local others = not f.mine or (low ~= nil and f.low < low)
+      if others then rows[#rows + 1] = { price = f.low, qty = math.max(1, f.qty - qty) } end
+      if others or (low == f.low and qty == f.qty) then
+        table.sort(rows, function(x, y) return x.price < y.price end)
+        scans[e.key], done[e.key] = { t = time(), rows = rows, brief = true }, true   -- brief: the lowest price, not who is above it
+        if others then Ledger.Price(e.id, f.low); e.usual = Sell.Usual(e.id) or e.usual end
+      end
+    end
+  end
+  came(nil, done)
 end
 --[[ Ask the price of everything in the list; with all false, only of what hasn't been asked in the last Sell.FRESH
      seconds. Answers how many searches wait. ]]
@@ -873,14 +923,23 @@ function Sell.Check(all)
   end
   total = running and math.max(total, #queue) or #queue
   if not running and #queue > 0 then
-    running = true
+    running, began, size, out, queue.again = true, now(), #queue, nil, nil
     local mine = chain
+    local keys, had = {}, {}
+    for _, e in ipairs(have) do
+      local one = e.id .. ":" .. (not e.commodity and e.k and e.k.itemSuffix or 0)
+      if waiting[e.key] and not had[one] then
+        had[one] = true
+        keys[#keys + 1] = e.k or (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.id)) or { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+      end
+    end
+    Ledger.Sweep(keys, sorts())
     C_Timer.After(0, function() step(mine) end)
   end
   return #queue
 end
 --[[ How the check stands: searches still to send, and of how many. ]]
-function Sell.Checking() return #queue, total, running end
+function Sell.Checking() return #queue + (out and 1 or 0), total, running end
 
 local function ownOf(r) return (r.containsOwnerItem and "me") or (r.containsAccountItem and "acct") or nil end
 local function sortRows(rows) table.sort(rows, function(x, y) return x.price < y.price end) return rows end
@@ -906,11 +965,14 @@ function Sell.CommodityResults(id)
     if e.id == id and e.commodity then scans[e.key] = { t = time(), rows = rows }; e.usual = Sell.Usual(id) or e.usual end
   end
   feed(id, rows)
+  local done = {}
+  for _, e in ipairs(have) do if e.id == id and e.commodity then done[e.key] = true end end
+  came(id, done)
 end
 function Sell.ItemResults(key)
   local AH = C_AuctionHouse
   local every = (key.itemSuffix or 0) == 0 and (key.itemLevel or 0) == 0   -- a search of every version of the item
-  local by = {}
+  local by, done = {}, {}
   for i = 1, AH.GetNumItemSearchResults(key) or 0 do
     local r = AH.GetItemSearchResultInfo(key, i)
     local price = r and tonumber(r.buyoutAmount)
@@ -927,9 +989,10 @@ function Sell.ItemResults(key)
   for _, e in ipairs(have) do
     if e.id == key.itemID and not e.commodity then
       local suffix = e.k and e.k.itemSuffix or 0
-      if every or suffix == (key.itemSuffix or 0) then scans[e.key] = { t = time(), rows = sortRows(by[suffix] or {}) } end
+      if every or suffix == (key.itemSuffix or 0) then scans[e.key] = { t = time(), rows = sortRows(by[suffix] or {}) }; done[e.key] = true end
     end
   end
+  came(key.itemID, done)
   if by[0] then feed(key.itemID, by[0]) end
   -- The item's price history is the base item's: the lowest of any version that isn't the player's own goes into it,
   -- so a version nobody is selling can go up at what the others go for.

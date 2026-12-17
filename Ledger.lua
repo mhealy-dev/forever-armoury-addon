@@ -809,6 +809,146 @@ end
 local function posting()
   return type(ForeverArmourySellTabPage) == "table" and ForeverArmourySellTabPage.IsShown and ForeverArmourySellTabPage:IsShown() == true
 end
+--[[ ---- one request for many items ----
+     The game answers a search for up to 100 items at once with a line for each: its lowest price, how many are for
+     sale, and whether any are the character's. That settles many of them; the rest are searched one by one, as the
+     sellers at one price, and who was first, are only in an item's own search:
+       sold by the piece: somebody under every one of the player's is undercutting; nobody but the player selling is not;
+       anything: as many for sale at the same lowest price as when it was last searched by itself, nothing has changed.
+     A piece of gear's price here may be a bid's, so one that looks undercut is always searched by itself. An item
+     the answer leaves out is too: no answer is not "nobody". ]]
+Ledger.SWEEP, Ledger.SWEEP_WAIT, Ledger.LOOK_OLD = 100, 5, 900
+Ledger.A_MINUTE = 90   -- searches in a minute: the game allows 100, and the player's own count too
+local sweep, sweepFails, looks, found, ear = nil, 0, {}, {}, nil
+local sends = {}
+function Ledger.MaySend()
+  while sends[1] and now() - sends[1] >= 60 do table.remove(sends, 1) end
+  return #sends < Ledger.A_MINUTE
+end
+function Ledger.NoteSend() sends[#sends + 1] = now() end
+function Ledger.Sweeping() return sweep ~= nil end
+local function note(what, n, left, secs)   -- how the last scans went, kept for when one has to be explained
+  local log = data().scanLog or {}
+  data().scanLog = log
+  log[#log + 1] = { t = time(), what = what, n = n, left = left, secs = math.floor(secs * 10 + 0.5) / 10 }
+  while #log > 12 do table.remove(log, 1) end
+end
+Ledger.NoteScan = note
+--[[ Nothing has changed since the item was last searched by itself: f = its line in the answer. When that was, or nil. ]]
+function Ledger.Unchanged(one, f)
+  local l = looks[one]
+  if l and l.low == f.low and l.qty == f.qty and time() - l.t <= Ledger.LOOK_OLD then return l.t end
+end
+--[[ Whether another of the account's characters has the item up: the answer doesn't tell theirs from a stranger's. ]]
+function Ledger.AltHas(id)
+  local ch, t = Ledger.Char(), time()
+  for _, rec in ipairs(data().auctions) do
+    if rec.id == id and not rec.out and rec.ch ~= ch and (not rec.ends or rec.ends > t) then return true end
+  end
+  return false
+end
+--[[ The character's auctions of an item and version that are up, how many they hold, and the cheapest one's price. ]]
+function Ledger.Mine(one)
+  local list, qty, low, ch = {}, 0, nil, Ledger.Char()
+  for _, rec in ipairs(data().auctions) do
+    if rec.ch == ch and not rec.out and oneOf(rec) == one then
+      list[#list + 1] = rec
+      qty = qty + Ledger.Left(rec)
+      if not low or rec.price < low then low = rec.price end
+    end
+  end
+  return list, qty, low
+end
+local function byPiece(rec)
+  local AH = C_AuctionHouse
+  local ok, info = pcall(function() return AH.GetItemKeyInfo({ itemID = rec.k[1], itemLevel = rec.k[2], itemSuffix = rec.k[3], battlePetSpeciesID = rec.k[4] }) end)
+  return ok and type(info) == "table" and info.isCommodity == true
+end
+local function settleUps(lines)
+  for one, f in pairs(lines) do
+    local mine, qty, low = Ledger.Mine(one)
+    if #mine > 0 and f.mine then
+      local rec, same = mine[1], Ledger.Unchanged(one, f)
+      for _, r in ipairs(mine) do if (r.checks or 0) == 0 or r.t > (same or 0) then same = nil end end
+      if same then for _, r in ipairs(mine) do r.ck = time() end
+      elseif f.qty == qty and f.low == low and (rec.k[3] or 0) == 0 then
+        Ledger.Seen(rec.id, nil, 0)
+        for _, r in ipairs(mine) do r.ahead, r.later = 0, nil end
+      elseif f.low < low and byPiece(rec) and not Ledger.AltHas(rec.id) then Ledger.Seen(rec.id, f.low, 0) end
+    end
+  end
+end
+local function sweepDone()
+  local s = sweep
+  sweep = nil
+  local n = 0
+  for one, f in pairs(s.lines) do if f.twice then s.lines[one] = nil else n = n + 1; found[one] = f end end
+  note("batch", s.n, s.n - n, now() - s.at)
+  if not FA.PartOn or FA.PartOn("ledger") then settleUps(s.lines) end
+  if FA.Sell and FA.Sell.Settle then FA.Sell.Settle(s.lines) end
+  if FA.RefreshSell then FA.RefreshSell(true) end
+end
+local function heard(event, a)
+  local AH = C_AuctionHouse
+  if event == "AUCTION_HOUSE_CLOSED" then sweep, looks, found, sweepFails = nil, {}, {}, 0; return end
+  if event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then   -- an item searched by itself
+    local key = type(a) == "table" and a or { itemID = a }
+    local ok, n = pcall(type(a) == "table" and AH.GetNumItemSearchResults or AH.GetNumCommoditySearchResults, a)
+    if not ok or (tonumber(n) or 0) == 0 then return end
+    local every = (key.itemSuffix or 0) == 0 and (key.itemLevel or 0) == 0
+    for one, f in pairs(found) do
+      if f.id == key.itemID and (every or f.suffix == (key.itemSuffix or 0)) and now() - f.at <= 60 then looks[one] = { low = f.low, qty = f.qty, t = time() } end
+    end
+    return
+  end
+  if not sweep or not sweep.out then return end
+  if event == "AUCTION_HOUSE_BROWSE_FAILURE" then sweepFails = sweepFails + 1; sweepDone(); return end
+  local ok, rows = pcall(AH.GetBrowseResults)
+  if not ok or type(rows) ~= "table" then return end
+  for _, r in ipairs(rows) do if not (r.itemKey and sweep.out[r.itemKey.itemID]) then return end end   -- somebody else's search
+  for _, r in ipairs(rows) do
+    local one = r.itemKey.itemID .. ":" .. (r.itemKey.itemSuffix or 0)
+    local low, qty = tonumber(r.minPrice), tonumber(r.totalQuantity)
+    if sweep.lines[one] then sweep.lines[one].twice = true   -- two lines that can't be told apart: searched by itself
+    elseif low and low > 0 and qty and qty > 0 then
+      sweep.lines[one] = { id = r.itemKey.itemID, suffix = r.itemKey.itemSuffix or 0, low = low, qty = qty, mine = r.containsOwnerItem == true, at = now() }
+    end
+  end
+  sweepFails, sweep.out = 0, nil
+  sweep.go()
+end
+--[[ Ask about all of these items (their keys) at once. False when it can't be, and they are to be searched one by
+     one: the game has no such search, it went unanswered twice, or another is out. While one is, Ledger.Sweeping(). ]]
+function Ledger.Sweep(keys, sorts)
+  local AH = C_AuctionHouse
+  if sweep or sweepFails >= 2 or #keys < 2 or not (AH and AH.SearchForItemKeys and AH.GetBrowseResults) then return false end
+  if not ear then
+    ear = CreateFrame("Frame")
+    ear:SetScript("OnEvent", function(_, event, a) heard(event, a) end)
+    for _, e in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_FAILURE", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_CLOSED" }) do ear:RegisterEvent(e) end
+  end
+  local s, next, since = { lines = {}, at = now(), n = #keys }, 1, now()
+  sweep = s
+  function s.go()
+    if sweep ~= s then return end
+    if next > #keys then sweepDone(); return end
+    if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()) or not Ledger.MaySend() then
+      if now() - since > Ledger.SWEEP_WAIT then sweepDone() else C_Timer.After(0.1, s.go) end
+      return
+    end
+    local part, ids = {}, {}
+    while next <= #keys and #part < Ledger.SWEEP do part[#part + 1] = keys[next]; ids[keys[next].itemID] = true; next = next + 1 end
+    s.out = ids
+    Ledger.NoteSend()
+    if not pcall(AH.SearchForItemKeys, part, sorts or {}) then s.out = nil; sweepFails = 2; sweepDone(); return end
+    C_Timer.After(Ledger.SWEEP_WAIT, function() if sweep == s and s.out == ids then s.out = nil; sweepFails = sweepFails + 1; sweepDone() end end)
+    since = now()
+  end
+  s.go()
+  return true
+end
+
+local swept, began, size = false, 0, 0   -- the scan asked for by the player: its one request made; when it began; of how many items
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
   if not (open.auction and (Ledger.ChecksOn() or forced) and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
@@ -823,14 +963,22 @@ function Ledger.PlanChecks()
     if not (open.auction and (Ledger.ChecksOn() or forced) and (not FA.PartOn or FA.PartOn("ledger"))) then running, forced, asking = false, false, nil; return end
     queue = due()   -- afresh each step: a price the player looked up meanwhile is not asked again
     local was = forced
-    if asking then   -- one at a time: the next search waits for this one's answer
-      asking.waits = asking.waits + 1
-      if asking.waits < LOOKS then C_Timer.After(LOOK, step); return end
+    if forced and sweep then C_Timer.After(Ledger.SCAN_GAP, step); return end
+    if forced and not swept and Ledger.Quiet() then   -- all of them at once first
+      swept = true
+      if Ledger.Sweep(queue, sorts) then C_Timer.After(Ledger.SCAN_GAP, step); return end
+    end
+    if asking then   -- one at a time: the next search waits for this one's answer, which is looked for oftener in a scan
+      asking.waits = asking.waits + (forced and Ledger.SCAN_GAP or LOOK)
+      if asking.waits < LOOKS * LOOK - 0.01 then C_Timer.After(forced and Ledger.SCAN_GAP or LOOK, step); return end
       unanswered()
       queue = due()
     end
-    if #queue == 0 then forced = false end
-    if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+    if #queue == 0 then
+      if forced then note("undercuts", size, 0, now() - began) end
+      forced = false
+    end
+    if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(topDown(queue), 1)
       -- a search for an item the game hasn't loaded is often dropped: asking about it loads it
       if AH.GetItemKeyInfo and loads < 20 then
@@ -838,6 +986,7 @@ function Ledger.PlanChecks()
         if ok and info == nil then loads = loads + 1; C_Timer.After(LOOK, step); return end
       end
       loads = 0
+      Ledger.NoteSend()
       -- the last word, true: the character's own auctions as rows of their own. Without it the game puts everybody at
       -- one price into one row with one auction named, and neither the sellers there nor the rest of one's own show.
       if (key.itemSuffix or 0) ~= 0 and AH.SendSellSearchQuery then
@@ -853,11 +1002,11 @@ function Ledger.PlanChecks()
     if not forced and not Ledger.ChecksOn() then running = false; return end
     C_Timer.After(forced and Ledger.SCAN_GAP or Ledger.CHECK_GAP, step)
   end
-  C_Timer.After(forced and Ledger.SCAN_GAP or Ledger.CHECK_GAP, step)   -- not at once: the auction house's own searches go first
+  C_Timer.After(forced and 0.5 or Ledger.CHECK_GAP, step)   -- not at once: the auction house's own searches go first
 end
---[[ Every auction of the character's that is up has its price checked now, a search every SCAN_GAP seconds, however
+--[[ Every auction of the character's that is up has its price checked now, however
      lately it was checked and whether the Ledger's own checks are on or off. How many items that is. ]]
-Ledger.SCAN_GAP = 1
+Ledger.SCAN_GAP = 0.1   -- how often a scan looks whether the answer is in, and the next can go
 function Ledger.CheckNow()
   if not open.auction then return 0 end
   local list, ch = data().auctions, Ledger.Char()
@@ -865,6 +1014,7 @@ function Ledger.CheckNow()
   forced, asking, askedAt, misses = true, nil, {}, {}
   local n = #due()
   if n == 0 then forced = false; return 0 end
+  swept, began, size = false, now(), n
   if running then chain = chain + 1; running = false end   -- begun anew, at the quicker pace
   Ledger.PlanChecks()
   return n
