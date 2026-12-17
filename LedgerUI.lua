@@ -1844,7 +1844,8 @@ FA.TabKit = { GRID = GRID, MARK_W = MARK_W, dress = dress, BUTTON_PAD = BUTTON_P
   layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
   ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
 
-function FA.TabKit.ground(page)
+function FA.TabKit.ground(page, lay)   -- lay(texture, x, y, w, h): what its pieces are drawn with, when not the page's plain colour; no w and h: the wide ones
+  lay = lay or function(t) paint(t, C.bg) end
   -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
   -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
   -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
@@ -1858,14 +1859,14 @@ function FA.TabKit.ground(page)
   if page.SetFrameLevel and own.GetFrameLevel then pcall(function() page:SetFrameLevel(own:GetFrameLevel()) end) end
   own.back = page
   local band = page:CreateTexture(nil, "BACKGROUND")
-  band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
+  band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); lay(band, NOTCH_W, 0)
   local bg = page:CreateTexture(nil, "BACKGROUND")
-  bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
+  bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); lay(bg, 0, NOTCH_H)
   own.band, own.ground, own.rim, own.hole = band, bg, {}, { CX, CY, R }
   local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
     if x2 - x1 < 1 then return end
     local t = page:CreateTexture(nil, "BACKGROUND")
-    t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
+    t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); lay(t, x1, y, x2 - x1, h)
     own.rim[#own.rim + 1] = { x1, x2, y, h }
   end
   local runL, runR, runY, runH

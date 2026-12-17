@@ -284,9 +284,10 @@ function Sell.AddSkip(key, op, val)
   local skips = data().skips
   if #skips >= Sell.MAX_SKIPS then return false end
   skips[#skips + 1] = { k = key, op = op, val = val }
+  Sell.rulesChanged = true
   return true
 end
-function Sell.RemoveSkip(i) if data().skips[i] then table.remove(data().skips, i) end end
+function Sell.RemoveSkip(i) Sell.rulesChanged = true; if data().skips[i] then table.remove(data().skips, i) end end
 function Sell.SkipText(r)
   local val
   if Sell.SkipIsMoney(r.k) then val = Sell.Money(r.val)
@@ -422,7 +423,7 @@ function Sell.Import(got, main)
   for _, r in ipairs(got.skips or {}) do
     local same = false
     for _, mine in ipairs(s.skips) do if mine.k == r.k and mine.op == r.op and mine.val == r.val then same = true end end
-    if not same and #s.skips < Sell.MAX_SKIPS then s.skips[#s.skips + 1] = { k = r.k, op = r.op, val = r.val }; did.skips = did.skips + 1 end
+    if not same and #s.skips < Sell.MAX_SKIPS then s.skips[#s.skips + 1] = { k = r.k, op = r.op, val = r.val }; did.skips = did.skips + 1; Sell.rulesChanged = true end
   end
   if main and got.rule then
     for field, value in pairs(got.rule) do s.rule[field] = value end
@@ -542,12 +543,34 @@ local queue, chain, running, total = {}, 0, false, 0
 local posted, confirmed, cancelled = {}, {}, {}
 local gone = {}   -- auctions the game has said are cancelled
 local asks = {}   -- cancels the game has yet to answer: auction id -> { at, name, seen = when its list still had it, quiet }
-local passed, passedUp = {}, {}   -- items (by key) and auctions (by id) the player skipped: till the game is left or reloaded
+local passed, passedUp = {}, {}   -- items (by key) and auctions (by id) the player skipped: till the auction house is shut
 local waitTill, gameAsks = 0, nil
 local sent   -- the post the game has yet to answer: { key, name, price, qty, n = which post it is }
 local sentN = 0
 local actedAt = -60   -- when the last post or cancel was asked of the game
 local isOpen, frame, hooked = false, nil, false
+--[[ One visit to the auction house, from its window opening to its closing. Nothing on a page moves while it lasts:
+     each item and each auction has the place it was first given, what is new goes after the last, and what was put up
+     or taken down stays where it was. The next visit starts afresh, from what the bags hold then. ]]
+local seat, kept, away, last, shownAt = {}, {}, {}, {}, {}   -- by item key: its place; the item as last seen; whether it is out of the bags; what was put up of it; listed by the rules in force
+local seats, rulesNow = 0, 0
+local upSeat, upOrder, upRec, upLeft = {}, {}, {}, {}        -- by auction id: its place; the ids in their order; its record; how many it held
+local refused, cancelling = {}, nil                         -- auctions the game won't cancel; the one whose cancel was asked for last
+local function newVisit()
+  seat, kept, away, last, shownAt, seats = {}, {}, {}, {}, {}, 0
+  upSeat, upOrder, upRec, upLeft, cancelling = {}, {}, {}, {}, nil
+  passed, passedUp, have = {}, {}, {}
+end
+local function seated(list)   -- the list in its order: each in its place, the new ones after them
+  local here = {}
+  for _, e in ipairs(list) do
+    if not seat[e.key] then seats = seats + 1; seat[e.key] = seats end
+    kept[e.key], here[e.key] = e, true
+  end
+  for key in pairs(kept) do away[key] = not here[key] or nil end
+  table.sort(list, function(x, y) return seat[x.key] < seat[y.key] end)
+  return list
+end
 --[[ Whether the auction house is open: the game said so, or its window is up. The window is asked too because the
      first opening of a session is not heard: the game loads its auction house, and with it this part's ear, while it
      is already telling of that opening. ]]
@@ -562,7 +585,8 @@ local function redraw() if FA.RefreshSell then FA.RefreshSell(true) end end   --
 
 function Sell.Reset()
   have, scans, queue, total, posted, confirmed, cancelled = {}, {}, {}, 0, {}, {}, {}
-  gone, asks, passed, passedUp, actedAt = {}, {}, {}, {}, -60
+  gone, asks, refused, actedAt = {}, {}, {}, -60
+  newVisit()
   chain, running, waitTill, gameAsks = chain + 1, false, 0, nil
 end
 function Sell.Open() return houseOpen() end
@@ -652,13 +676,13 @@ function Sell.ReadBags()
     if x.name ~= y.name then return x.name < y.name end
     return x.key < y.key
   end)
-  have = list
+  have = seated(list)
   -- a post that is still in the bags a while after was turned down: it is offered again
   for key, at in pairs(posted) do if now() - at > Sell.STAY + 1 then posted[key] = nil end end
   return list
 end
 function Sell.Have() return have end
-function Sell.SetHave(list) have = list end   -- for the tests
+function Sell.SetHave(list) have = seated(list) end   -- for the tests
 function Sell.SetScan(key, rows) scans[key] = rows and { t = time(), rows = rows } or nil end
 function Sell.Scan(key) return scans[key] end
 
@@ -706,16 +730,23 @@ function Sell.Unsold(e) return unsoldRuns()[runKey(e)] or 0 end
 function Sell.Again(id) data().again[id] = time(); redraw() end
 --[[ The list: a row for each entry the filters keep, { e, qty = how many go up, up = how many are up already, list =
      its list's name, rule, checked, price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not
-     checked yet), "sent" or "full" (as many up already as its rule allows) }; how many
+     checked yet), "sent" (put up this visit), "gone" (out of the bags some other way) or "full" (as many up already as
+     its rule allows) }, each in the place it has had since it was first listed this visit; how many
      entries the filters left out; and how many are in other lists than the one the page is narrowed to. ]]
 function Sell.Plan()
   local rows, out, only, shown, other = {}, 0, Sell.Only(), {}, 0
+  if Sell.rulesChanged then rulesNow, Sell.rulesChanged = rulesNow + 1, nil end
   for _, e in ipairs(have) do
     if shownIn(e.id, only) then shown[#shown + 1] = e else other = other + 1 end
   end
+  -- what was on the list and is out of the bags now keeps its place: put up, or gone some other way
+  for key in pairs(away) do
+    if (last[key] or shownAt[key]) and shownIn(kept[key].id, only) then shown[#shown + 1] = kept[key] end
+  end
+  table.sort(shown, function(x, y) return seat[x.key] < seat[y.key] end)
   local runs = unsoldRuns()
   for _, e in ipairs(shown) do
-    local rule = Sell.Rule(e.id)
+    local rule, was = Sell.Rule(e.id), last[e.key]
     local facts = Sell.Facts(e, rule)
     local spare = e.count - rule.keep
     local qty, full = spare, false
@@ -725,7 +756,7 @@ function Sell.Plan()
     end
     -- a price checked long ago is no price to post under: the item waits for Check prices again
     local scan = scans[e.key]
-    local row = { e = e, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD }
+    local row = { e = e, put = was, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD }
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
     if row.checked then
@@ -733,11 +764,18 @@ function Sell.Plan()
       row.price, row.why, row.hold, row.ask, row.floor = p.price, p.why, p.hold, p.ask, p.floor
       row.low = facts.low
     end
-    if Sell.Out(e) or spare <= 0 or skipped(row) then out = out + 1
+    local up = was ~= nil and (away[e.key] or posted[e.key] or spare <= 0)   -- put up this visit, with nothing more of it to post
+    local cut = not up and not away[e.key] and skipped(row)
+    if Sell.Out(e) then if not away[e.key] then out = out + 1 end
+    elseif not up and not away[e.key] and (spare <= 0 or (cut and shownAt[e.key] ~= rulesNow)) then out = out + 1
     else
-      if passed[e.key] then row.state = "skip"
+      if up then   -- as it was put up
+        row.state, row.qty, row.price, row.low, row.dep, row.checked = "sent", was.qty, was.price, was.low, was.dep, true
+      elseif away[e.key] then row.state, row.price, row.low = "gone", nil, nil
+      elseif passed[e.key] then row.state = "skip"
       elseif full then row.state = "full"
       elseif posted[e.key] then row.state = "sent"
+      elseif cut then row.state, row.hold = "hold", "Held: left out by your rules"   -- its price, just found, says so: it was listed, and stays
       elseif rule.tries > 0 and (runs[runKey(e)] or 0) >= rule.tries then   -- run out unsold too often: posted no more
         row.state, row.unsold = "hold", runs[runKey(e)]
         row.hold = "Held: unsold " .. row.unsold .. (row.unsold == 1 and " time" or " times")
@@ -745,11 +783,18 @@ function Sell.Plan()
       elseif row.hold then row.state = "hold"
       elseif row.ask and confirmed[e.key] ~= row.price then row.state = "ask"
       else row.state = "post" end
-      if row.price and row.qty > 0 then row.dep = deposit(e, rule.hours, row.qty) end
+      if row.state ~= "sent" and row.state ~= "gone" and row.price and row.qty > 0 then row.dep = deposit(e, rule.hours, row.qty) end
+      shownAt[e.key] = rulesNow
       rows[#rows + 1] = row
     end
   end
   return rows, out, other
+end
+--[[ The item the page lights (its key): the one whose post the game has yet to answer, else the one Post acts on next. ]]
+function Sell.Current(rows)
+  if sent then return sent.key, true end
+  local n = Sell.Next(rows)
+  return n and n.row.e.key or nil, false
 end
 
 --[[ The list summed: { post = auctions a click each will put up, held, wait = not checked yet, dep = their deposits,
@@ -969,6 +1014,7 @@ function Sell.Post(key)
   gameAsks = nil
   local at, had = now(), e.count
   posted[e.key] = at
+  last[e.key] = { qty = row.qty, price = row.price, low = row.low, dep = row.dep }
   waitTill, actedAt = now() + Sell.WAIT, now()
   -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
   -- take for the player's own act: with no answer in time, the item is offered again and the player told.
@@ -978,7 +1024,7 @@ function Sell.Post(key)
   local mine = sentN
   C_Timer.After(Sell.WAIT + 0.1, function()
     if not (sent and sent.n == mine) then return end
-    posted[sent.key] = nil
+    posted[sent.key], last[sent.key] = nil, nil
     FA.Print("The game gave no answer to the post of " .. FA.Esc(sent.name) .. ": it is not up." ..
       (Sell.KeyIsWheel() and " With the wheel as the Post key, turn it with the pointer off the auction house window." or ""))
     sent = nil
@@ -993,6 +1039,7 @@ function Sell.Post(key)
     local count = 0
     for _, x in ipairs(have) do if x.key == e.key then count = x.count end end
     if count >= had then
+      last[e.key] = nil
       local scan = scans[e.key]
       if scan then for i = #scan.rows, 1, -1 do if scan.rows[i].post == mine then table.remove(scan.rows, i) end end end
       if sent and sent.n == mine then sent = nil end
@@ -1007,10 +1054,26 @@ end
 --[[ ---- the auctions that are undercut ----
      From the Ledger's record of the character's auctions and its checks of their prices. One that is undercut is
      offered for cancelling when posting it again would get a price: not when the lowest is under its floor.
-     { { rec, standing, by, cancel = true or false, why }, ... }, those to cancel first. ]]
+     { { rec, standing, by, cancel = true or false, why }, ... }, each in its place. ]]
+local function seatUps()   -- a place for each auction up that has none yet: by name, after those that have
+  local new = {}
+  for _, rec in ipairs(Ledger.Live(char())) do
+    if rec.a then
+      if not upSeat[rec.a] and not gone[rec.a] then new[#new + 1] = rec end
+      upRec[rec.a], upLeft[rec.a] = rec, Ledger.Left(rec)
+    end
+  end
+  table.sort(new, function(x, y)
+    if x.name ~= y.name then return x.name < y.name end
+    return x.a < y.a
+  end)
+  for _, rec in ipairs(new) do upOrder[#upOrder + 1] = rec.a; upSeat[rec.a] = #upOrder end
+end
+local function inPlace(x, y) return (upSeat[x.rec.a] or 0) < (upSeat[y.rec.a] or 0) end
 function Sell.Undercut()
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
+  seatUps()
   local only = Sell.Only()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing, by = Ledger.Standing(rec)
@@ -1038,11 +1101,7 @@ function Sell.Undercut()
       rows[#rows + 1] = row
     end
   end
-  table.sort(rows, function(x, y)
-    if x.cancel ~= y.cancel then return x.cancel end
-    if x.rec.name ~= y.rec.name then return x.rec.name < y.rec.name end
-    return (x.rec.a or 0) < (y.rec.a or 0)
-  end)
+  table.sort(rows, inPlace)
   return rows
 end
 --[[ The character's auctions that are up and not in Sell.Undercut's list: { { rec, standing = "cheapest", "version" or
@@ -1060,11 +1119,44 @@ function Sell.Fine()
       rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
     end
   end
-  table.sort(rows, function(x, y)
-    if x.rec.name ~= y.rec.name then return x.rec.name < y.rec.name end
-    return (x.rec.a or 0) < (y.rec.a or 0)
-  end)
+  table.sort(rows, inPlace)
   return rows
+end
+--[[ Every auction the character has had up this visit, each in its place: Sell.Undercut's and Sell.Fine's rows, with
+     under = true or false (undercut or not; nil while its price isn't known), and those no longer offered, with
+     state = "cancelling", "cancelled", "refused" (the game won't cancel it) or "ended" (sold, or run out), left =
+     how many it holds, or held. ]]
+function Sell.Up()
+  local rows, by = {}, {}
+  if not FA.PartOn("ledger") then return rows end
+  local only = Sell.Only()
+  for _, row in ipairs(Sell.Undercut()) do
+    if row.rec.a then by[row.rec.a] = row end
+    if not row.old then row.under = row.standing == "undercut" end
+  end
+  for _, row in ipairs(Sell.Fine()) do
+    if row.rec.a then by[row.rec.a] = row end
+    if row.standing ~= nil and not row.old then row.under = false end
+  end
+  for _, a in ipairs(upOrder) do
+    local rec = upRec[a]
+    if shownIn(rec.id, only) then
+      local row = by[a]
+      if not row then
+        row = { rec = rec, state = refused[a] and "refused" or gone[a] and "cancelled" or cancelled[a] and "cancelling" or "ended" }
+        if row.state == "refused" then row.under = true end
+      end
+      row.left = upLeft[a]
+      rows[#rows + 1] = row
+    end
+  end
+  return rows
+end
+--[[ The auction the page lights (its id): the one whose cancel the game has yet to answer, else the one Cancel takes next. ]]
+function Sell.CurrentUp(rows)
+  if cancelling and asks[cancelling] and not gone[cancelling] and now() < waitTill then return cancelling, true end
+  local row = Sell.NextCancel(rows)
+  return row and row.rec.a or nil, false
 end
 --[[ How long ago an auction's price was checked, in a few letters: "now", "4 min", "2 h"; "-" when it never was. ]]
 function Sell.Ago(t)
@@ -1074,8 +1166,8 @@ function Sell.Ago(t)
   if s < 3600 then return math.floor(s / 60) .. " min" end
   return math.floor(s / 3600) .. " h"
 end
---[[ Skipping, for the session: an item is passed over by Post, an auction by Cancel, till the game is left or
-     reloaded or the skips are dropped. Sell.SkipNext and Sell.SkipCancel skip what the next click would act on. ]]
+--[[ Skipping, for the visit: an item is passed over by Post, an auction by Cancel, till the auction house is shut or
+     the skips are dropped. Sell.SkipNext and Sell.SkipCancel skip what the next click would act on. ]]
 function Sell.Passed(key) return passed[key] == true end
 function Sell.Pass(key, on) passed[key] = on and true or nil; redraw() end
 function Sell.PassCount()
@@ -1191,7 +1283,7 @@ function Sell.Cancel(only)
   if AH.CanCancelAuction then
     local ok, can = pcall(AH.CanCancelAuction, id)
     if ok and can == false then
-      cancelled[id], actedAt = now(), now()
+      cancelled[id], actedAt, refused[id] = now(), now(), true
       FA.Print("The game won't cancel the auction of " .. FA.Esc(row.rec.name) .. " (it may have a bid, or be sold already).")
       redraw()
       return false
@@ -1201,7 +1293,7 @@ function Sell.Cancel(only)
   local at, name = now(), row.rec.name
   cancelled[id] = at
   waitTill, actedAt = now() + Sell.WAIT, now()
-  asks[id] = { at = at, name = name }
+  asks[id], cancelling = { at = at, name = name }, id
   watchCancel(id, at, 5)
   redraw()
   return true
@@ -1236,11 +1328,13 @@ function Sell.OnEvent(event, a)
     return
   end
   if event == "AUCTION_HOUSE_SHOW" then
+    if not isOpen then newVisit() end
     isOpen = true
     if FA.HookSellTab then FA.HookSellTab() end   -- the tab, if the window wasn't there to put it on before
     Sell.ReadBags()
   elseif event == "AUCTION_HOUSE_CLOSED" then
     isOpen = false
+    newVisit()
     queue, total, running, chain, gameAsks = {}, 0, false, chain + 1, nil
     for _, ask in pairs(asks) do ask.quiet, ask.seen = true, nil end
     scans = {}   -- the prices found are the visit's: the next visit checks again
@@ -1276,6 +1370,7 @@ function Sell.OnEvent(event, a)
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     settleCancels()
   elseif event == "AUCTION_HOUSE_POST_ERROR" then
+    if sent then last[sent.key] = nil end
     waitTill, gameAsks, posted, sent = 0, nil, {}, nil
   end
   redraw()

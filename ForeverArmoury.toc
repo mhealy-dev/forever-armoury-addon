@@ -26,5 +26,6 @@ LegacyUI.lua
 Ledger.lua
 LedgerUI.lua
 Sell.lua
+SellLook.lua
 SellUI.lua
 Fishing.lua
