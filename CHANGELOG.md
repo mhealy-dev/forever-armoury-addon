@@ -8,6 +8,26 @@
 - Letters, quests and auction posts that come quickly one after another each keep their own name in the Ledger.
 - Mail to and from other players says who, and a C.O.D. who it was paid to.
 - The Ledger keeps 20,000 lines of gold instead of 5,000. Lines already recorded wrongly are corrected, once.
+- Fishing has a new window, drawn as water: an angler on the jetty puts on lures, eats, casts and reels in with you, and what you caught swims below. Mini is a small round version. /fa fishing look classic brings the old window back.
+- Fishing: the splash is heard with other sounds quiet, even with the game in the background, and a reel clicks softly while the line is out. Each can be turned off.
+- Fishing: the catch is priced from your own auction searches, and a log keeps each day by place.
+- A minimap icon opens every tool of the addon. Right-click it for the one used last. `/fa minimap` hides it.
+- Fishing: the Fishing and Cooking windows have an X to close them and beside it a button for Mini and back, each window by itself.
+- Fishing: the Cooking window is a campfire. It shows what the catch is worth cooked and which materials you are short of. Click a fish to cook all of it, click the icon in the sky for the next step, or take the pole off and the fishing key lights a fire and cooks what pays best.
+- Fishing: the Cooking window stands beside the game's Cooking page while that is open. Right-click it and choose On the Cooking page to turn that off.
+- Fishing: the Cooking window also cooks what is already in your bags, meat included. The session's catch goes first.
+- Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for the ingredients and who sells or teaches the recipe.
+- Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
+- Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
+- Fishing and Cooking: both scenes move smoothly, at your own frame rate, and the figure goes from one thing to the next without a jump. The rings around the float no longer flicker after a splash.
+- Cooking: every line shows what the dish fetches, in red when the fish is worth more raw: the redder, the more is lost. A line is faint until you have all its ingredients.
+- Cooking: "Cook everything" in the right-click menu also cooks, and buys for, what is worth more raw.
+- Cooking: at a vendor who sells what a dish is short of, the Cooking window's button buys it: all the line needs, the top line first. Click a line to buy for that one.
+- Cooking: with Cookie's Stirring Rod equipped, the cook stirs with it, and the time left to cook is 25% less. It no longer counts while it is in the bags.
+- Fishing: the right-click menu stays open when you turn something on or off.
+- Fishing: the angler holds the pole you have on. Darkwood, Big Iron, Nat Pagle's Extreme Angler and Arcanite each have their own look.
+- Fishing: the angler wears a fishing hat and fishing boots while you do.
+- Fishing: each of your characters has its own list of Cooking recipes.
 - Items bought at the auction house are listed as "Bought at the auction house", apart from Auction deposits.
 - Price checks no longer miss sellers at exactly your price, nor all but one of several stacks of an item, and a search the game drops is asked again.
 - Undercut counts another seller at your price: the Ledger tab calls it Matched.

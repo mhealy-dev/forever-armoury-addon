@@ -19,6 +19,7 @@
        Sell.lua        the bags priced against the cheapest auction and posted a click at a time, a part that starts only when it is on (FA.Sell)
        SellUI.lua      the Post tab in the auction house
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
+       Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
      Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
      and ForeverArmouryCharDB for the character (which build it follows, whether the panel's build list is open, and the
@@ -71,7 +72,7 @@ FA.PARTS = {
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
   { key = "sell", name = "Sell", panel = "the Post tab", text = "A Post tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
-  { key = "fishing", name = "Fishing", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
+  { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
 
 --[[ Where the strips beside the talent window and the Legacy window start their view: the points taken above the next, and the points coming kept in
@@ -392,6 +393,7 @@ local HELP = {
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
+  "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
   "/fa size 80-150  how big the Ledger window and the auction house pages are drawn, in percent",
   "/fa options  the addon's settings",
@@ -451,9 +453,9 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif FA.Sell then FA.Sell.Command(rest) end
   elseif cmd == "fishing" or cmd == "fish" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("fishing", true); FA.Print("Fishing on.")
-    elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing off. The key is yours again, and nothing is counted while it is off.")
-    elseif not FA.PartOn("fishing") then FA.Print("The Fishing part is off. /fa fishing on turns it on.")
+    if on == "on" then FA.SetPart("fishing", true); FA.Print("Fishing Buddy on.")
+    elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing Buddy off. The key is yours again, and nothing is counted while it is off.")
+    elseif not FA.PartOn("fishing") then FA.Print("Fishing Buddy is off. /fa fishing on turns it on.")
     elseif FA.Fishing then FA.Fishing.Command(rest) end
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()
@@ -462,6 +464,11 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     local n = tonumber((rest:gsub("%%", "")))
     if n then FA.SetSize(n) end
     FA.Print("Size: " .. FA.Size() .. "%. /fa size 80 to 150 changes it.")
+  elseif cmd == "minimap" then
+    if FA.Minimap then
+      FA.Minimap.Set(not FA.Minimap.Shown())
+      FA.Print(FA.Minimap.Shown() and "The minimap icon is shown." or "The minimap icon is hidden. /fa minimap shows it again.")
+    end
   elseif cmd == "options" or cmd == "settings" then
     if FA.OpenOptions then FA.OpenOptions() end
   elseif cmd == "debug" and rest:lower() == "nodes" then
@@ -553,6 +560,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.Sell and AuctionHouseFrame then FA.Sell.Hook() end
     if FA.Fishing then FA.Fishing.Login() end
+    if FA.Minimap then FA.Minimap.Login() end
     if FA.SetupOptions then FA.SetupOptions() end
   elseif FA.Ledger and FA.Ledger.Hears(event) then
     FA.Ledger.OnEvent(event, arg1, arg2, arg3)

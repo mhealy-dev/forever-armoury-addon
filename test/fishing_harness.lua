@@ -8,7 +8,7 @@ combat, channel = false, nil
 cvars = { SoftTargetInteract = "0", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000",
           SoftTargetIconGameObject = "0", SoftTargetIconInteract = "1", ActionButtonUseKeyDown = "1",
           -- the sound settings the splash changes; Sound_EnablePetSounds is missing on purpose: a setting this game lacks
-          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1",
+          Sound_EnableSoundWhenGameIsInBG = "0", Sound_EnableMusic = "1", Sound_EnableAmbience = "1", Sound_EnableDialog = "1", Sound_DialogVolume = "1",
           Sound_EnableEmoteSounds = "1", Sound_SFXVolume = "0.5", Sound_MasterVolume = "0.1" }
 binding = nil
 buffList = {}          -- { name=, expires=, tip= }
@@ -34,13 +34,23 @@ cursor = nil
 loot = {}
 refuseOffhandWithTwoHand = true
 
-local function obj(name)
-  local o = { scripts = {}, heard = {}, shown = true, name = name }
+-- Frames and what is drawn on them keep their place, size, texture and colour, for test/draw.py to make a picture of.
+kids = {}             -- every frame, texture, line and text, in the order made
+local function obj(name, kind, parent, layer, sub)
+  local o = { scripts = {}, heard = {}, shown = true, name = name, kind = kind, parent = parent, layer = layer, sub = sub, points = {}, masks = {}, alpha = 1 }
+  kids[#kids + 1] = o
   local methods = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
     HookScript = function(self, n, f) local old = self.scripts[n]; self.scripts[n] = function(...) if old then old(...) end; f(...) end end,
-    Show = function(self) self.shown = true end,
+    Show = function(self) local was = self.shown; self.shown = true; if not was and self.scripts.OnShow then self.scripts.OnShow(self) end end,
+    -- as in the game: a frame is one level above its parent, and its children move with it
+    GetFrameLevel = function(self) return rawget(self, "level") or 0 end,
+    SetFrameLevel = function(self, n)
+      local by = n - (rawget(self, "level") or 0)
+      self.level = n
+      for _, k in ipairs(kids) do if k.kind == "frame" and rawget(k, "parent") == self then k:SetFrameLevel(k:GetFrameLevel() + by) end end
+    end,
     Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end,
     IsShown = function(self) return self.shown end,
     GetStringWidth = function() return 40 end,
@@ -49,8 +59,33 @@ local function obj(name)
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetAttribute = function(self, k, v) self[k] = v end,
-    CreateFontString = function() local t = obj(); strings[#strings + 1] = t; return t end,
-    CreateTexture = function() return obj() end,
+    CreateFontString = function(self, _, layer) local t = obj(nil, "text", self, layer or "ARTWORK", 0); strings[#strings + 1] = t; return t end,
+    CreateTexture = function(self, _, layer, _, sub) return obj(nil, "texture", self, layer or "ARTWORK", sub or 0) end,
+    CreateMaskTexture = function(self) return obj(nil, "mask", self) end,
+    CreateLine = function(self, _, layer, _, sub) return obj(nil, "line", self, layer or "ARTWORK", sub or 0) end,
+    SetPoint = function(self, ...) self.points[#self.points + 1] = { n = select("#", ...), ... } end,
+    ClearAllPoints = function(self) self.points = {} end,
+    SetAllPoints = function(self, to) self.points = { { n = 1, all = to or self.parent or false } } end,
+    SetSize = function(self, w, h) self.w, self.h = w, h end,
+    SetWidth = function(self, w) self.w = w end,
+    SetHeight = function(self, h) self.h = h end,
+    SetShown = function(self, v) if v then self:Show() else self:Hide() end end,
+    SetTexture = function(self, t) self.texture, self.solid = t, nil end,
+    SetColorTexture = function(self, r, g, b, a) self.solid = { r, g, b, a or 1 } end,
+    SetVertexColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetTextColor = function(self, r, g, b, a) self.colour = { r, g, b, a or 1 } end,
+    SetAlpha = function(self, a) self.alpha = a end,
+    SetRotation = function(self, a) self.rotation = a end,
+    SetTexCoord = function(self, l, r, t, b) self.coord = { l, r, t, b } end,
+    AddMaskTexture = function(self, m) self.masks[#self.masks + 1] = m end,
+    SetFont = function(self, file, size) self.font, self.size = file, size; return true end,
+    SetJustifyH = function(self, j) self.justify = j end,
+    SetStartPoint = function(self, _, _, x, y) self.from = { x, y } end,
+    SetEndPoint = function(self, _, _, x, y) self.to = { x, y } end,
+    SetSnapToPixelGrid = function(self, v) self.snap = v end,
+    SetThickness = function(self, t) self.thick = t end,
+    SetClipsChildren = function(self, v) self.clips = v end,
+    GetEffectiveScale = function() return 1 end,
     RegisterEvent = function(self, e) self.heard[e] = true end,
     RegisterUnitEvent = function(self, e) self.heard[e] = true end,
     UnregisterEvent = function(self, e) self.heard[e] = nil end,
@@ -59,7 +94,7 @@ local function obj(name)
   }
   return setmetatable(o, { __index = function(_, k) return methods[k] or function() end end })
 end
-function CreateFrame(_, name) local f = obj(name); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+function CreateFrame(_, name, parent) local f = obj(name, "frame", parent); f.level = (parent and rawget(parent, "level") or 0) + 1; frames[#frames + 1] = f; if name then _G[name] = f end return f end
 UIParent, WorldFrame, GameTooltip, UIErrorsFrame = obj(), obj(), obj(), obj()
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) printed[#printed + 1] = tostring(text) end }
 standalone = false     -- whether the addon the part began as is loaded too
@@ -71,6 +106,14 @@ function hooksecurefunc(a, b, c)
 end
 function print(...) local t = {}; for i = 1, select("#", ...) do t[i] = tostring(select(i, ...)) end; printed[#printed + 1] = table.concat(t, " ") end
 function GetTime() return now end
+function GetCursorPosition() return 500, 400 end
+tipLines = {}         -- the tooltip's lines, since it was last given an owner
+GameTooltip.SetOwner = function() tipLines = {} end
+GameTooltip.AddLine = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.AddDoubleLine = function(_, a, b) tipLines[#tipLines + 1] = tostring(a) .. ": " .. tostring(b) end
+GameTooltip.SetText = function(_, t) tipLines[#tipLines + 1] = tostring(t) end
+GameTooltip.SetHyperlink = function(_, t) tipLines[#tipLines + 1] = t end
+function tipText() return table.concat(tipLines, "\n") end
 function InCombatLockdown() return combat end
 C_Timer = { After = function(d, f) timers[#timers + 1] = { at = now + d, f = f } end }
 C_CVar = { GetCVar = function(n) return cvars[n] end, SetCVar = function(n, v) cvars[n] = tostring(v) end }
@@ -142,7 +185,25 @@ function GetProfessions() return nil, nil, nil, 1 end
 function GetProfessionInfo() return "Fishing", 1, 300, 300, 0, 0, 356, 0 end
 function UnitLevel() return 60 end
 function UnitChannelInfo() return channel end
-function PlaySound() end
+-- the sounds playing: handle -> { kit, channel }; loops on until StopSound
+playing, lastHandle = {}, 0
+function PlaySound(kit, channel) lastHandle = lastHandle + 1; playing[lastHandle] = { kit, channel }; return true, lastHandle end
+-- the addon's own files, played once each; none is found while noFiles is set
+files, noFiles = {}, false
+function PlaySoundFile(path, channel)
+  if noFiles then return nil end
+  files[#files + 1] = { path = path, channel = channel, at = now }
+  lastHandle = lastHandle + 1
+  return true, lastHandle
+end
+function StopSound(h) playing[h] = nil end
+C_Sound = { IsPlaying = function(h) return playing[h] ~= nil end }
+-- the water heard now: its kits, joined
+function water()
+  local t = {}
+  for _, p in pairs(playing) do if p[2] == "Dialog" then t[#t + 1] = p[1] end end
+  return table.concat(t, ",")
+end
 function SetOverrideBinding(_, _, key, action) binding = action end
 function SetOverrideBindingClick(_, _, key, btn) binding = btn end
 function ClearOverrideBindings() binding = nil end
@@ -164,15 +225,16 @@ Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) ret
 SlashCmdList = {}
 
 -- driving it
-function advance(sec)
-  local steps = math.floor(sec / 0.1 + 0.5)
+function advance(sec, frame)        -- frame: how long each is, a tenth of a second if not said
+  frame = frame or 0.1
+  local steps = math.floor(sec / frame + 0.5)
   for _ = 1, steps do
-    now = now + 0.1
+    now = now + frame
     local due = {}
     for i = #timers, 1, -1 do if timers[i].at <= now then due[#due + 1] = table.remove(timers, i) end end
     table.sort(due, function(a, b) return a.at < b.at end)
     for _, t in ipairs(due) do t.f() end
-    for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end end
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f, frame) end end   -- the game leaves hidden ones be
   end
 end
 function fire(e, ...)
