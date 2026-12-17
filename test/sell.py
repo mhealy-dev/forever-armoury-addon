@@ -159,7 +159,7 @@ eq(#ah.sent, 0, "nothing is asked till the tab is opened or Check prices is clic
 eq(Sell.Check(true), 4, "four to ask")
 advance(0.2); eq(#ah.sent, 1, "the first at once"); advance(0.1); eq(#ah.sent, 1, "the next waits for its answer"); advance(0.2); eq(#ah.sent, 2, "and goes when it is in")
 advance(4)
-eq(#ah.sent, 4, "all four asked"); eq((Sell.Checking()), 0, "none waiting")
+eq(#ah.sent, 5, "all four asked, the silk twice: nothing came back for it"); eq((Sell.Checking()), 0, "none waiting")
 local plan = Sell.Plan()
 local ore = rowOf(plan, "Copper Ore")
 eq(ore.price, 139, "a copper under the lowest"); eq(ore.state, "post", "to post"); eq(ore.dep, 20 * 3, "its deposit, 24 hours: the third duration")
@@ -352,7 +352,8 @@ check((FA.SellBar("sell")).act:find("Yes, post 20 Copper Ore at 99c each: under 
 click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the first click only says yes")
 eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "then it is to post")
 ah.askAgain = true
-advance(0.3); click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the game asks again")
+click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the same flick of the wheel or double click is no second yes"); eq((FA.SellBar("sell")).on, false, "the button rests a moment")
+advance(0.6); click("ForeverArmourySellPost"); eq(#ah.posts, 0, "the game asks again")
 check((FA.SellBar("sell")).act:find("The game asks again. Confirm", 1, true), "the button says so")
 advance(0.3); click("ForeverArmourySellPost"); eq(#ah.posts, 1, "the next click confirms"); eq(ah.posts[1].price, 99, "at the price")
 ''',
@@ -366,7 +367,7 @@ Sell.AddList("Swords"); Sell.SetList(15215, 1); Sell.Set(1, "most", 1)
 openHouse(); FA.ShowSellTab(true); Sell.Check(false); advance(4)
 local sword = rowOf((Sell.Plan()), "Furious Falchion")
 eq(sword.e.count, 3, "three in the bags"); eq(sword.qty, 1, "one goes up"); eq(sword.state, "post", "to post")
-Sell.SetOnly("Swords")
+Sell.SetOnly("Swords"); FA.RefreshSell()
 click("ForeverArmourySellPost"); advance(1)
 eq(#ah.posts, 1, "one posted"); eq(ah.posts[1].qty, 1, "one sword")
 sword = rowOf((Sell.Plan()), "Furious Falchion")
@@ -399,7 +400,7 @@ ah.refuse = true
 click("ForeverArmourySellPost"); advance(0.5)
 eq(#ah.posts, 0, "turned down"); eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "offered again")
 ah.refuse = false
-Sell.Set(nil, "keep", 15)
+Sell.Set(nil, "keep", 15); FA.RefreshSell()
 click("ForeverArmourySellPost"); advance(0.5)
 eq(ah.posts[1].qty, 5, "five up, fifteen kept")
 Sell.Set(nil, "keep", 10)
@@ -919,7 +920,7 @@ owned = { { auctionID = 5, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix 
 """ + START + r"""
 Sell.AddList("Swords"); Sell.SetList(15215, 1); Sell.Set(1, "most", 1)
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2); Sell.Check(false); advance(4)
-Sell.SetOnly("Swords"); click("ForeverArmourySellPost"); advance(1)
+Sell.SetOnly("Swords"); FA.RefreshSell(); click("ForeverArmourySellPost"); advance(1)
 local sword = rowOf((Sell.Plan()), "Furious Falchion")
 eq(sword.up, 1, "one sword up"); eq(sword.state, "full", "the limit of one is met")
 -- it is cancelled: not up any more, whatever the last price check saw
@@ -1352,7 +1353,7 @@ eq((FA.SellBar("sell")).act, "Check prices first", "and the button says so")
 give(0, 3, 4306, 10); fire("BAG_UPDATE_DELAYED"); advance(30)
 eq(#ah.sent, 0, "nor does something new in the bags")
 ;(FA.SellBar("sell")).ask[3](); advance(5)
-eq(#ah.sent, 3, "Check prices, clicked, asks about each")
+eq(#ah.sent, 4, "Check prices, clicked, asks about each, and again about the one nobody seems to sell")
 eq(rowOf((Sell.Plan()), "Copper Ore").price, 139, "and they are priced")
 ''',
 
@@ -1468,7 +1469,7 @@ Sell.AddList("Two"); Sell.SetList(2770, 1); Sell.SetList(4306, 1)
 openHouse(); FA.ShowSellTab(true)
 local page = ForeverArmourySellTabPage
 local function list() local out = {}; for _, r in ipairs(FA.SellRows("sell")) do if r.item then out[#out + 1] = r.item.id end end return table.concat(out, " ") end
-local function asked(from) local out = {}; for i = from + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end return table.concat(out, " ") end
+local function asked(from) local out = {}; for i = from + 1, #ah.sent do if ah.sent[i].id ~= out[#out] then out[#out + 1] = ah.sent[i].id end end return table.concat(out, " ") end   -- one asked again at once counts once
 local function click(i) page.heads[i].scripts.OnClick() end
 eq(list(), "2770 2447 1210 4306 3299", "by name, junk last"); eq(page.heads[1].arrow.shown, true, "the arrow on Item"); eq(page.heads[2].arrow.shown, false, "and on no other")
 Sell.Check(true); advance(8); eq(asked(0), list(), "asked from the top down")
@@ -1571,6 +1572,171 @@ Sell.Check(true); advance(8); eq(#ah.sent, 4, "somebody else's answer is none");
 Sell.Check(true); advance(1); eq(#ah.batches, 2, "and no more this visit"); eq(#ah.sent, 6, "straight to one by one")
 -- a search the game drops is sent once more
 ah.dropSearch = 1; Sell.Check(true); advance(6); eq(#ah.sent, 9, "three for two items"); eq(Sell.Scanning(), nil, "and done")
+''',
+
+'an answer with nothing in it is not taken for nobody selling': r'''
+batch()
+give(0, 1, 4306, 10); give(0, 2, 15215, 1); give(0, 3, 2447, 5)
+market[4306] = { { price = 90000, qty = 9 } }; market[15215] = { { price = 900000, qty = 1 } }
+owned = { { auctionID = 1, itemKey = { itemID = 15215, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 950000, timeLeftSeconds = 40000 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+local real, n = C_AuctionHouse.GetNumItemSearchResults, 0
+C_AuctionHouse.GetNumItemSearchResults = function(k) n = n + 1; if ah.empty then return 0 end return real(k) end
+ah.empty = true
+Sell.Check(true); advance(12)
+eq(rowOf((Sell.Plan()), "Silk Cloth").price, 89999, "the silk is priced by the one request")
+eq(rowOf((Sell.Plan()), "Furious Falchion").state, "wait", "the sword was listed by the one request: an empty answer to its own search is not believed")
+eq(rowOf((Sell.Plan()), "Peacebloom").why, "No sellers: game's suggested price", "nothing in either: nobody sells it")
+eq(#Sell.Undercut() + #Sell.Fine(), 1, "the sword that is up"); eq(Sell.Fine()[1] and Sell.Fine()[1].standing, nil, "is not called the cheapest by it")
+ah.empty = false; Sell.Check(true); advance(6); eq(rowOf((Sell.Plan()), "Furious Falchion").price, 899999, "answered: priced")
+''',
+
+'with no such request, an empty answer is asked again once before it is believed': r'''
+give(0, 1, 4306, 10); market[4306] = { { price = 90000, qty = 9 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true)
+local real, drop = C_AuctionHouse.GetNumCommoditySearchResults, 1
+C_AuctionHouse.GetNumCommoditySearchResults = function(id) return ah.empty and 0 or real(id) end
+ah.empty = true; Sell.Check(true); advance(0.3); ah.empty = false; advance(2)
+eq(#ah.sent, 2, "asked twice"); eq(rowOf((Sell.Plan()), "Silk Cloth").price, 89999, "and priced under the seller there")
+''',
+
+'what changed and changed back between two scans is seen as it is': r'''
+batch()
+owned = { { auctionID = 1, itemKey = { itemID = 15215, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 50000, timeLeftSeconds = 40000 },
+  { auctionID = 2, itemKey = { itemID = 2565, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 9000, timeLeftSeconds = 40000 } }
+market[15215] = { { price = 50000, qty = 1, own = "me", auction = 1 }, { price = 60000, qty = 1 } }; market[2565] = { { price = 9000, qty = 1, own = "me", auction = 2 }, { price = 9900, qty = 1 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+FA.Ledger.CheckNow(); advance(0.8)
+-- the one request has been answered; somebody undercuts before the sword's own search is, and sells at once
+local was = market[15215]; market[15215] = { { price = 40000, qty = 1 }, was[1], was[2] }; advance(3)
+eq(#Sell.Undercut(), 1, "undercut, when it was searched"); market[15215] = was
+FA.Ledger.CheckNow(); advance(5); eq(#Sell.Undercut(), 0, "and not any more: Cancel is not offered for it")
+''',
+
+'a second click in the middle of a scan starts nothing over, and the two scans do not spoil each other': r'''
+batch()
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); give(0, 3, 15215, 1); give(0, 4, 2565, 1)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 900, qty = 50 } }; market[15215] = { { price = 60000, qty = 1 } }; market[2565] = { { price = 60000, qty = 1 } }
+market[765] = { { price = 100, qty = 5 }, { price = 300, qty = 5, own = "me", auction = 1 } }; market[4306] = { { price = 100, qty = 5 }, { price = 900, qty = 5, own = "me", auction = 2 } }
+local function auction(id, item, price) return { auctionID = id, itemKey = { itemID = item, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = price, timeLeftSeconds = 40000 } end
+owned = { auction(1, 765, 300), auction(2, 4306, 900) }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+Sell.Check(true); advance(0.4); Sell.Check(true); advance(5)
+eq(#ah.batches, 1, "one request"); eq(#ah.sent, 2, "the two weapons alone searched, once each")
+FA.Ledger.CheckNow(); advance(0.6); FA.Ledger.CheckNow(); Sell.Check(true); advance(6)
+eq(#ah.batches, 3, "one for each scan, however many clicks"); eq(#ah.sent, 2, "and nothing searched by itself that they settle")
+eq(#Sell.Undercut(), 2, "both undercut"); eq(Sell.Scanning(), nil, "over")
+''',
+
+'an auction just put up and not in the list of theirs yet is nobody else\'s': r'''
+batch()
+give(0, 1, 2770, 20); give(0, 2, 2447, 5); market[2770] = { { price = 200, qty = 9, own = "me", auction = 1 }, { price = 500, qty = 50 } }; market[2447] = { { price = 900, qty = 5 } }
+owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 9, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
+-- one more of the player's, cheaper: the game says it is made, its list of theirs is not in yet
+FA.Ledger.OnEvent("AUCTION_HOUSE_AUCTION_CREATED", 2)
+table.insert(market[2770], 1, { price = 150, qty = 3, own = "me", auction = 2 })
+Sell.Check(true); advance(5)
+eq(rowOf((Sell.Plan()), "Copper Ore").price, 150, "matched to the player's own, not put a copper under it")
+eq(#Sell.Undercut(), 0, "nor is their other auction called undercut by it")
+''',
+
+'a click acts on the row that is lit, never on the one after it': r'''
+items[2447].vendor = 1; items[2770].vendor = 1; items[765].vendor = 1
+give(0, 1, 2770, 20); give(0, 2, 2447, 10); give(0, 3, 765, 5)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 100, qty = 9 } }; market[765] = { { price = 90, qty = 9 } }
+''' + START + r'''
+local page
+local function lit() for _, f in ipairs(page.rows) do if f.shown and f.now.shown then return f.cells[1].text end end end
+local today = math.floor(time() / 86400)
+ForeverArmouryDB.ledger.prices[2447] = { [today - 1] = 9000, [today - 2] = 9000 }
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(6)
+page = ForeverArmourySellTabPage; page.IsMouseOver = function() return true end
+-- a wheel flicked: the question about the second is not answered while the first is going up
+for _ = 1, 5 do Sell.Post() end
+eq(#ah.posts + (ah.posts[1] and 0 or 1), 1, "one post"); eq(lit(), "Copper Ore x20", "the ore lit"); advance(1)
+eq(rowOf((Sell.Plan()), "Peacebloom").state, "ask", "still asked about"); eq(#ah.posts, 1, "the ore alone"); eq(lit(), "Peacebloom x10", "lit now")
+click("ForeverArmourySellPost"); advance(0.6); click("ForeverArmourySellPost")
+-- the mouse is down when the answer comes: the page still shows the second, so the click may not post the third
+mouseDown = true; advance(0.4); eq(lit(), "Peacebloom x10", "not drawn again under the press"); mouseDown = false; click("ForeverArmourySellPost")
+eq(#ah.posts, 2, "nothing posted by that click"); eq(lit(), "Silverleaf x5", "but the third is lit")
+page.bar.pass.scripts.OnClick(page.bar.pass); eq(rowOf((Sell.Plan()), "Silverleaf").state, "skip", "Skip skips the one that is lit")
+''',
+
+'a price that grew old while the page stood: the click draws it again and posts nothing': r'''
+items[2447].vendor = 1; items[2770].vendor = 1; items[765].vendor = 1
+give(0, 1, 2770, 20); give(0, 2, 2447, 10); give(0, 3, 765, 5)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 100, qty = 9 } }; market[765] = { { price = 90, qty = 9 } }
+''' + START + r'''
+local page
+local function lit() for _, f in ipairs(page.rows) do if f.shown and f.now.shown then return f.cells[1].text end end end
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(6); page = ForeverArmourySellTabPage
+Sell.Scan("c:2770").t = time() - 890; FA.RefreshSell(); eq(lit(), "Copper Ore x20", "the ore"); local was = FA.RefreshSell
+advance(20); click("ForeverArmourySellPost"); eq(#ah.posts, 0, "not the next item instead"); eq(lit(), "Peacebloom x10", "which is lit now")
+advance(0.3); click("ForeverArmourySellPost"); advance(0.5); eq(ah.posts[1].id, 2447, "and goes up at the next click")
+''',
+
+'Cancel takes down the auction that is lit, with the mouse down as the answer comes': r'''
+local function auction(id, item, price) return { auctionID = id, itemKey = { itemID = item, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = price, timeLeftSeconds = 40000 } end
+owned = { auction(1, 2447, 700), auction(2, 2770, 900) }
+market[2447] = { { price = 100, qty = 5 }, { price = 700, qty = 5, own = "me", auction = 1 } }; market[2770] = { { price = 100, qty = 5 }, { price = 900, qty = 5, own = "me", auction = 2 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1); DB.view = "undercut"; FA.Ledger.CheckNow(); advance(6); FA.RefreshSell()
+local page = ForeverArmourySellTabPage; page.IsMouseOver = function() return true end
+click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "one"); check(rawget(page.bar.pass, "go") == nil, "no Skip of the one after it meanwhile")
+mouseDown = true; advance(0.5); mouseDown = false; click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "still one"); advance(1); click("ForeverArmourySellPost"); eq(#ah.cancels, 2, "the second, once it is lit")
+''',
+
+'typing in a box and then choosing something else: what was typed goes where it was typed, and the choice stands': r'''
+items[2447].vendor = 1; items[2770].vendor = 1; items[765].vendor = 1
+give(0, 1, 2770, 20); give(0, 2, 2447, 10); give(0, 3, 765, 5)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 100, qty = 9 } }; market[765] = { { price = 90, qty = 9 } }
+''' + START + r'''
+openHouse(); FA.ShowSellTab(true); Sell.Set(nil, "cut", "amount"); Sell.Set(nil, "cutAmount", 5000); DB.view = "rule"; FA.RefreshSell()
+local p = ForeverArmourySellTabPage; local e = p.pool.edit[1]
+local function focus(on) e.focus = on end
+e.HasFocus = function() return e.focus == true end
+e.ClearFocus = function(self) if self.focus then self.focus, self.dropped = false, false; self.scripts.OnEditFocusLost(self) end end
+local function choose(drop, words) local d = p.pool.drop[drop]; d.scripts.OnClick(d); for _, w in ipairs(p.menu.words) do if w.shown and w.label.text == words then w.scripts.OnClick(w); return end end error("no " .. words) end
+focus(true); e.text = "70s"; choose(2, "1 copper"); e:ClearFocus()
+eq(DB.rule.cut, "one", "1 copper, as chosen"); eq(DB.rule.cutAmount, 7000, "and the amount typed is kept")
+Sell.Set(nil, "floor", "fixed"); Sell.Set(nil, "floorFixed", 5000); FA.RefreshSell()
+focus(true); choose(3, "Vendor price plus"); eq(DB.rule.floor, "vendor", "the floor chosen"); check(e.text ~= "50s", "the box is the new setting's: " .. tostring(e.text))
+focus(true); e.text = "20"; e:ClearFocus(); eq(DB.rule.floor, "vendor", "still"); eq(DB.rule.floorVendor, 20, "twenty percent")
+''',
+
+'a row stays where it is when the bags come down to what is kept, and what was said yes to is asked again next visit': r'''
+items[2447].vendor = 1; items[2770].vendor = 1; items[765].vendor = 1
+give(0, 1, 2770, 20); give(0, 2, 2447, 10); give(0, 3, 765, 5)
+market[2770] = { { price = 140, qty = 200 } }; market[2447] = { { price = 100, qty = 9 } }; market[765] = { { price = 90, qty = 9 } }
+''' + START + r'''
+local today = math.floor(time() / 86400); ForeverArmouryDB.ledger.prices[2770] = { [today - 1] = 9000, [today - 2] = 9000 }
+Sell.Set(nil, "keep", 4); bags[0][1].count = 5
+openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(6)
+local function names() local t = {}; for _, r in ipairs((Sell.Plan())) do t[#t + 1] = r.e.name .. " " .. r.state end return table.concat(t, ", ") end
+eq(names(), "Copper Ore ask, Peacebloom post, Silverleaf post", "three"); Sell.Post(); eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "yes said")
+bags[0][1].count = 4; fire("BAG_UPDATE_DELAYED"); eq(names(), "Copper Ore hold, Peacebloom post, Silverleaf post", "one used: the row stays")
+Sell.Set(nil, "keep", 4); eq(names(), "Peacebloom post, Silverleaf post", "the rule set anew: left out"); bags[0][1].count = 5
+closeHouse(); advance(30); openHouse(); FA.ShowSellTab(true); Sell.Check(true); advance(6)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "ask", "asked again")
+advance(1); Sell.Skip = nil; Sell.Post("c:2447"); advance(3); slash("sell off"); closeHouse(); advance(20); openHouse(); slash("sell on"); FA.ShowSellTab(true)
+for _, r in ipairs((Sell.Plan())) do eq(r.state, "wait", "a fresh visit, the part off while the last one ended: " .. r.e.name) end
+''',
+
+'what a vendor pays not known yet: nothing is posted or taken down on a floor that is not there': r'''
+give(0, 1, 2770, 20); items[2770].vendor = 300; market[2770] = { { price = 140, qty = 200 }, { price = 900, qty = 5, own = "me", auction = 2 } }
+owned = { { auctionID = 2, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 900, timeLeftSeconds = 40000 } }
+''' + START + r'''
+local real, unloaded = C_Item.GetItemInfo, true
+C_Item.GetItemInfo = function(x) if unloaded and tostring(x):find("2770") then return nil end return real(x) end
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1); Sell.Check(true); advance(5); FA.Ledger.CheckNow(); advance(5)
+eq(Sell.Plan()[1].hold, "Held: item still loading", "held"); eq(Sell.NextCancel(), nil, "nothing to cancel either")
+unloaded = false; advance(1.5); eq(Sell.Plan()[1].hold, "Held: lowest under your floor", "loaded: its floor holds it"); eq(Sell.Undercut()[1].why, "Left up: lowest under floor", "and the auction stays up")
 ''',
 
 'no more than the game allows in a minute': r'''

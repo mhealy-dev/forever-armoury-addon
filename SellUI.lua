@@ -418,17 +418,20 @@ function FA.SellBar(v)
     if sum.held > 0 then words[#words + 1] = sum.held .. " held" end
     if sum.wait > 0 then words[#words + 1] = sum.wait .. " not checked" end
     local act, on = Sell.NextText(rows)
+    local _, pending = Sell.Current(rows)
     local free = nx ~= nil and not Sell.Scanning()
     return { sum = table.concat(words, ", "), words = words, act = act, on = on, click = Sell.Post, n = sum.post, ask = checkWord(), stop = skipsWord(),
-      short = free and (nx.step == "ask" and "Yes, post it" or nx.step == "confirm" and "Confirm" or "Post") or act, skip = free and Sell.SkipNext or nil }
+      short = free and (pending and "Post" or nx.step == "ask" and "Yes, post it" or nx.step == "confirm" and "Confirm" or "Post") or act, skip = free and not pending and Sell.SkipNext or nil,
+      aim = pending and "pending" or nx and table.concat({ nx.row.e.key, nx.step, nx.row.price, nx.row.qty }, "|") or nil }
   elseif v == "undercut" then
     local rows = Sell.Undercut()
     local n = 0
     for _, row in ipairs(rows) do if row.cancel then n = n + 1 end end
     local act, on = Sell.CancelText(rows)
+    local at, pending = Sell.CurrentUp(rows)
     local free = n > 0 and not Sell.Scanning()
     return { sum = "", act = act, on = on, click = Sell.Cancel, n = n, ask = scanWord(), stop = skipsWord(),
-      short = free and "Cancel auction" or act, skip = free and Sell.SkipCancel or nil }
+      short = free and "Cancel auction" or act, skip = free and not pending and Sell.SkipCancel or nil, aim = pending and "pending" or at }
   end
   return { sum = "" }
 end
@@ -445,6 +448,11 @@ end
 --[[ The controls on the rows: kept by kind and used again at every redraw in the order they are drawn, so one under
      the mouse is never hidden between its press and its release. ]]
 local MAKE = { drop = L.Drop, tick = L.Tick, button = L.Button, edit = function(p) return L.Edit(p, 44) end, text = function(p) return L.Words(p, L.NUM, L.GREY) end }
+--[[ The box being typed in is done with: what it holds is kept before anything else changes, as the box may be
+     another setting's the moment after. ]]
+local function settleBoxes()
+  for _, e in ipairs(page and page.pool.edit or {}) do if e.HasFocus and e:HasFocus() == true then e:ClearFocus() end end
+end
 local taken = {}
 local function control(kind)
   local pool = page.pool[kind]
@@ -490,7 +498,7 @@ local function drawParts(parts, y, h)
       place(d, x, y, h, 25); x = x + d.w + 8
     elseif p.t == "button" or p.t == "tick" then
       local b = control(p.t)
-      b:Say(p.label, p.t == "button" or p.on); b:SetScript("OnClick", p.click)
+      b:Say(p.label, p.t == "button" or p.on); b:SetScript("OnClick", function(...) settleBoxes(); p.click(...) end)
       place(b, x, y, h, p.t == "button" and 22 or 20); x = x + b.w + 8
     elseif mine and p.t == "edit" then
       local e = control("edit")
@@ -559,6 +567,17 @@ local function drawHeads(v, rows, width)
   end
 end
 
+--[[ A click of the bar's button acts on the row that is lit, and on no other. What is next may have changed since the
+     page was drawn (the answer to the last post came while the mouse was down, a price grew old): then the page is
+     drawn as things are now, and the next click is for what it shows. ]]
+local aims = {}
+local function aimed(v, act)
+  if not act then return nil end
+  return function()
+    if view() == v and FA.SellBar(v).aim ~= aims[v] then FA.RefreshSell(); return nil end
+    return act()
+  end
+end
 local function drawBar(v, b)
   local bar = page.bar
   bar.purse:Set(GetMoney and GetMoney() or 0, 152)
@@ -567,10 +586,10 @@ local function drawBar(v, b)
     x:SetShown(on)
     if on then x:ClearAllPoints(); x:SetPoint("RIGHT", -right, 0); right = right + x.w + 4 end
   end
-  bar.act.go = b.click   -- a click always asks: what it may do is settled then, not by how the button was last drawn
+  bar.act.go = aimed(v, b.click)
   if b.act then bar.act:Say(b.short, b.on, 158) end
   put(bar.act, b.act ~= nil)
-  bar.pass.go = b.skip
+  bar.pass.go = b.skip and aimed(v, b.skip)
   bar.pass:Say("Skip", b.skip ~= nil)
   put(bar.pass, b.act ~= nil)
   if b.ask then bar.ask.go = b.ask[3]; bar.ask:Say(b.ask[1], true, 112) end
@@ -650,12 +669,13 @@ end
      page turns to the list the row acted on is in. With no Cancel key it clicks the button of the page that is up. ]]
 local function pressPost()
   local cancel = view() == "undercut" and Sell.CancelKey() == nil
-  local did = pressKey(cancel and Sell.Cancel or Sell.Post, cancel)
+  local did = pressKey(aimed(cancel and "undercut" or "sell", cancel and Sell.Cancel or Sell.Post), cancel)
   if did ~= false and not cancel and view() ~= "sell" then setView("sell"); FA.RefreshSell() end
 end
 local function pressCancel(key)
   local did
-  if key then did = pressKey(Sell.Cancel, true) else did = Sell.Cancel() end
+  local act = aimed("undercut", Sell.Cancel)
+  if key then did = pressKey(act, true) else did = act() end
   if did ~= false and view() ~= "undercut" then setView("undercut") end
   FA.RefreshSell()
 end
@@ -684,6 +704,7 @@ local function refresh(auto)
     local n = bars[b.key] and bars[b.key].n or 0
     b:Say(b.name .. (n > 0 and (" (" .. n .. ")") or ""), b.key == v)
   end
+  aims[v] = bars[v] and bars[v].aim
   local rows = FA.SellRows(v)
   local width, viewH = viewSize()
   drawHeads(v, rows, width)
@@ -702,7 +723,7 @@ local function refresh(auto)
     f.lit = r.kind == "cells" and not r.example or nil
     if r.act then   -- a line's own button does what it does; the line itself is only read
       local b = control("button")
-      b:Say(r.act, true, 100); b:SetScript("OnClick", r.click)
+      b:Say(r.act, true, 100); b:SetScript("OnClick", function(...) settleBoxes(); r.click(...) end)
       place(b, width - 108, y, h, 22)
       f.click = nil
     end
@@ -728,11 +749,20 @@ local function refresh(auto)
   drawBar(v, bars[v] or FA.SellBar(v))
 end
 FA.RefreshSell = refresh
+local function roll(to)   -- the list moved, nothing on it drawn again
+  local _, viewH = viewSize()
+  page.menu:Hide()
+  scroll = math.max(0, math.min(to, (page.total or 0) - viewH))
+  page.content:ClearAllPoints()
+  page.content:SetPoint("TOPLEFT", 0, scroll)
+  page.bars:Set(scroll, page.total or 0, viewH)
+end
 
 --[[ A list that drops from a word or a row: a word a choice, the one in force lit; a click picks it and shuts the
      list, and so does anything else that redraws the page. ]]
 function FA.SellMenu(anchor, entries, pick)
   if not page then return end
+  settleBoxes()
   local menu = page.menu
   if menu:IsShown() == true and menu.anchor == anchor then menu:Hide(); return end
   local widest = 0
@@ -744,7 +774,7 @@ function FA.SellMenu(anchor, entries, pick)
       menu.words[i] = b
     end
     b:Say(e[2], e[3])
-    b:SetScript("OnClick", function() menu:Hide(); pick(e[1]); refresh() end)
+    b:SetScript("OnClick", function() settleBoxes(); menu:Hide(); pick(e[1]); refresh() end)
     b:Show()
     widest = math.max(widest, b.w)
   end
@@ -863,8 +893,7 @@ function FA.HookSellTab()
         pressPost()
         return
       end
-      scroll = math.max(0, scroll - delta * L.ROW * 2)
-      refresh()
+      roll(scroll - delta * L.ROW * 2)
     end)
     -- while a key is being chosen: the next key pressed is it
     local catch = CreateFrame("Frame", nil, p)
@@ -902,7 +931,7 @@ function FA.HookSellTab()
     for _, v in ipairs(VIEWS) do
       local b = L.Tab(tabs)
       b.key, b.name = v[1], v[2]
-      b:SetScript("OnClick", function() setView(v[1]); refresh() end)
+      b:SetScript("OnClick", function() settleBoxes(); setView(v[1]); refresh() end)
       p.views[#p.views + 1] = b
       if not v.right then
         if prev then b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", 1, 0) else b:SetPoint("BOTTOMLEFT", 58, 0) end
@@ -938,7 +967,7 @@ function FA.HookSellTab()
     p.content = CreateFrame("Frame", nil, p.view)
     p.content:SetPoint("TOPLEFT", 0, 0)
     p.rows, p.pool = {}, { drop = {}, tick = {}, button = {}, edit = {}, text = {} }
-    p.bars = L.Scroll(p, function(to) scroll = math.max(0, to); refresh() end)
+    p.bars = L.Scroll(p, function(to) roll(to) end)
     p.bars:SetPoint("TOPRIGHT", -5, -TOP - HEAD_H - 2)
     p.bars:SetPoint("BOTTOMRIGHT", -5, FOOT + 2)
 

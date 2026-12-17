@@ -348,7 +348,7 @@ function L.Row(parent)
   for i = 1, #L.COLS + 1 do f.cells[i] = L.Words(f, L.NUM) end
   f.left, f.right = L.Words(f, "GameFontNormalSmall", L.GOLD), L.Words(f, "GameFontHighlightSmall", L.GREY)
   f.right:SetJustifyH("RIGHT")
-  f:SetScript("OnMouseUp", function(self, button) if self.click then self.click(button) end end)
+  f:SetScript("OnMouseUp", function(self, button, inside) if self.click and inside ~= false then self.click(button) end end)   -- let go off the row: no click
   f:SetScript("OnEnter", function(self)
     if rawget(self, "lit") then self.glow:Show() end
     -- said in full under the pointer: what the line had no room for, and why a row stands as it does

@@ -5870,6 +5870,8 @@ class LedgerAuctions(unittest.TestCase):
         L.run("EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
         self.assertEqual((L.eval("AUC().low"), L.eval("select(2, FA.Ledger.Standing(AUC()))")), (850000, 50000))
         L.run("RESULTS[2244] = {}; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
+        self.assertEqual(L.eval("(FA.Ledger.Standing(AUC()))"), "undercut")           # nothing at all, with the character's own up: no answer
+        L.run("RESULTS[2244] = { { buyoutAmount = 900000, quantity = 1, containsOwnerItem = true, totalNumberOfOwners = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
         self.assertEqual(L.eval("FA.Ledger.Standing(AUC())"), "cheapest")
 
     def test_switched_off_the_windows_are_still_followed_and_the_checks_stop(self):

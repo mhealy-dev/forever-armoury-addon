@@ -35,7 +35,8 @@ FA.Sell = Sell
 local Ledger = FA.Ledger
 
 Sell.GAP = 0.1          -- how often a check looks whether the answer is in, and the next search can go
-Sell.WAIT = 4           -- a search unanswered this long was dropped: it is sent once more
+Sell.THINK = 0.5        -- after a yes to a price far under the usual: the same flick of the wheel doesn't post it too
+Sell.ANSWER = 4           -- a search unanswered this long was dropped: it is sent once more
 Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.OLD = 900          -- a price checked longer ago than this is not acted on: not posted under, not cancelled for
@@ -463,6 +464,7 @@ function Sell.Set(list, field, value)
   local l = list and data().lists[list]
   if list and not l then return false end
   if l then l.rule[field] = value else data().rule[field] = value end
+  if field == "keep" then Sell.rulesChanged = true end
   return true
 end
 --[[ A list's rule back to the main one. ]]
@@ -542,7 +544,7 @@ end
 local have, scans = {}, {}
 local queue, chain, running, total = {}, 0, false, 0
 local out                -- the search that is out: { key, id, till, again = it is the second try }
-local began, size = 0, 0 -- the check under way: when it began, of how many items
+local began, size, since, swept = 0, 0, 0, false -- the check under way: when it began (and by the clock), of how many items, its one request made
 local posted, confirmed, cancelled = {}, {}, {}
 local gone = {}   -- auctions the game has said are cancelled
 local asks = {}   -- cancels the game has yet to answer: auction id -> { at, name, seen = when its list still had it, quiet }
@@ -564,7 +566,7 @@ local function newVisit()
   seat, kept, away, last, shownAt, seats = {}, {}, {}, {}, {}, 0
   upSeat, upOrder, upRec, upLeft, cancelling = {}, {}, {}, {}, nil
   passed, passedUp, have, sorted = {}, {}, {}, {}
-  out = nil
+  confirmed, out = {}, nil
 end
 local function seated(list)   -- the list in its order: each in its place, the new ones after them
   local here = {}
@@ -687,6 +689,17 @@ function Sell.ReadBags()
   return list
 end
 function Sell.Have() return have end
+--[[ What a vendor pays for an item, or nil while the game has yet to load it: not known is not "nothing", and a price
+     worked out without it would have no floor under it. The page is looked at again till it is known. ]]
+local loading = false
+local function vendorOf(what)
+  local vendor = tonumber((select(11, itemInfo(what))))
+  if vendor == nil and not loading and C_Timer and C_Timer.After then
+    loading = true
+    C_Timer.After(1, function() loading = false; if houseOpen() and FA.PartOn("sell") then redraw() end end)
+  end
+  return vendor
+end
 --[[ The player puts a page's list in another order, by a click on a heading: keys are its rows' (item keys on the Sell
      page, auction ids on Undercut) as they are to stand. They share out the places they had among them, so what the
      page isn't showing keeps its own; after it every row stays put again, and a check under way goes on in the new order. ]]
@@ -782,20 +795,22 @@ function Sell.Plan()
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
     if row.checked then
-      local p = Sell.Price(rule, facts)
+      if e.vendor == nil then e.vendor = vendorOf(e.link or e.id); facts.vendor = e.vendor end
+      local p = e.vendor == nil and { hold = "Held: item still loading" } or Sell.Price(rule, facts)
       row.price, row.why, row.hold, row.ask, row.floor = p.price, p.why, p.hold, p.ask, p.floor
       row.low = facts.low
     end
     local up = was ~= nil and (away[e.key] or posted[e.key] or spare <= 0)   -- put up this visit, with nothing more of it to post
     local cut = not up and not away[e.key] and skipped(row)
     if Sell.Out(e) then if not away[e.key] then out = out + 1 end
-    elseif not up and not away[e.key] and (spare <= 0 or (cut and shownAt[e.key] ~= rulesNow)) then out = out + 1
+    elseif not up and not away[e.key] and (spare <= 0 or cut) and shownAt[e.key] ~= rulesNow then out = out + 1
     else
       if up then   -- as it was put up
         row.state, row.qty, row.price, row.low, row.dep, row.checked = "sent", was.qty, was.price, was.low, was.dep, true
       elseif away[e.key] then row.state, row.price, row.low = "gone", nil, nil
       elseif passed[e.key] then row.state = "skip"
       elseif full then row.state = "full"
+      elseif spare <= 0 and not posted[e.key] then row.state, row.hold = "hold", "Held: kept in your bags"   -- listed already: it stays where it is
       elseif posted[e.key] then row.state = "sent"
       elseif cut then row.state, row.hold = "hold", "Held: left out by your rules"   -- its price, just found, says so: it was listed, and stays
       elseif rule.tries > 0 and (runs[runKey(e)] or 0) >= rule.tries then   -- run out unsold too often: posted no more
@@ -850,6 +865,7 @@ local function send(e)   -- true: the character's own auctions as rows of their 
     pcall(AH.SendSearchQuery, e.k, sorts(), true)
   end
 end
+local function oneOf(e) return e.id .. ":" .. (not e.commodity and e.k and e.k.itemSuffix or 0) end   -- as the Ledger names an item and version
 local function step(mine)
   if mine ~= chain then return end
   local AH = C_AuctionHouse
@@ -864,11 +880,24 @@ local function step(mine)
     out = nil
     if not was.again then table.insert(queue, 1, was.key); queue.again = was.key end
   end
+  if not swept and not Ledger.Sweeping() then   -- all of them at once first
+    swept = true
+    local waiting, keys, had = {}, {}, {}
+    for _, key in ipairs(queue) do waiting[key] = true end
+    for _, e in ipairs(have) do
+      local one = oneOf(e)
+      if waiting[e.key] and not had[one] then
+        had[one] = true
+        keys[#keys + 1] = e.k or (AH.MakeItemKey and AH.MakeItemKey(e.id)) or { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+      end
+    end
+    Ledger.Sweep(keys, sorts())
+  end
   if not out and #queue > 0 and not Ledger.Sweeping() and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
     local key = table.remove(queue, 1)
     for _, e in ipairs(have) do
       if e.key == key then
-        out = { key = key, id = e.id, till = now() + Sell.WAIT, again = queue.again == key }
+        out = { key = key, id = e.id, till = now() + Sell.ANSWER, again = queue.again == key }
         Ledger.NoteSend()
         send(e)
         break
@@ -880,19 +909,38 @@ local function step(mine)
 end
 --[[ An answer has come: the search that was out is done with, and what it answered needs no search of its own. ]]
 local function came(id, keys)
-  if out and out.id == id then out = nil end
+  if out and out.id == id then out, queue.again = nil, nil end
   for i = #queue, 1, -1 do if keys[queue[i]] then table.remove(queue, i) end end
+end
+--[[ An item's search has come back with nothing in it. The game gives such answers now and then for an item that is
+     there, and one believed would have it posted at its usual price whatever the others ask. It stands for nobody
+     selling when the request for many left the item out as well, or when it comes twice; never for an item that request
+     had. One that nobody here asked for says nothing. ]]
+local function nothing(id)
+  if not (out and out.id == id) then return false end
+  local was, listed = out, nil
+  for _, e in ipairs(have) do
+    if e.id == id then
+      local l = Ledger.Listed(oneOf(e))
+      if l or listed == nil then listed = l end
+    end
+  end
+  if listed == false or (listed == nil and was.again) then return true end
+  out = nil
+  if not was.again then table.insert(queue, 1, was.key); queue.again = was.key end
+  return false
 end
 --[[ The answer to one request for many items (Ledger.Sweep): by "id:suffix", { low, qty = how many are for sale, mine }.
      What it settles is priced and taken off the check; the rest are searched one by one. ]]
 function Sell.Settle(lines)
   local ledger, done = FA.PartOn("ledger"), {}
+  local unlisted = Ledger.Unlisted()
   for _, e in ipairs(have) do
-    local one = e.id .. ":" .. (not e.commodity and e.k and e.k.itemSuffix or 0)
+    local one = oneOf(e)
     local f, scan = lines[one], scans[e.key]
     local same = f and Ledger.Unchanged(one, f)
     if same and scan and not scan.brief and scan.t >= same then scan.t, done[e.key] = time(), true
-    elseif f and e.commodity and (Sell.Rule(e.id).bait or 1) <= 1 and not Ledger.AltHas(e.id) and (ledger or not f.mine) then
+    elseif f and e.commodity and (Sell.Rule(e.id).bait or 1) <= 1 and not Ledger.AltHas(e.id) and ((ledger and not unlisted) or not f.mine) then
       local rows, mine, qty, low = {}, {}, 0, nil
       if f.mine then mine, qty, low = Ledger.Mine(one) end
       for _, rec in ipairs(mine) do rows[#rows + 1] = { price = rec.price, qty = Ledger.Left(rec), own = "me", n = Ledger.Left(rec), a = rec.a } end
@@ -913,10 +961,11 @@ function Sell.Check(all)
   if not (houseOpen() and C_Timer and C_Timer.After and C_AuctionHouse and C_AuctionHouse.SendSearchQuery) then return 0 end
   local waiting = {}
   for _, key in ipairs(queue) do waiting[key] = true end
+  if out then waiting[out.key] = true end
   local only = Sell.Only()
   for _, e in ipairs(have) do
     local scan = scans[e.key]
-    if not waiting[e.key] and shownIn(e.id, only) and not Sell.Out(e) and (all or not scan or time() - scan.t >= Sell.FRESH) then
+    if not waiting[e.key] and shownIn(e.id, only) and not Sell.Out(e) and ((all and not (running and scan and scan.t >= since)) or not scan or time() - scan.t >= Sell.FRESH) then
       queue[#queue + 1] = e.key
       waiting[e.key] = true
     end
@@ -924,16 +973,8 @@ function Sell.Check(all)
   total = running and math.max(total, #queue) or #queue
   if not running and #queue > 0 then
     running, began, size, out, queue.again = true, now(), #queue, nil, nil
+    since, swept = time(), false
     local mine = chain
-    local keys, had = {}, {}
-    for _, e in ipairs(have) do
-      local one = e.id .. ":" .. (not e.commodity and e.k and e.k.itemSuffix or 0)
-      if waiting[e.key] and not had[one] then
-        had[one] = true
-        keys[#keys + 1] = e.k or (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.id)) or { itemID = e.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
-      end
-    end
-    Ledger.Sweep(keys, sorts())
     C_Timer.After(0, function() step(mine) end)
   end
   return #queue
@@ -949,6 +990,7 @@ local function feed(id, rows)   -- the day's lowest of somebody else's, for the 
 end
 function Sell.CommodityResults(id)
   local AH = C_AuctionHouse
+  if (AH.GetNumCommoditySearchResults(id) or 0) == 0 and not nothing(id) then return end
   local rows = {}
   for i = 1, AH.GetNumCommoditySearchResults(id) or 0 do
     local r = AH.GetCommoditySearchResultInfo(id, i)
@@ -971,6 +1013,7 @@ function Sell.CommodityResults(id)
 end
 function Sell.ItemResults(key)
   local AH = C_AuctionHouse
+  if (AH.GetNumItemSearchResults(key) or 0) == 0 and not nothing(key.itemID) then return end
   local every = (key.itemSuffix or 0) == 0 and (key.itemLevel or 0) == 0   -- a search of every version of the item
   local by, done = {}, {}
   for i = 1, AH.GetNumItemSearchResults(key) or 0 do
@@ -1069,8 +1112,8 @@ function Sell.NextText(rows)
   end
   local e, row = n.row.e, n.row
   local what = (row.qty > 1 and (row.qty .. " ") or "") .. e.name .. " at " .. Sell.Money(row.price) .. (row.qty > 1 and " each" or "")
-  if n.step == "ask" then return "Yes, post " .. what .. ": under " .. pct(row.rule.ask) .. " of its usual " .. Sell.Money(e.usual), true end
-  if n.step == "confirm" then return "The game asks again. Confirm " .. what, true end
+  if n.step == "ask" then return "Yes, post " .. what .. ": under " .. pct(row.rule.ask) .. " of its usual " .. Sell.Money(e.usual), not waiting() end
+  if n.step == "confirm" then return "The game asks again. Confirm " .. what, not waiting() end
   return "Post " .. what, not waiting()
 end
 --[[ A click of Post, or of an item's row (key: that item's). True when something was asked of the game or settled. ]]
@@ -1080,8 +1123,8 @@ function Sell.Post(key)
   local n = Sell.Next(nil, type(key) == "string" and key or nil)
   if not n then return false end
   local row, e = n.row, n.row.e
-  if n.step == "ask" then confirmed[e.key] = row.price; redraw(); return true end
-  if waiting() then return false end
+  if waiting() then return false end   -- the question too: it isn't answered by a click meant for the post before it
+  if n.step == "ask" then confirmed[e.key], waitTill = row.price, now() + Sell.THINK; redraw(); return true end
   local loc = location(e.bag, e.slot)
   if not loc then return false end
   local hours, ok, need = row.rule.hours, nil, nil
@@ -1173,9 +1216,9 @@ function Sell.Undercut()
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
         local rule = Sell.Rule(rec.id)
-        local vendor = tonumber((select(11, itemInfo(rec.id))))
-        local p = Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
-        if p.hold then row.why = "Left up: lowest under floor"
+        local vendor = vendorOf(rec.id)
+        local p = vendor == nil and { loading = true, hold = "" } or Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
+        if p.hold then row.why = p.loading and "Left up: item still loading" or "Left up: lowest under floor"
         else row.cancel, row.why, row.price = true, later and "Matched by a later seller" or ("Undercut by " .. Sell.Money(by)), p.price end
       end
       if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped" end
@@ -1416,7 +1459,7 @@ Sell.EVENTS = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYE
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" }
 function Sell.OnEvent(event, a)
   if not FA.PartOn("sell") then
-    if event == "AUCTION_HOUSE_SHOW" then isOpen = true elseif event == "AUCTION_HOUSE_CLOSED" then isOpen = false end
+    if event == "AUCTION_HOUSE_SHOW" then isOpen = true elseif event == "AUCTION_HOUSE_CLOSED" then isOpen, scans = false, {}; newVisit() end
     return
   end
   if event == "AUCTION_HOUSE_SHOW" then
@@ -1489,7 +1532,7 @@ function Sell.Sync()
     if type(AuctionHouseFrame) == "table" then Sell.Hook() end
     if FA.HookSellTab then FA.HookSellTab() end
   else
-    queue, total, running, chain, gameAsks = {}, 0, false, chain + 1, nil
+    queue, total, running, chain, gameAsks, out = {}, 0, false, chain + 1, nil, nil
     if FA.HookSellTab then FA.HookSellTab() end   -- its tab, if there is one, is put away
   end
   redraw()
