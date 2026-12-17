@@ -45,7 +45,7 @@ local function mix(a, b, t) return a + (b - a) * t end
 local function clamp(v) return math.max(0, math.min(1, v)) end
 local function smooth(v) v = clamp(v); return v * v * (3 - 2 * v) end
 -- how much of the way to go in dt, the same at any frame rate; and up and down again, slow at both ends
-local function soft(dt, rate) return 1 - math.exp(-dt * rate) end
+local soft = FA.Waterline.Soft
 local function hump(x) local v = math.sin(clamp(x) * math.pi); return v * v end
 
 ------------------------------------------------------------------------
@@ -581,23 +581,8 @@ local function figure(f, tex, o)
   -- Cookie's Stirring Rod, from the hand to its tip, its knob past the hand
   local rod = tex("rod", "BORDER", 3)
   rod:SetVertexColor(0.93, 0.73, 0.36); rod:Hide(); FA.Waterline.Free(rod)
-  -- Going over to something else: where a hand was is left behind little by little, not at once.
-  local was, off, turned, left = {}, {}, false, 1
-  -- an elbow (1, 2) or a knee (3, 4), from the shoulder or the hip: it swings over to its other side, not at once
-  local bends = { {}, {}, {}, {} }
-  local function swing(i, x, y, dt)
-    local b = bends[i]
-    local dx, dy = x - (b[1] or x), y - (b[2] or y)
-    local go = math.min(1, 90 * dt / math.max(0.01, math.sqrt(dx * dx + dy * dy)))
-    b[1], b[2] = (b[1] or x) + dx * go, (b[2] or y) + dy * go
-    return b[1], b[2]
-  end
-  local function glide(i, v)
-    if turned and was[i] then off[i] = was[i] - v end
-    v = v + (off[i] or 0) * left
-    was[i] = v
-    return v
-  end
+  local glide, turn = FA.Waterline.Glide()
+  local swing = FA.Waterline.Swing()
   local function holdRod(x, y, tipX, tipY)
     local ax, ay = at(x, y)
     local bx, by = at(tipX, tipY)
@@ -642,8 +627,8 @@ local function figure(f, tex, o)
   function a.move(t, dt, stage, q, glow, shout)
     local hasRod = FA.Waterline.rod() and true or false
     local doing = stage .. (hasRod and "+" or "") .. (a.oven and "o" or "")
-    turned = doing ~= a.doing
-    a.doing, left = doing, turned and 1 or left * math.exp(-dt * 8)
+    turn(doing ~= a.doing, dt)
+    a.doing = doing
     if stage ~= stage0 then stage0, since0 = stage, t end
     local at0 = t - since0
     local to, rate = POSES[shout and stage == "cook" and "extra" or stage], soft(dt, 7)

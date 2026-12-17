@@ -1287,6 +1287,49 @@ click(lane("Winter Squid")); check(log() == "3713x4", "what never came can be bo
 goods[2][4], goods[3][4] = 1, 0; fire("MERCHANT_UPDATE"); check(shown("F: Buy x5"), "no more than the vendor has")
 fire("MERCHANT_CLOSED"); advance(0.3); check(not shown("Buy"), "away from the vendor again")
 """,
+"the water moves a little every frame, and nothing in it jumps": r"""
+inv[16] = 900; math.randomseed(4); bags[0][1] = 6532
+""" + WATER + r"""
+catch(6358, 3); advance(3)
+local rings = {}; for i, k in ipairs(kids) do if k.parent == W and tostring(rawget(k, "texture")):find("ripple") then rings[#rings + 1] = k end end
+local function where()
+  local at = {}
+  for i, k in ipairs(kids) do
+    if k.parent == W and k.shown and k.alpha > 0.2 then
+      if k.kind == "line" and rawget(k, "from") then at[i] = { k.from[1], k.from[2] }; at[-i] = { k.to[1], k.to[2] }
+      elseif k.kind == "texture" and #k.points == 1 and k.points[1].n == 5 then at[i] = { k.points[1][4], k.points[1][5] } end
+    end
+  end
+  return at
+end
+-- at 240 frames a second even the throw moves the rod's tip no more than this: what is more is a jump
+local last, size = where(), {}
+local function play(sec, what)
+  for i = 1, sec * 240 do
+    advance(1 / 240, 1 / 240)
+    local at, moved = where(), false
+    for k, p in pairs(at) do
+      local q = last[k]
+      local d = q and math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) or 0
+      if d > 0 then moved = true; check(kids[math.abs(k)].snap == false, "not held to whole pixels: " .. tostring(kids[math.abs(k)].texture)) end
+      check(d < 5.6, what .. ": a jump of " .. d .. " " .. tostring(kids[math.abs(k)].texture))
+    end
+    check(moved, what .. ": a frame like the one before")
+    for j, r in ipairs(rings) do
+      local by = r.shown and size[j] and r.w - size[j] or 0
+      check(math.abs(by) < 1 or by < -15, what .. ": a ring spreads, and begins again: " .. by)
+      size[j] = r.shown and r.w or nil
+    end
+    last = at
+  end
+end
+local function cast(sec) channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); play(sec, "cast") end
+local function pull(sec) channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); play(sec, "reel") end
+play(3, "idle"); cast(3); pull(2); cast(2); pull(0.3); cast(0.5); pull(2)
+press("ForeverArmouryFishingLure"); play(3, "lure")
+buffList = { { name = "Food", expires = GetTime() + 30 } }; fire("UNIT_AURA", "player"); play(5, "a meal")
+buffList = {}; fire("UNIT_AURA", "player"); play(3, "up again")
+""",
 "the camp moves a little every frame, and nothing in it jumps": r"""
 inv[16] = 900; math.randomseed(4)
 """ + CAMP + r"""

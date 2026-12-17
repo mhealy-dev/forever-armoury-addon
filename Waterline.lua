@@ -130,6 +130,32 @@ local function reach(x0, y0, x1, y1, len)     -- no further than the arm is long
 end
 Waterline.Joint, Waterline.Reach = joint, reach
 
+-- How much of the way to go in dt, the same at any frame rate.
+local function soft(dt, rate) return 1 - math.exp(-dt * rate) end
+Waterline.Soft = soft
+--[[ Going over to something else: where a thing was is left behind little by little, not at once. Each frame: turn(whether it
+     is something else now, dt), then glide(i, v) for every thing i, v being where it should be; it gives where it is. ]]
+function Waterline.Glide()
+  local was, off, turned, left = {}, {}, false, 1
+  return function(i, v)
+    if turned and was[i] then off[i] = was[i] - v end
+    v = v + (off[i] or 0) * left
+    was[i] = v
+    return v
+  end, function(now, dt) turned, left = now, now and 1 or left * math.exp(-dt * 8) end
+end
+-- An elbow (1, 2) or a knee (3, 4), from the shoulder or the hip: it swings over to its other side, not at once.
+function Waterline.Swing()
+  local bends = { {}, {}, {}, {} }
+  return function(i, x, y, dt, speed)
+    local b = bends[i]
+    local dx, dy = x - (b[1] or x), y - (b[2] or y)
+    local go = math.min(1, (speed or 90) * dt / math.max(0.01, math.sqrt(dx * dx + dy * dy)))
+    b[1], b[2] = (b[1] or x) + dx * go, (b[2] or y) + dy * go
+    return b[1], b[2]
+  end
+end
+
 --[[ What the figure wears, here and at the campfire: a hat and boots while you wear ones that add to Fishing.
      Waterline.worn() says which: hat, boots (Fishing.lua's). The figure looks to the left. ]]
 Waterline.worn = function() return false, false end
@@ -178,7 +204,7 @@ local POSES = {                       -- hand x, y, rod, lean, knees
   lure = { 8, 18, 79, 1, 1 },       -- the rod in the crook of one arm, the line's end in the other hand
   eat = { 6, 12, 62, -1, 13.6 },      -- sat on the jetty, the rod across the knees
 }
-local RATE = { idle = 7, back = 15, throw = 30, wait = 8, reel = 13, lure = 7, eat = 5 }      -- how fast each is taken up
+local RATE = { idle = 7, back = 15, throw = 20, wait = 8, reel = 13, lure = 7, eat = 5 }      -- how fast each is taken up
 -- What is done now and then while nothing else is, one at a time: how long it takes, and when.
 local HABITS = {
   { "scratch", 2.4 }, { "look", 3.0 }, { "step", 1.1 }, { "tap", 2.2 }, { "nod", 1.8 },
@@ -187,11 +213,15 @@ local HABITS = {
 local function angler(f, tex, o)
   local k, fx, deck = o.k, o.x, o.deck
   local a, pose, n = { tipX = fx, tipY = deck }, { unpack(POSES.idle) }, 0
+  local aim = { unpack(POSES.idle) }                     -- what the pose follows: so it sets off softly too
+  local glide, turn = Waterline.Glide()
+  local swing, hadPole = Waterline.Swing(), nil
   local feet = { -4, 4.5 }
   local own, ownLook = tex("disc", "BORDER", 1), nil     -- a pole with its own look, in place of the plain line; his hands are over it
   own:SetSize(46 * k, 11.5 * k); own:Hide()
   local dab = tex("disc", "BORDER", 3)                   -- what the free hand holds: the lure, or a bite to eat
   dab:Hide()
+  Waterline.Free(own, dab)
   local doing, since0 = nil, 0
   local breathing, effort = math.random() * 6, 0         -- where in a breath; out of breath, 1 to 0
   local habit, began, ease, pause, stepTo = nil, 0, 0, 2, nil
@@ -207,7 +237,7 @@ local function angler(f, tex, o)
   plank:SetVertexColor(INK[1], INK[2], INK[3])
   local head = tex("disc", "BORDER", 2)
   local dress = Waterline.Dress(f, tex, k)
-  head:SetSize(10 * k, 10 * k); head:SetVertexColor(INK[1], INK[2], INK[3])
+  head:SetSize(10 * k, 10 * k); head:SetVertexColor(INK[1], INK[2], INK[3]); Waterline.Free(head)
 
   -- a limb: a line with a round end, so that a bent knee or elbow has no gap
   local limbs = {}
@@ -218,6 +248,7 @@ local function angler(f, tex, o)
       l = { line = f.CreateLine and f:CreateLine(nil, "BORDER", nil, 2), dot = not bare and tex("disc", "BORDER", 2) }
       if l.line then l.line:SetTexture(TEX .. "limb"); l.line:SetVertexColor(INK[1], INK[2], INK[3]); l.line:SetThickness(thick * 1.25) end
       if l.dot then l.dot:SetSize(thick * 1.07, thick * 1.07); l.dot:SetVertexColor(INK[1], INK[2], INK[3]) end
+      Waterline.Free(l.line, l.dot)
       limbs[n] = l
     end
     local ax, ay = at(x0, y0)
@@ -228,10 +259,10 @@ local function angler(f, tex, o)
   end
   -- what he holds up: its shape, colour and width (twice its height, or as wide as high when round)
   local shine, prize = tex("glow", "BORDER", 1), tex("fish", "BORDER", 5)
-  shine:SetVertexColor(1, 0.86, 0.45); shine:Hide(); prize:Hide()
+  shine:SetVertexColor(1, 0.86, 0.45); shine:Hide(); prize:Hide(); Waterline.Free(shine, prize)
   local prizeW, round = 24, false
   function a.prize(shape, c, w, isRound)
-    prize:SetTexture(TEX .. shape); prize:SetVertexColor(c[1], c[2], c[3])
+    prize:SetTexture(TEX .. shape); prize:SetVertexColor(c[1], c[2], c[3]); Waterline.Free(prize)
     prizeW, round = w * k, isRound
     prize:SetSize(prizeW, round and prizeW or prizeW / 2)
     if prize.SetRotation then prize:SetRotation(round and 0 or 1.45) end
@@ -242,9 +273,11 @@ local function angler(f, tex, o)
     up = up or 0
     local name = stage
     if stage == "cast" then name = q < 0.36 and "back" or q < 0.72 and "throw" or "wait" end
-    local to, rate = POSES[name], math.min(1, dt * RATE[name])
-    for i = 1, 5 do pose[i] = pose[i] + (to[i] - pose[i]) * rate end
+    local to, rate = POSES[name], soft(dt, RATE[name] * 2)
+    for i = 1, 5 do aim[i] = aim[i] + (to[i] - aim[i]) * rate; pose[i] = pose[i] + (aim[i] - pose[i]) * rate end
     local hx, hy, rod, lean, knees = pose[1], pose[2], pose[3], pose[4], pose[5]
+    turn(stage ~= doing or pole ~= hadPole, dt)
+    hadPole = pole
     if stage ~= doing then doing, since0 = stage, t end
     local at0 = t - since0                               -- how long this has been going on
     local busy = stage == "cast" or stage == "reel"
@@ -252,7 +285,7 @@ local function angler(f, tex, o)
     -- down on the jetty with the legs out, and up again
     local sit = stage == "eat"
     if sit or feet[1] > -2.8 then
-      local by = math.min(1, dt * 6)
+      local by = soft(dt, 6)
       feet[1] = feet[1] + ((sit and 7 or -4) - feet[1]) * by; feet[2] = feet[2] + ((sit and 10.5 or 4.5) - feet[2]) * by
     end
     effort = busy and math.min(1, effort + dt * 1.5) or effort * math.max(0, 1 - dt * 0.22)
@@ -286,23 +319,25 @@ local function angler(f, tex, o)
     elseif does == "tap" then toe = math.max(0, math.sin(since * 11)) * 1.5 * e
     elseif does == "step" then
       local i, want = stepTo[1], (stepTo[1] == 1 and -4 or 4.5) + stepTo[2]
-      feet[i] = feet[i] + (want - feet[i]) * math.min(1, dt * 6)
+      feet[i] = feet[i] + (want - feet[i]) * soft(dt, 6)
       lift = math.max(0, math.sin(math.min(1, since / 0.8) * math.pi)) * 2 * e
       sway = sway + (i == 1 and 1.2 or -1.2) * e
     end
     -- the lure: out of the pocket, on to the line, and twisted tight. A bite: from the lap to the mouth, then chewed.
+    local ate = math.max(0, at0 - 0.6)
     local took, bite = math.max(0, math.min(1, (at0 - 0.35) / 0.5)), 0
     took = took * took * (3 - 2 * took)
     if stage == "lure" then headX = headX + 1.6 * took; headY = headY - 1.4 * took
     elseif sit then
-      local round = (at0 % 2.6) / 2.6
-      bite = at0 > 0.6 and math.max(0, math.min(1, round < 0.3 and round / 0.2 or (0.5 - round) / 0.2)) or 0
+      local round = (ate % 2.6) / 2.6
+      bite = math.max(0, math.min(1, round < 0.3 and round / 0.2 or (0.5 - round) / 0.2))
       bite = bite * bite * (3 - 2 * bite)
-      headY = headY - 0.6 * bite + (round > 0.45 and math.sin(at0 * 15) * 0.45 or 0)
+      headY = headY - 0.6 * bite + math.sin(at0 * 15) * 0.45 * math.max(0, math.min(1, (round - 0.45) * 12, (1 - round) * 12))
     end
     lean, headX, headY = lean - 1.6 * up, headX - 1.4 * up, headY + (0.6 + math.sin(t * 5) * 0.4) * up      -- he looks at it
     if stage == "reel" then rod = rod + math.sin(q * 19) * 7; lean = lean - math.sin(q * 19) end
     hy = hy + breath * 0.7
+    lean, headX, headY = glide(1, lean), glide(2, headX), glide(3, headY)
     n = 0
     local thick = math.max(1.3, 2.5 * k)
     local hipX, hipY = sway - lean * 0.4, HIP - knees - math.abs(sway) * 0.2
@@ -310,6 +345,8 @@ local function angler(f, tex, o)
     for i, foot in ipairs(feet) do
       local up = 0.6 + (does == "step" and stepTo[1] == i and lift or i == 2 and toe or 0)
       local kx, ky = joint(hipX, hipY, foot, up, LEG, 1)
+      kx, ky = swing(i + 2, kx - hipX, ky - hipY, dt)
+      kx, ky = hipX + kx, hipY + ky
       limb(hipX, hipY, kx, ky, thick); limb(kx, ky, foot, up, thick)
       dress.foot(i, at(foot, up))
     end
@@ -322,7 +359,7 @@ local function angler(f, tex, o)
     local c, s = math.cos(math.rad(rod)), math.sin(math.rad(rod))
     local shX, shY = neckX, neckY - 2
     if not pole then hx, hy, c, s = 3, shY - 12 + breath, 0, 1 end
-    hx, hy = reach(shX, shY, hx, hy, ARM)
+    hx, hy = reach(shX, shY, glide(4, hx), glide(5, hy), ARM)
     local nx, ny = hx - c * 5, hy - s * 5
     if not pole then nx, ny = -2.5, shY - 12.2
     elseif stage == "reel" then nx, ny = hx - c * 3 + math.cos(t * 17) * 2.4 + s, hy - s * 3 + math.sin(t * 17) * 2.4 - c end
@@ -333,7 +370,7 @@ local function angler(f, tex, o)
       nx = mix(-2.5, 8.5 + math.cos(t * 9) * 0.8, took); ny = mix(hipY + 1, shY - 3.5 + math.sin(t * 9) * 0.8, took)
     elseif sit then nx = mix(4, neckX + headX + 3.6, bite); ny = mix(hipY + 4, neckY + 3.6 + headY, bite) end
     nx, ny = mix(nx, shX - 12, up), mix(ny, shY + 5.5 + math.sin(t * 5) * 0.5 * up, up)
-    nx, ny = reach(shX, shY, nx, ny, ARM)
+    nx, ny = reach(shX, shY, glide(6, nx), glide(7, ny), ARM)
     a.handX, a.handY = at(nx, ny)
     a.took = took
     prize:SetShown(up > 0.05); shine:SetShown(up > 0.05)
@@ -344,14 +381,17 @@ local function angler(f, tex, o)
     end
     dab:SetShown(stage == "lure" and at0 > 0.3 or sit and at0 > 0.6)
     if stage == "lure" or sit then
-      local left = sit and 1 - math.floor((at0 % 10.4) / 2.6 + 0.55) * 0.2 or 0.75       -- four bites to a piece
+      local left = sit and 1 - math.floor((ate % 10.4) / 2.6 + 0.55) * 0.2 or 0.75       -- four bites to a piece
       dab:SetSize(5.2 * k * left, 5.2 * k * left)
       if sit then dab:SetVertexColor(0.93, 0.75, 0.48) else dab:SetVertexColor(1, 0.83, 0.35) end
       dab:ClearAllPoints(); dab:SetPoint("CENTER", f, "TOPLEFT", a.handX - 1.5 * k, -(a.handY - 1 * k))
     end
-    for _, hand in ipairs({ { hx, hy }, { nx, ny } }) do
-      local ex, ey = joint(shX, shY, hand[1], hand[2], ARM, hand[1] >= shX and -1 or 1)
-      limb(shX, shY, ex, ey, thick); limb(ex, ey, hand[1], hand[2], thick)
+    for i = 1, 2 do
+      local x, y = i == 1 and hx or nx, i == 1 and hy or ny
+      local ex, ey = joint(shX, shY, x, y, ARM, x >= shX and -1 or 1)
+      ex, ey = swing(i, ex - shX, ey - shY, dt, busy and 300 or 90)
+      ex, ey = shX + ex, shY + ey
+      limb(shX, shY, ex, ey, thick); limb(ex, ey, x, y, thick)
     end
     local tx, ty = hx + c * ROD, hy + s * ROD
     local r = limb(hx - c * 7, hy - s * 7, tx, ty, math.max(1, 1.4 * k), true)
@@ -360,7 +400,7 @@ local function angler(f, tex, o)
     if r.line then r.line:SetShown(pole and not look or false) end
     own:SetShown(look ~= nil)
     if look then
-      if look ~= ownLook then ownLook = look; own:SetTexture(TEX .. look) end
+      if look ~= ownLook then ownLook = look; own:SetTexture(TEX .. look); Waterline.Free(own) end
       local bx, by = at(hx - c * 7, hy - s * 7)
       own:ClearAllPoints(); own:SetPoint("CENTER", f, "TOPLEFT", (a.tipX + bx) / 2, -(a.tipY + by) / 2)
       if own.SetRotation then own:SetRotation(math.atan2(a.tipY - by, bx - a.tipX)) end
@@ -414,6 +454,9 @@ local function scene(f, w, h, sea, o)
   band("sea_day", "ARTWORK", -6, sea + 9)
   s.seaDusk = band("sea_dusk", "ARTWORK", -5, sea + 9)
   s.rings = { tex("ripple", "ARTWORK", 6), tex("ripple", "ARTWORK", 6) }
+  s.ring, s.wet = 0, 0                -- how far the rings have spread; how much of them is to be seen
+  Waterline.Free(s.bobber, s.rings[1], s.rings[2], s.front.body, s.front.light, s.back.body, s.back.light)
+  Waterline.Free(unpack(s.parts))
 
   -- the sun's height and the light. day: 1 with a fresh lure, 0 with none
   function s.light(day, sunOn)
@@ -447,6 +490,8 @@ local function scene(f, w, h, sea, o)
 
   -- one moment: t the clock, dt since the last, what the angler is doing and how far through it, and whether a pole is on
   local wasPole
+  local glide, turn = Waterline.Glide()
+  local lastStage
   local swing, speed, lastTip = 0, 0, nil        -- the bobber, hanging: how far out of plumb, and its speed
   function s.move(t, dt, stage, q, pole, up)
     s.scroll = (s.scroll + dt * 0.035) % 1
@@ -502,22 +547,29 @@ local function scene(f, w, h, sea, o)
       if s.held > 0 then
         local h = s.held * s.held * (3 - 2 * s.held)
         x, y = mix(x, s.angler.handX - o.bobber * 0.35, h), mix(y, s.angler.handY + o.bobber * 0.3, h)
-        if h > 0.5 then swing, speed = 0, 0 end
+        if h > 0.5 then local still = 1 - soft(dt, 12); swing, speed = swing * still, speed * still end
       end
     end
     s.dabbing = stage == "lure" and s.angler.took > 0.7
+    turn(stage ~= lastStage, dt)
+    lastStage = stage
+    x, y, sag = glide(1, x), glide(2, y), glide(3, sag)
     s.bobX, s.bobY = x, y
     s.bobber:ClearAllPoints()
     s.bobber:SetPoint("CENTER", f, "TOPLEFT", x, -y)
     local endY = y - o.bobber * 0.45
     draw(tipX, tipY, (tipX + x) / 2, (tipY + endY) / 2 + (sea - tipY) * 0.5 * sag, x, endY)
+    s.stir = (s.stir or 0) + ((wet and stir or s.stir or 0) - (s.stir or 0)) * soft(dt, 12)
+    stir = s.stir
+    s.ring = (s.ring + dt * mix(0.28, 1.6, stir)) % 1
+    s.wet = s.wet + ((wet or 0) - s.wet) * soft(dt, 14)
     for i, ring in ipairs(s.rings) do
-      ring:SetShown(wet ~= nil)
-      if wet then
-        local p = (t * mix(0.28, 1.6, stir) + (i - 1) * 0.5) % 1
+      ring:SetShown(s.wet > 0.02)
+      if s.wet > 0.02 then
+        local p = (s.ring + (i - 1) * 0.5) % 1
         local size = o.bobber * (0.9 + p * mix(1.9, 3.2, stir))
         ring:SetSize(size, size)
-        ring:SetAlpha((1 - p) * mix(0.35, 0.8, stir))
+        ring:SetAlpha((1 - p) * mix(0.35, 0.8, stir) * s.wet)
         ring:ClearAllPoints(); ring:SetPoint("CENTER", f, "TOPLEFT", x, -(sea + 2))
       end
     end
@@ -828,6 +880,7 @@ function Waterline.New(api)
     if not f then
       f = { tex = sea.tex("fish", "ARTWORK", 0), x = (i * 0.382 + lane * 0.17 + math.random() * 0.12) % 1, y = math.random() - 0.5, size = 0.8 + math.random() * 0.4,
             v = (0.016 + math.random() * 0.018) * (i % 2 == 0 and -1 or 1), p = math.random() * 6 }
+      Waterline.Free(f.tex)
       swimmers[lane][i] = f
     end
     return f
@@ -835,7 +888,7 @@ function Waterline.New(api)
 
   local proudFor, proudUp = 0, 0             -- how long he still holds a catch up, and how far it is up
   local leap = { tex = sea.tex("fish", "ARTWORK", 5) }
-  leap.tex:Hide()
+  leap.tex:Hide(); Waterline.Free(leap.tex)
 
   local function rowsOf()
     local s = api.session()
@@ -911,7 +964,7 @@ function Waterline.New(api)
         for k = 1, math.max(n, swimmers[i] and #swimmers[i] or 0) do
           local f = swimmer(i, k)
           if k <= n then
-            if f.shape ~= shape then f.shape = shape; f.tex:SetTexture(TEX .. shape) end
+            if f.shape ~= shape then f.shape = shape; f.tex:SetTexture(TEX .. shape); Waterline.Free(f.tex) end
             f.still, f.large = STILL[shape] or OWN[shape], large
             f.tex:SetVertexColor(c[1], c[2], c[3]); f.tex:Show()
           else f.tex:Hide() end
@@ -945,12 +998,13 @@ function Waterline.New(api)
       local shape, c, large = Waterline.Looks(api.looks(f))
       leap.w = OWN[shape] or shape == "bubble" and 13 or 38 * large
       leap.h = (OWN[shape] or shape == "bubble") and leap.w or leap.w / 2
-      leap.tex:SetTexture(TEX .. shape); leap.tex:SetVertexColor(c[1], c[2], c[3])
+      leap.tex:SetTexture(TEX .. shape); Waterline.Free(leap.tex); leap.tex:SetVertexColor(c[1], c[2], c[3])
       leap.on = true
     end
   end
 
   local wasOut, doing, doneAt = false, nil, 0
+  local quiet, askedAt, luring, eating, pole = 1, nil, nil, nil, nil     -- the lure, the food and the pole: asked ten times a second
   local function moment(dt)
     time_ = time_ + dt
     local out = api.out() and true or false
@@ -960,12 +1014,15 @@ function Waterline.New(api)
       elseif not pulled then pulled, pullName = time_, nil end
     end
     if pulled and time_ - pulled > 1.6 then pulled = nil end
-    local _, eating = api.food()
-    local now = api.luring() and "lure" or eating and "eat" or nil
+    if not askedAt or time_ - askedAt >= 0.1 then
+      askedAt = time_
+      local _, eats = api.food()
+      luring, eating, pole = api.luring(), eats, api.hasPole()
+    end
+    local now = luring and "lure" or eating and "eat" or nil
     if now and now ~= doing then doing, doneAt = now, time_ + 1.6          -- long enough to see, however quick it was
     elseif not now and time_ > doneAt then doing = nil end
     local stage, q = Waterline.Stage(out, castAt and time_ - castAt, pulled and time_ - pulled, doing)
-    local pole = api.hasPole()
     -- held up while nothing else is in hand: a cast in between puts it off, so that it is seen however fast you fish
     local holds = proudFor > 0 and pole and (stage == "idle" or stage == "wait")
     if holds then proudFor = proudFor - dt end
@@ -974,7 +1031,7 @@ function Waterline.New(api)
     if view.mini:IsShown() then view.small.move(time_, dt, stage, q, pole, up) end
     if not win:IsShown() then return end
     sea.move(time_, dt, stage, q, pole, up)
-    local quiet = (stage == "reel" or stage == "cast") and 0 or 1
+    quiet = quiet + (((stage == "reel" or stage == "cast") and 0 or 1) - quiet) * soft(dt, 14)
     nextText:SetAlpha(quiet); nextIcon:SetAlpha(quiet)
     for i = 1, shown do
       local l = lanes[i]
@@ -1013,13 +1070,7 @@ function Waterline.New(api)
       end
     end
   end
-  local since = 0
-  local function tick(_, dt)
-    since = since + dt
-    if since < 0.033 then return end
-    moment(math.min(since, 0.1))
-    since = 0
-  end
+  local function tick(_, dt) moment(math.min(dt, 0.1)) end
   win:SetScript("OnUpdate", tick)
   win:SetScript("OnHide", function() if capturing then capture(false) end end)
 
