@@ -2011,6 +2011,7 @@ local function boot()
         { "Splash", word(DB.splash), function() setSplash(not DB.splash) end },
         { "Line sound", word(DB.water), function() water.set(not DB.water) end }, false,
         { "Cooking", word(P.docked or alone or fishing and DB.cookShown), cooking },
+        { "Cook everything", word(DB.cookAll), function() DB.cookAll = not DB.cookAll; if P.camp then P.camp.hob.stale() end; update(); refresh() end },
         { "On the Cooking page", word(DB.cookPage ~= false), function() DB.cookPage = DB.cookPage == false; P.pageAway = nil; update() end }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
         { (alone and P.campSmall() or not alone and DB.mini) and "Full size" or "Mini", nil, alone and P.campResize or api.resize },
@@ -2762,7 +2763,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "campMini", "campMiniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "cookTimesV", "campPos" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "campMini", "campMiniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "cookTimesV", "cookAll", "campPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

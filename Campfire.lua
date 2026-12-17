@@ -108,8 +108,10 @@ function Campfire.Hob(api)
     end
     local all, raw, cooked = api.cooked(api.chef().chance, stock)
     out.raw, out.cooked = raw, cooked
+    local every = api.db().cookAll                         -- what is worth more raw is cooked too
     for _, r in ipairs(all) do
       if r.into then
+        if every and not r.pays then r.pays = true; out.cooked = out.cooked + r.cooked - r.raw end
         r.caught, r.link = stock[r.name].caught or false, stock[r.name].link
         out.kinds[r.id] = r.name
         r.done = done[r.name] or 0
@@ -1038,7 +1040,7 @@ function Campfire.New(api)
   local function pair(t, a, b) t:AddDoubleLine(a, b, 0.7, 0.8, 0.82, 1, 1, 1) end
   local function totals(t)
     local rows, s = hob.rows(), api.session()
-    t:AddLine(api.gold(rows.cooked) .. " with what pays cooked", 1, 0.85, 0.5)
+    t:AddLine(api.gold(rows.cooked) .. (api.db().cookAll and " all cooked" or " with what pays cooked"), 1, 0.85, 0.5)
     pair(t, "All sold raw", api.gold(rows.raw))
     local chef = api.chef()
     if chef.known then pair(t, ("Master Chef %d/%d"):format(chef.rank, chef.max), chef.chance and ("%g%% extra"):format(chef.chance * 100) or "") end

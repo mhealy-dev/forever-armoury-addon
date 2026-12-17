@@ -1287,6 +1287,19 @@ click(lane("Winter Squid")); check(log() == "3713x4", "what never came can be bo
 goods[2][4], goods[3][4] = 1, 0; fire("MERCHANT_UPDATE"); check(shown("F: Buy x5"), "no more than the vendor has")
 fire("MERCHANT_CLOSED"); advance(0.3); check(not shown("Buy"), "away from the vendor again")
 """,
+"cook everything: what is worth more raw is cooked too": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(4603, 2); poleOff(); ForeverArmoury.Fishing.Toggle("cook"); advance(1)
+if not C:IsShown() then ForeverArmoury.Fishing.Toggle("cook"); advance(1) end
+local yel = lane("Raw Spotted Yellowtail")
+check(C:IsShown() and not shown("F: Cook") and not yel.dish.on and shown("10s"), "off: left raw")
+rightClick(C); local m = menuLine("Cook everything"); check(m and m.right:GetText() == "off", "in the menu")
+m.scripts.OnClick(m); advance(1)
+check(DB.cookAll and shown("F: Cook") and yel.dish.on, "on: the next thing to cook")
+check(yel.worth.text == "7s" and yel.worth.colour[2] < 0.65, "its value still red")
+press(binding); advance(1); check(crafted[1] == "6887x2", "the key cooks it: " .. tostring(crafted[1]))
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
