@@ -82,6 +82,7 @@ local function obj(name, kind, parent, layer, sub)
     SetJustifyH = function(self, j) self.justify = j end,
     SetStartPoint = function(self, _, _, x, y) self.from = { x, y } end,
     SetEndPoint = function(self, _, _, x, y) self.to = { x, y } end,
+    SetSnapToPixelGrid = function(self, v) self.snap = v end,
     SetThickness = function(self, t) self.thick = t end,
     SetClipsChildren = function(self, v) self.clips = v end,
     GetEffectiveScale = function() return 1 end,
@@ -224,15 +225,16 @@ Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) ret
 SlashCmdList = {}
 
 -- driving it
-function advance(sec)
-  local steps = math.floor(sec / 0.1 + 0.5)
+function advance(sec, frame)        -- frame: how long each is, a tenth of a second if not said
+  frame = frame or 0.1
+  local steps = math.floor(sec / frame + 0.5)
   for _ = 1, steps do
-    now = now + 0.1
+    now = now + frame
     local due = {}
     for i = #timers, 1, -1 do if timers[i].at <= now then due[#due + 1] = table.remove(timers, i) end end
     table.sort(due, function(a, b) return a.at < b.at end)
     for _, t in ipairs(due) do t.f() end
-    for _, f in ipairs(frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f, 0.1) end end   -- the game leaves hidden ones be
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f, frame) end end   -- the game leaves hidden ones be
   end
 end
 function fire(e, ...)

@@ -947,7 +947,7 @@ local function boot()
   local function itemLink(id) return select(2, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item:" .. id) end
   local function itemNameOf(id) return ((C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or ("item " .. id) end
   -- Gear that makes cooking faster, worn or in the bags, by its tooltip (a line about cooking with a percent in it): the
-  -- best of them, { speed (0 to 1), name, worn }, or nil. Faster is taken as haste: a cook takes its time / (1 + speed).
+  -- best of them, { speed (0 to 1), name, worn }, or nil. Worn, a cook takes that much less time: 3 s is 2.25 s with 25%, timed.
   local speedAt, speedWas = -100, nil
   local function cookSpeedOf(lines)
     for _, t in ipairs(lines or {}) do
@@ -957,13 +957,18 @@ local function boot()
       end
     end
   end
+  local speedOf = {}                                       -- by item id: its tooltip is read once, not all the bags' again and again
   local function cookingGear(wornOnly)
     if not wornOnly and speedWas ~= nil and GetTime() - speedAt < 30 then return speedWas or nil end
     local best
     local function try(kind, a, b, id, worn)
       if not id then return end
-      local ok, lines = pcall(tooltipLines, kind, a, b)
-      local v = ok and cookSpeedOf(lines)
+      local v = speedOf[id]
+      if v == nil then
+        local ok, lines = pcall(tooltipLines, kind, a, b)
+        v = ok and cookSpeedOf(lines) or id == 5198 and 0.25 or false      -- Cookie's Stirring Rod, its tooltip not read yet
+        if ok and type(lines) == "table" and #lines > 1 then speedOf[id] = v end
+      end
       if v and (not best or v > best.speed) then best = { speed = v, name = itemNameOf(id), worn = worn } end
     end
     for slot = 1, 19 do try("inv", slot, nil, GetInventoryItemID("player", slot), true) end
@@ -977,6 +982,7 @@ local function boot()
     speedAt, speedWas = GetTime(), best or false
     return best
   end
+  function P.gearChanged() speedWas = nil end
   -- A recipe's time to cook without faster gear, in seconds: DB.cookTimes[recipe] = { base, measured = timed on a real
   -- cook }. The game's cast time is taken when the Cooking window is read; a cook you make times it for real.
   local function cookTimeSeen(recipe, sec, measured)
@@ -985,7 +991,8 @@ local function boot()
     local was = DB.cookTimes[recipe]
     if was and was.measured and not measured then return end
     local worn = cookingGear(true)
-    DB.cookTimes[recipe] = { base = sec * (1 + (worn and worn.speed or 0)), measured = measured or nil }
+    if worn and not measured then return end               -- whether the game has taken the gear off already isn't known
+    DB.cookTimes[recipe] = { base = sec / (1 - (worn and worn.speed or 0)), measured = measured or nil }
   end
   local function isRecipe(id)
     for _, r in ipairs(DB.cookbook or {}) do if r.recipe == id then return true end end
@@ -1203,7 +1210,7 @@ local function boot()
       if d.pays and d.cooks and d.cooks > 0 then
         cooks = cooks + d.cooks
         local t = DB.cookTimes and DB.cookTimes[d.recipe]
-        if t then sec = sec + d.cooks * t.base / (1 + (gear and gear.speed or 0)) else unknown = unknown + d.cooks end
+        if t then sec = sec + d.cooks * t.base * (1 - (gear and gear.worn and gear.speed or 0)) else unknown = unknown + d.cooks end
       end
     end
     local foot = cookFrame.foot
@@ -1903,7 +1910,7 @@ local function boot()
       if not InCombatLockdown() then P.kitBtn:SetAttribute("macrotext", macro) end
       return "ForeverArmouryFishingKit"
     end
-    return (what == "cooking" or what == "cook" or what == "kit" or what == "open") and "ForeverArmouryFishingCook" or nil
+    return (what == "cooking" or what == "cook" or what == "kit" or what == "open" or what == "buy") and "ForeverArmouryFishingCook" or nil
   end
 
   --[[ The two windows put away with their X, and opened and put away from the minimap icon. A Cooking window opened there
@@ -2009,6 +2016,7 @@ local function boot()
         { "Splash", word(DB.splash), function() setSplash(not DB.splash) end },
         { "Line sound", word(DB.water), function() water.set(not DB.water) end }, false,
         { "Cooking", word(P.docked or alone or fishing and DB.cookShown), cooking },
+        { "Cook everything", word(DB.cookAll), function() DB.cookAll = not DB.cookAll; if P.camp then P.camp.hob.stale() end; update(); refresh() end },
         { "On the Cooking page", word(DB.cookPage ~= false), function() DB.cookPage = DB.cookPage == false; P.pageAway = nil; update() end }, { "Log", word(DB.logShown), open("logShown") }, false,
         { "Fishing key", DB.key ~= "" and DB.key or "none", capture },
         { (alone and P.campSmall() or not alone and DB.mini) and "Full size" or "Mini", nil, alone and P.campResize or api.resize },
@@ -2339,6 +2347,7 @@ local function boot()
 
   local function onEquip()
     if not on then return end
+    P.gearChanged()
     local pole = hasPole()
     if pole ~= poleWas then
       poleWas = pole
@@ -2375,6 +2384,7 @@ local function boot()
     local name = UnitName and UnitName("player")
     if not name then return end
     local me = name .. "-" .. (GetRealmName and GetRealmName() or "")
+    if DB.cookTimesV ~= 2 then DB.cookTimes, DB.cookTimesV = nil, 2 end      -- timed with the gear taken off wrongly
     local of = DB.cookbookOf
     if of and of ~= me then
       DB.cookbooks = DB.cookbooks or {}
@@ -2461,6 +2471,8 @@ local function boot()
       if P.camp and tonumber(a1) then P.camp.hob.learned(a1); update() end
     elseif e == "TRADE_SKILL_CLOSE" then
       if P.camp then P.camp.hob.window(false); P.pageLook(); update() end
+    elseif e == "MERCHANT_SHOW" or e == "MERCHANT_UPDATE" or e == "MERCHANT_CLOSED" then
+      if P.camp then P.camp.hob.vendor(e ~= "MERCHANT_CLOSED"); update() end
     elseif e == "TRADE_SKILL_SHOW" or e == "TRADE_SKILL_LIST_UPDATE" then
       C_Timer.After(0, P.pageLook)
       C_Timer.After(0.5, function()
@@ -2498,7 +2510,7 @@ local function boot()
     if on then return end
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "LOOT_READY", "LOOT_CLOSED",
+                            "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "LOOT_READY", "LOOT_CLOSED",
                             "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
     for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
                             "UNIT_SPELLCAST_INTERRUPTED", "UNIT_INVENTORY_CHANGED",
@@ -2756,7 +2768,7 @@ end
 
 --[[ The standalone addon's settings and session, copied while it is loaded: at each login, so that the day it is
      turned off this part carries on from where it stopped. The first copy turns the part on. True when copied. ]]
-local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "campMini", "campMiniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "campPos" }
+local PART_ONLY = { "splash", "splashVolume", "water", "lineSound", "waterLevel", "look", "mini", "miniPos", "campMini", "campMiniPos", "log", "logShown", "lureLast", "foodLast", "cookbook", "cookbookAt", "cookbookOf", "cookbooks", "trophies", "cookPage", "campPage", "cookShown", "cookPos", "cookTimes", "cookTimesV", "cookAll", "campPos" }
 function Fishing.Import()
   local old = _G[STANDALONE .. "DB"]
   if not (Fishing.Standalone() and type(old) == "table") then return false end

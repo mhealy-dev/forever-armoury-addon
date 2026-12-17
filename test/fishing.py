@@ -631,12 +631,17 @@ check(not ForeverArmouryFishingCooking.rows[3]:IsShown(), "the eel has no recipe
 local foot = ForeverArmouryFishingCooking.foot
 check(foot.total:GetText() == "~122g", "cooking what pays, the yellowtail sold raw: " .. tostring(foot.total:GetText()))
 check(ForeverArmouryFishingCooking.foot.data.raw == 580000, "all raw in the total's tooltip")
--- the time to cook: the stew's cast time from the game (3 s), a stirring rod in the bags 25% faster
+-- the time to cook: the stew's cast time from the game (3 s), 25% less with a stirring rod on, not with it in the bags
 check(foot.time:GetText() == "0:00:12", "4 cooks of 3 seconds without gear: " .. tostring(foot.time:GetText()))
 items[11111] = { "Test Stirring Rod", "", 2, 0, { "Equip: Increases cooking speed by 25%." } }; bags[0][3] = 11111
 advance(31); fire("SKILL_LINES_CHANGED"); advance(1)
 local g = ForeverArmouryFishingCooking.foot.data.gear
-check(foot.time:GetText() == "0:00:09" and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(foot.time:GetText()))
+check(foot.time:GetText() == "0:00:12" and g and g.name == "Test Stirring Rod" and g.speed == 0.25 and not g.worn, "with the rod in the bags: " .. tostring(foot.time:GetText()))
+inv[18] = 11111; fire("PLAYER_EQUIPMENT_CHANGED", 18); advance(1); fire("SKILL_LINES_CHANGED"); advance(1)
+check(foot.time:GetText() == "0:00:09", "put on: at once, a quarter less: " .. tostring(foot.time:GetText()))
+casting = { 1000, 3250 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
+check(math.abs(DB.cookTimes[1].base - 3) < 0.001, "2.25 s with the rod on is 3 s without: " .. tostring(DB.cookTimes[1].base))
+inv[18] = nil; fire("PLAYER_EQUIPMENT_CHANGED", 18); advance(1)
 -- a real cook times it: 2.4 s with the rod not worn
 casting = { 1000, 3400 }; fire("UNIT_SPELLCAST_START", "player", "x", 1); casting = nil
 check(DB.cookTimes[1].measured and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the real cook's time kept: " .. tostring(DB.cookTimes[1].base))
@@ -645,7 +650,7 @@ tradeSkill = 185; cookbook = { { recipe = 1, name = "Lobster Stew", learned = tr
 fire("TRADE_SKILL_SHOW"); advance(1)
 check(#DB.cookbook == 2 and math.abs(DB.cookTimes[1].base - 2.4) < 0.001, "the game's cast time doesn't replace a timed one")
 fire("SKILL_LINES_CHANGED"); advance(1)
-check(foot.time:GetText() == "0:00:07", "4 x 2.4 / 1.25 = 7.7 s: " .. tostring(foot.time:GetText()))
+check(foot.time:GetText() == "0:00:09", "4 x 2.4 = 9.6 s: " .. tostring(foot.time:GetText()))
 check(foot.data.hour and not shown("an hour"), "per hour with the cooking time, in the tooltip only")
 -- Luremaster: 2/2 at 25% a rank, and as seen
 check(shown("Luremaster 2/2: |cffffffff50%|r extra fish, seen"), "Luremaster's rank and chance: " .. tostring(shown("Luremaster")))
@@ -924,7 +929,8 @@ readBook(); pick("Cooking")
 check(C:IsShown() and W:IsShown() and shown("Nothing to cook yet"), "beside the Fishing window")
 fished(13888, 3); fished(4603, 2); has(159, 20); has(4470, 2); advance(1)
 check(binding == "ForeverArmouryFishingCast", "with the pole on the key fishes: " .. tostring(binding))
-check(shown("sell raw"), "the yellowtail sells for more raw")
+local y = lane("Raw Spotted Yellowtail"); check(y.worth.text == "7s" and y.worth.colour[2] < 0.65 and y.dim == 1, "the yellowtail is worth more raw: its value in red: " .. y.worth.text)
+local s = lane("Darkclaw Lobster"); check(s.worth.colour[2] > 0.9, "the stew's isn't")
 poleOff()
 check(C:IsShown() and not W:IsShown(), "the pole off: the fire stays up alone")
 check(binding == "ForeverArmouryFishingCook" and shown("F: Make a campfire kit"), "and the key makes a kit: " .. tostring(binding))
@@ -943,8 +949,9 @@ inv[16] = 100
 """ + CAMP + r"""
 inv[16] = 900; fire("PLAYER_EQUIPMENT_CHANGED", 16); advance(1); readBook(); pick("Cooking")
 fished(13888, 5); fished(4603, 4); fished(13755, 6); has(159, 2); nearFire = true; advance(1)
-check(lane("Darkclaw Lobster").worth.text == "needs 3", "three waters short: " .. lane("Darkclaw Lobster").worth.text)
-check(lane("Winter Squid").worth.text == "needs 6", "no spices at all")
+local lob, squid = lane("Darkclaw Lobster"), lane("Winter Squid")
+check(lob.need.text == 3 and lob.mat.shown and lob.mat.texture == "icon159" and lob.dim == 0.5 and lob.worth.text == "1.3g", "three waters short, faint, and its value still there: " .. lob.worth.text)
+check(squid.need.text == 6 and squid.dim == 0.5 and squid.worth.text == "69s", "no spices at all: " .. squid.worth.text)
 local tip = over(lane("Darkclaw Lobster"))
 check(tip:find("Refreshing Spring Water: 2 / 5", 1, true) and tip:find("Lobster Stew\nDarkclaw Lobster: 5", 1, true) == 1 and not tip:find("Sold raw", 1, true), "have and need on the tooltip: " .. tip)
 local sky; for _, k in ipairs(kids) do if k.kind == "frame" and k.parent == C and k.w == 118 then sky = k end end
@@ -955,7 +962,7 @@ click(lane("Darkclaw Lobster")); check(#crafted == 1, "one at a time")
 advance(14); check(DB.session.cooked["Raw Spotted Yellowtail"] == 4, "all four")
 click(lane("Darkclaw Lobster")); check(crafted[2] == "13933x2", "as many as there is water for: " .. tostring(crafted[2]))
 advance(8); check(lane("Darkclaw Lobster").count.text == "x3", "three left")
-has(159, 9); advance(1); check(lane("Darkclaw Lobster").worth.text ~= "needs 3", "bought: nothing missing")
+has(159, 9); advance(1); check(not lane("Darkclaw Lobster").mat.shown and lane("Darkclaw Lobster").need.text == "" and lane("Darkclaw Lobster").dim == 1, "bought: nothing missing")
 -- dragging is not a click
 local l = lane("Darkclaw Lobster"); l.scripts.OnMouseDown(l); l.scripts.OnDragStart(l); l.scripts.OnDragStop(l); l.scripts.OnMouseUp(l, "LeftButton"); advance(0.3)
 check(#crafted == 2 and DB.campPos, "a drag moves it and cooks nothing")
@@ -1011,14 +1018,14 @@ items[6308] = { "Raw Bristle Whisker Catfish", "", 7, 0, {} }; items[4593] = { "
 nearFire = true; fished(6308, 4); pick("Cooking"); check(not lane("Raw Bristle Whisker Catfish"), "not before the recipes are read")
 readBook(); fished(13888, 2); has(159, 9); advance(1)
 local cat = lane("Raw Bristle Whisker Catfish")
-check(cat and cat.worth.text == "no recipe" and cat.icon.texture == "icon4593" and not cat.dish.on, "faint, with the dish")
+check(cat and cat.worth.text == "36s" and cat.dim == 0.38 and cat.icon.texture == "icon4593" and not cat.dish.on, "faint, with the dish")
 local tip = over(cat)
 check(tip:find("You don't know this recipe", 1, true) and tip:find("Cooking skill: 100", 1, true), "what it takes: " .. tip)
 check(tip:find("Naal Mistrunner: Thunder Bluff", 1, true) and tip:find("Kilxx: The Barrens", 1, true) and not tip:find("Stormwind", 1, true), "your side's sellers: " .. tip)
 check(tip:find("Naal", 1, true) < tip:find("Kilxx", 1, true) and not tip:find("item ", 1, true), "the ones here first")
 click(cat); check(#crafted == 0, "a click on it cooks nothing")
 fire("NEW_RECIPE_LEARNED", 7755); advance(1)
-cat = lane("Raw Bristle Whisker Catfish"); check(cat.worth.text ~= "no recipe" and cat.dish.on, "learned: " .. tostring(cat.worth.text))
+cat = lane("Raw Bristle Whisker Catfish"); check(cat.dim == 1 and cat.dish.on, "learned: " .. tostring(cat.worth.text))
 click(cat); check(crafted[1] == "7755x4", "and cooked: " .. tostring(crafted[1]))
 """,
 "cooking buddy: every character has recipes of their own": r"""
@@ -1156,8 +1163,10 @@ local rod
 for _, k in ipairs(kids) do local t = k.parent == C and rawget(k, "texture"); if t and t:find("\\rod$") then rod = k end end
 nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
 check(rod and not rod.shown, "not without it")
+check(shown("0:06"), "two cooks of 3 s")
 inv[18] = 905198; advance(0.2); check(not rod.shown, "nor with another wand")
 inv[18] = 5198; advance(0.2); check(rod.shown, "by the fire")
+fire("PLAYER_EQUIPMENT_CHANGED", 18); advance(1); check(shown("0:05"), "a quarter less with it: 4.5 s")
 press("ForeverArmouryFishingCook"); advance(1); check(rod.shown, "and while he cooks")
 inv[18] = nil; advance(0.2); check(not rod.shown, "put away")
 """,
@@ -1240,6 +1249,132 @@ if C:IsShown() and not W:IsShown() then
   check(C:IsShown() and menuLine("Cooking").right:GetText() == "on", "and on again")
 else error("the scene isn't set: " .. tostring(C:IsShown()) .. tostring(W:IsShown())) end
 """,
+"cooking buddy: at a vendor the button buys what a line is short of, from the top": r"""
+inv[16] = 900
+""" + CAMP + r"""
+cookbook[#cookbook + 1] = { recipe = 6887001, name = "Spiced Yellowtail", learned = true, out = 6887001, reagents = { { 4603, 1 }, { 3713, 1 } } }
+table.remove(cookbook, 2)
+items[6887001] = { "Spiced Yellowtail", "", 0, 0, {} }; prices[6887001] = 900
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 7); fished(13755, 4); fished(4603, 3); has(159, 0); has(3713, 1); poleOff(); advance(1)
+local bought, money, arrives = {}, 100000, true
+local goods = { { 2880, 100, 1, -1 }, { 159, 25, 5, -1 }, { 3713, 40, 1, -1 } }
+GetMoney = function() return money end
+GetMerchantNumItems = function() return #goods end
+GetMerchantItemID = function(i) return goods[i] and goods[i][1] end
+GetMerchantItemMaxStack = function() return 5 end
+C_MerchantFrame = { GetItemInfo = function(i) local g = goods[i]; return { name = "x", price = g[2], stackCount = g[3], numAvailable = g[4], isPurchasable = true, hasExtendedCost = false } end }
+BuyMerchantItem = function(i, n)
+  local id = goods[i][1]; bought[#bought + 1] = id .. "x" .. n; money = money - n / goods[i][3] * goods[i][2]
+  if arrives then C_Timer.After(0.4, function() has(id, (held[id] or 0) + n) end) end
+end
+local function log() local s = table.concat(bought, " "); bought = {}; return s end
+check(binding == "ForeverArmouryFishingCook" and shown("F: Cook"), "away from a vendor: cook")
+fire("MERCHANT_SHOW"); advance(0.2)
+check(shown("F: Buy x10") and binding == "ForeverArmouryFishingCook", "the lobsters' water, in fives")
+press(binding); check(log() == "159x5 159x5", "ten for seven, a stack at a time")
+check(shown("F: Buy x3"), "on the way: the next line at once, with the spice already there taken off")
+press(binding); check(log() == "3713x3", "the squid's")
+check(shown("F: Buy x3"), "the yellowtail shares the spice, and needs its own")
+advance(1); press(binding); check(log() == "3713x3", "and gets it")
+advance(1); check(held[159] == 10 and held[3713] == 7 and shown("F: Cook"), "all there: cook")
+press(binding); advance(0.2); check(log() == "" and #crafted == 1, "nothing more is bought")
+stopCook(); has(3713, 0); has(159, 0); advance(2)
+click(lane("Winter Squid")); check(log() == "3713x4", "a click on a line buys for that one"); advance(1)
+has(3713, 0); money = 85; advance(1); fire("MERCHANT_UPDATE"); click(lane("Winter Squid")); check(log() == "3713x2", "what the money is enough for")
+advance(1); has(3713, 0); has(159, 0); money = 100000; arrives = false; advance(1)
+click(lane("Winter Squid")); click(lane("Winter Squid")); check(log() == "3713x4", "two clicks buy it once"); advance(3.5)
+click(lane("Winter Squid")); check(log() == "3713x4", "what never came can be bought again"); advance(3.5)
+goods[2][4], goods[3][4] = 1, 0; fire("MERCHANT_UPDATE"); check(shown("F: Buy x5"), "no more than the vendor has")
+fire("MERCHANT_CLOSED"); advance(0.3); check(not shown("Buy"), "away from the vendor again")
+""",
+"the water moves a little every frame, and nothing in it jumps": r"""
+inv[16] = 900; math.randomseed(4); bags[0][1] = 6532
+""" + WATER + r"""
+catch(6358, 3); advance(3)
+local rings = {}; for i, k in ipairs(kids) do if k.parent == W and tostring(rawget(k, "texture")):find("ripple") then rings[#rings + 1] = k end end
+local function where()
+  local at = {}
+  for i, k in ipairs(kids) do
+    if k.parent == W and k.shown and k.alpha > 0.2 then
+      if k.kind == "line" and rawget(k, "from") then at[i] = { k.from[1], k.from[2] }; at[-i] = { k.to[1], k.to[2] }
+      elseif k.kind == "texture" and #k.points == 1 and k.points[1].n == 5 then at[i] = { k.points[1][4], k.points[1][5] } end
+    end
+  end
+  return at
+end
+-- at 240 frames a second even the throw moves the rod's tip no more than this: what is more is a jump
+local last, size = where(), {}
+local function play(sec, what)
+  for i = 1, sec * 240 do
+    advance(1 / 240, 1 / 240)
+    local at, moved = where(), false
+    for k, p in pairs(at) do
+      local q = last[k]
+      local d = q and math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) or 0
+      if d > 0 then moved = true; check(kids[math.abs(k)].snap == false, "not held to whole pixels: " .. tostring(kids[math.abs(k)].texture)) end
+      check(d < 5.6, what .. ": a jump of " .. d .. " " .. tostring(kids[math.abs(k)].texture))
+    end
+    check(moved, what .. ": a frame like the one before")
+    for j, r in ipairs(rings) do
+      local by = r.shown and size[j] and r.w - size[j] or 0
+      check(math.abs(by) < 1 or by < -15, what .. ": a ring spreads, and begins again: " .. by)
+      size[j] = r.shown and r.w or nil
+    end
+    last = at
+  end
+end
+local function cast(sec) channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); play(sec, "cast") end
+local function pull(sec) channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); play(sec, "reel") end
+play(3, "idle"); cast(3); pull(2); cast(2); pull(0.3); cast(0.5); pull(2)
+press("ForeverArmouryFishingLure"); play(3, "lure")
+buffList = { { name = "Food", expires = GetTime() + 30 } }; fire("UNIT_AURA", "player"); play(5, "a meal")
+buffList = {}; fire("UNIT_AURA", "player"); play(3, "up again")
+""",
+"the camp moves a little every frame, and nothing in it jumps": r"""
+inv[16] = 900; math.randomseed(4)
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 3); has(159, 20); poleOff(); advance(2)
+local function where()
+  local at = {}
+  for i, k in ipairs(kids) do
+    local spark = k.kind == "texture" and k.w == k.h and (k.w or 9) < 2.5
+    if k.parent == C and k.shown and k.alpha > 0.2 and not spark then
+      if k.kind == "line" and rawget(k, "from") then at[i] = { k.from[1], k.from[2] }; at[-i] = { k.to[1], k.to[2] }
+      elseif k.kind == "texture" and #k.points == 1 and k.points[1].n == 5 then at[i] = { k.points[1][4], k.points[1][5] } end
+    end
+  end
+  return at
+end
+press(binding)
+local last, most = where(), 0
+for i = 1, 60 * 14 do
+  advance(1 / 60, 1 / 60)
+  local at, moved = where(), false
+  for k, p in pairs(at) do
+    local q = last[k]
+    local d = q and math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) or 0
+    if d > 0 then moved = true; check(kids[math.abs(k)].snap == false, "not held to whole pixels: " .. tostring(kids[math.abs(k)].texture)) end
+    most = math.max(most, d)
+  end
+  check(moved, "a frame like the one before: " .. i)
+  last = at
+end
+check(DB.session.cooks == 3 and shown("Done"), "through lighting up, three cooks and a meal")
+check(most < 2.5, "a jump of " .. most)
+""",
+"cook everything: what is worth more raw is cooked too": r"""
+inv[16] = 900
+""" + CAMP + r"""
+nearFire = true; readBook(); pick("Cooking"); fished(4603, 2); poleOff(); ForeverArmoury.Fishing.Toggle("cook"); advance(1)
+if not C:IsShown() then ForeverArmoury.Fishing.Toggle("cook"); advance(1) end
+local yel = lane("Raw Spotted Yellowtail")
+check(C:IsShown() and not shown("F: Cook") and not yel.dish.on and shown("10s"), "off: left raw")
+rightClick(C); local m = menuLine("Cook everything"); check(m and m.right:GetText() == "off", "in the menu")
+m.scripts.OnClick(m); advance(1)
+check(DB.cookAll and shown("F: Cook") and yel.dish.on, "on: the next thing to cook")
+check(yel.worth.text == "7s" and yel.worth.colour[2] < 0.65, "its value still red")
+press(binding); advance(1); check(crafted[1] == "6887x2", "the key cooks it: " .. tostring(crafted[1]))
+""",
 "cooking buddy: the fire and its sparks stay under the pan": r"""
 inv[16] = 900
 """ + CAMP + r"""
@@ -1270,7 +1405,7 @@ cookbook[1].recipe = 18245                        -- Lobster Stew, which wants a
 readBook(); pick("Cooking"); fished(13888, 3); fished(13755, 2); has(159, 9); has(3713, 9); has(279981, 2); advance(1)
 local bars = {}
 for _, k in ipairs(kids) do local t = k.parent == C and rawget(k, "texture") or nil; if t and t:find("plank", 1, true) and k.sub == 7 then bars[#bars + 1] = k end end
-check(lane("Darkclaw Lobster").worth.text == "needs" and lane("Darkclaw Lobster").mat.texture == "icon279982", "no oven: that is what it needs")
+check(lane("Darkclaw Lobster").dim == 0.5 and lane("Darkclaw Lobster").mat.shown and lane("Darkclaw Lobster").mat.texture == "icon279982", "no oven: that is what it needs")
 check(over(lane("Darkclaw Lobster")):find("Iron Oven: needed", 1, true), "and on its tooltip: " .. tipText())
 poleOff(); use(); advance(11); press(binding); advance(1)
 check(crafted[1] == "13928x2", "without an oven the key cooks what it can: " .. tostring(crafted[1]))
@@ -1325,9 +1460,9 @@ check(lob.icon.texture == "icon13933", "the stew, not the lobster: " .. tostring
 check(lob.dish.on and lob.dish.glow.shown, "a click cooks it")
 check(not squid.dish.on and not yel.dish.on, "no spices; better sold raw")
 check(shown("Cook") and not shown("F: Cook"), "with the pole on a click cooks, the key fishes")
-lob.scripts.OnEnter(lob); check(lob.worth.text == "Cook 3", "under the mouse: " .. tostring(lob.worth.text))
-lob.scripts.OnLeave(lob); check(lob.worth.text ~= "Cook 3", "and away")
-yel.scripts.OnEnter(yel); check(yel.worth.text == "Cook 2" and yel.dish.on, "cooked anyway if you want")
+lob.scripts.OnEnter(lob); local worth = lob.worth.text; check(lob.count.text == "Cook 3", "under the mouse: " .. tostring(lob.count.text))
+lob.scripts.OnLeave(lob); check(lob.count.text == "x3" and lob.worth.text == worth, "and away, the value there all along")
+yel.scripts.OnEnter(yel); check(yel.count.text == "Cook 2" and yel.dish.on, "cooked anyway if you want")
 yel.scripts.OnLeave(yel)
 click(lob); check(crafted[1] == "13933x3" and not lob.dish.on, "cooking: nothing to click")
 """,

@@ -12,7 +12,11 @@
 - Fishing: a fish you have no recipe for is shown faint in the Cooking window. Hover it for the ingredients and who sells or teaches the recipe.
 - Fishing: the angler holds up the first catch of a kind, and one worth more than any before.
 - Fishing: the Fishing and Cooking windows no longer show through each other when they overlap. Click one to bring it to the front.
-- Cooking: with Cookie's Stirring Rod equipped, the cook stirs with it.
+- Fishing and Cooking: both scenes move smoothly, at your own frame rate, and the figure goes from one thing to the next without a jump. The rings around the float no longer flicker after a splash.
+- Cooking: every line shows what the dish fetches, in red when the fish is worth more raw: the redder, the more is lost. A line is faint until you have all its ingredients.
+- Cooking: "Cook everything" in the right-click menu also cooks, and buys for, what is worth more raw.
+- Cooking: at a vendor who sells what a dish is short of, the Cooking window's button buys it: all the line needs, the top line first. Click a line to buy for that one.
+- Cooking: with Cookie's Stirring Rod equipped, the cook stirs with it, and the time left to cook is 25% less. It no longer counts while it is in the bags.
 - Fishing: the right-click menu stays open when you turn something on or off.
 - Fishing: the angler holds the pole you have on. Darkwood, Big Iron, Nat Pagle's Extreme Angler and Arcanite each have their own look.
 - Fishing: the angler wears a fishing hat and fishing boots while you do.
