@@ -17,7 +17,7 @@ local TOOLS = {
   { key = "gear", part = "gear", name = "Leveling gear", icon = "INV_Chest_Chain_05", open = function() FA.ToggleGear() end },
   { key = "legacy", part = "legacy", name = "Legacy plan", icon = "INV_Misc_Book_09", open = function() FA.ToggleLegacy() end },
   { key = "ledger", part = "ledger", name = "Ledger", icon = "INV_Misc_Coin_02", open = function() FA.ToggleLedger() end, out = shown("ForeverArmouryLedger") },
-  { key = "sell", part = "sell", name = "Sell", icon = "INV_Misc_Coin_01", open = function() FA.Print("Selling is on the Post tab in the auction house window.") end },
+  { key = "sell", part = "sell", name = "Auction Buddy", icon = "INV_Misc_Coin_01", open = function() FA.Print("Auction Buddy is a tab in the auction house window.") end },
   { key = "fishing", part = "fishing", name = "Fishing Buddy", icon = "Trade_Fishing", open = function() FA.Fishing.Toggle("fishing") end,
     out = function() return FA.Fishing.Showing("fishing") end },
   { key = "cook", part = "fishing", name = "Cooking Buddy", icon = "INV_Misc_Food_15", open = function() FA.Fishing.Toggle("cook") end,

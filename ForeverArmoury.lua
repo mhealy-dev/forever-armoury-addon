@@ -17,7 +17,7 @@
        Ledger.lua      the account's gold and trades, written down as they happen and read back (FA.Ledger)
        LedgerUI.lua    the Ledger window: Overview, Gold and Trades
        Sell.lua        the bags priced against the cheapest auction and posted a click at a time, a part that starts only when it is on (FA.Sell)
-       SellUI.lua      the Post tab in the auction house
+       SellUI.lua      Auction Buddy's tab in the auction house
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
        Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
@@ -71,7 +71,7 @@ FA.PARTS = {
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
-  { key = "sell", name = "Sell", panel = "the Post tab", text = "A Post tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
+  { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
 
@@ -388,8 +388,8 @@ local HELP = {
   "/fa ledger  the Ledger: your account's gold and trades",
   "/fa ledger on|off  the Ledger part",
   "/fa ledger checks on|off  the Ledger's own price checks of your auctions",
-  "/fa sell on|off  the Sell part: a Post tab in the auction house",
-  "/fa sell help  the Sell part's commands",
+  "/fa sell on|off  Auction Buddy: posts your bags and cancels undercut auctions, a tab in the auction house",
+  "/fa sell help  Auction Buddy's commands",
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
@@ -445,11 +445,11 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("ledger", false); FA.Print("Ledger off. Nothing is written down while it is off.")
     elseif not FA.PartOn("ledger") then FA.Print("The Ledger part is off. /fa ledger on turns it on.")
     elseif FA.ToggleLedger then FA.ToggleLedger() end
-  elseif cmd == "sell" then
+  elseif cmd == "sell" or cmd == "auction" or cmd == "buddy" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("sell", true); FA.Print("Sell on. Its tab in the auction house window is Post.")
-    elseif on == "off" then FA.SetPart("sell", false); FA.Print("Sell off. Its tab does nothing while it is off.")
-    elseif not FA.PartOn("sell") then FA.Print("The Sell part is off. /fa sell on turns it on.")
+    if on == "on" then FA.SetPart("sell", true); FA.Print("Auction Buddy on. Its tab is in the auction house window.")
+    elseif on == "off" then FA.SetPart("sell", false); FA.Print("Auction Buddy off. Its tab does nothing while it is off.")
+    elseif not FA.PartOn("sell") then FA.Print("Auction Buddy is off. /fa sell on turns it on.")
     elseif FA.Sell then FA.Sell.Command(rest) end
   elseif cmd == "fishing" or cmd == "fish" then
     local on = rest:lower()

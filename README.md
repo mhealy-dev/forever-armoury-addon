@@ -97,11 +97,11 @@ On the auction house tab, a click on one of your auctions opens a few lines abou
 
 ## Size
 
-**Size**, in the settings (`/fa options`) or `/fa size 120`, draws the Ledger window and the addon's auction house pages (Ledger and Post) bigger or smaller, text and all, from 80% to 150%. The pages stay inside the auction house window: bigger, they hold fewer rows and scroll sooner.
+**Size**, in the settings (`/fa options`) or `/fa size 120`, draws the Ledger window and the addon's auction house pages (Ledger and Auction Buddy) bigger or smaller, text and all, from 80% to 150%. The pages stay inside the auction house window: bigger, they hold fewer rows and scroll sooner.
 
-## Sell
+## Auction Buddy
 
-Sell is a part that is off until you turn it on: `/fa sell on`, or its switch in the settings. On, the auction house window has a **Post** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
+Auction Buddy is a part that is off until you turn it on: `/fa sell on` (or `/fa auction on`), or its switch in the settings. On, the auction house window has an **Auction Buddy** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
 
 The words along the tab's top turn its pages.
 

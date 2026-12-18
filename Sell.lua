@@ -1517,7 +1517,7 @@ function Sell.Hook()
   hooked = true
   frame = CreateFrame("Frame")
   for _, e in ipairs(Sell.EVENTS) do
-    if not pcall(frame.RegisterEvent, frame, e) then FA.Print("The game has no event " .. e .. ", so the Sell part won't hear it.") end
+    if not pcall(frame.RegisterEvent, frame, e) then FA.Print("The game has no event " .. e .. ", so Auction Buddy won't hear it.") end
   end
   frame:SetScript("OnEvent", function(_, event, a) Sell.OnEvent(event, a) end)
   -- made as the auction house opens: its opening has been heard by others already
@@ -1550,7 +1550,7 @@ function Sell.Command(rest)
     elseif Sell.Never(id) then Sell.SetNever(id, nil); FA.Print("It is offered for sale again."); redraw()
     else Sell.SetNever(id, "account"); FA.Print("It is never offered for sale. The same command again takes that back."); redraw() end
   else
-    FA.Print("The Post tab is in the auction house window, after its own tabs.")
+    FA.Print("Auction Buddy is a tab in the auction house window, after its own tabs.")
     FA.Print("/fa sell check  ask the price of everything in the list")
     FA.Print("/fa sell never [item]  never offer an item, or offer it again")
     FA.Print("Post key, on the Sell page: Shift + mouse wheel, the wheel alone, or a key, clicks Post while the page is up")

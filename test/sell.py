@@ -989,7 +989,7 @@ market[2770] = { { price = 140, qty = 200 } }
 Sell.SetQuick("grey", true)
 openHouse()
 check(ForeverArmourySellTab ~= nil and ForeverArmourySellTabPage ~= nil, "the tab and its page are made")
-eq(ForeverArmourySellTab:GetText(), "Post", "the tab is Post: Sell is the game's own")
+eq(ForeverArmourySellTab:GetText(), "Auction Buddy", "the tab is Auction Buddy: Sell is the game's own")
 eq(ForeverArmourySellTabPage:IsShown(), false, "the page is away till its tab is clicked")
 ForeverArmourySellTab.scripts.OnClick(ForeverArmourySellTab); Sell.Check(false); advance(3)
 eq(ForeverArmourySellTabPage:IsShown(), true, "up")
@@ -1773,7 +1773,7 @@ ForeverArmouryDB = { parts = { sell = false } }
 ''' + START + r'''
 openHouse(); advance(3)
 check(ForeverArmourySellTab == nil, "no tab"); eq(#ah.sent, 0, "no searches"); eq(#Sell.Have(), 0, "the bags unread")
-slash("sell"); check(allSaid():find("The Sell part is off", 1, true), "/fa sell says it is off")
+slash("sell"); check(allSaid():find("Auction Buddy is off", 1, true), "/fa sell says it is off")
 slash("sell on"); advance(0.2)
 check(ForeverArmourySellTab ~= nil, "on: the tab is made, with the auction house open")
 eq(#Sell.Have(), 1, "and the bags read")

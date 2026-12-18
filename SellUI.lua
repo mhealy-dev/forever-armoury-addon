@@ -1,4 +1,4 @@
---[[ The Post tab in the auction house (FA.HookSellTab): a tab after the game's own, and after the Ledger's, that lays
+--[[ Auction Buddy's tab in the auction house (FA.HookSellTab): a tab after the game's own, and after the Ledger's, that lays
      one page over the window, drawn with the auction house's own pieces (FA.SellLook). Tabs along its top turn its pages:
        Sell        what the bags hold, each item's price and how it stands, and the Post button
        Undercut    every auction the character has up, whether it is undercut, and the Cancel button
@@ -867,8 +867,8 @@ function FA.HookSellTab()
       local did, button = pcall(CreateFrame, "Button", "ForeverArmourySellTab", root, template)
       if did and button then made = button; break end
     end
-    made:SetText("Post")   -- not "Sell": the game has a Sell tab of its own, and Auctionator a Selling
-    if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, made, 20, nil, 70) end
+    made:SetText("Auction Buddy")   -- not "Sell": the game has a Sell tab of its own, and Auctionator a Selling
+    if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, made, 20, nil, 70, 120) end
     deselect(made)
 
     local p = CreateFrame("Frame", "ForeverArmourySellTabPage", AuctionHouseFrame)
@@ -1093,7 +1093,7 @@ function FA.HookSellTab()
     p:Hide()
 
     made:SetScript("OnClick", function()
-      if not FA.PartOn("sell") then FA.Print("The Sell part is off. /fa sell on turns it on."); return end
+      if not FA.PartOn("sell") then FA.Print("Auction Buddy is off. /fa sell on turns it on."); return end
       show(true)
     end)
     if hooksecurefunc then
@@ -1116,6 +1116,6 @@ function FA.HookSellTab()
     placeTab()
     if C_Timer and C_Timer.After then C_Timer.After(0, placeTab) end
   end)
-  if not ok then FA.Print("The Post tab couldn't be made: " .. tostring(err)) end
+  if not ok then FA.Print("The Auction Buddy tab couldn't be made: " .. tostring(err)) end
   return ok and tab ~= nil
 end
