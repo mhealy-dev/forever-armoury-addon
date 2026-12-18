@@ -318,10 +318,11 @@ end
 
 --[[ ---- a row of the list ---- ]]
 L.COLS = { 108, 108, 84, 178 }   -- the columns after the item, which takes the rest
+L.COLS_UP = { 108, 108, 108 }    -- the Undercut page's: one fewer
 L.HEIGHT = { cells = L.ROW, head = 22, opt = 26, line = 26, note = 22 }
-function L.Columns(width)   -- each column's left edge and width
-  local out, x = {}, width
-  for i = #L.COLS, 1, -1 do x = x - L.COLS[i]; out[i + 1] = { x, L.COLS[i] } end
+function L.Columns(width, n)   -- each column's left edge and width, of a list with n columns (the Sell page's five by default)
+  local cols, out, x = n == #L.COLS_UP + 1 and L.COLS_UP or L.COLS, {}, width
+  for i = #cols, 1, -1 do x = x - cols[i]; out[i + 1] = { x, cols[i] } end
   out[1] = { 0, math.max(40, x) }
   return out
 end
@@ -386,7 +387,7 @@ function L.Draw(f, r, width)
   f.full, f.say = r.full, r.tip == true
   local start = icon and 28 or 8
   if r.kind == "cells" then
-    local at, alpha = L.Columns(width), (r.dim and not now) and 0.6 or 1
+    local at, alpha = L.Columns(width, #r.cells), (r.dim and not now) and 0.6 or 1
     f.icon:SetAlpha(alpha)
     for i, cell in ipairs(r.cells) do
       local x, w = at[i][1], at[i][2]

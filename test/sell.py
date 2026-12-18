@@ -518,7 +518,7 @@ openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(20)
 FA.ShowSellTab(true); Sell.Check(false); advance(3)
 eq(#Sell.Undercut(), 0, "nothing undercut when last checked")
 local function row(id) for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == id then return r end end end
-eq(row(1).cells[5][1], "No", "the copper: not undercut"); eq(row(2).cells[5][1], "No", "nor the silk")
+eq(row(1).cells[4][1], "No", "the copper: not undercut"); eq(row(2).cells[4][1], "No", "nor the silk")
 -- somebody undercuts the copper; the Ledger's own check is minutes away
 market[2770] = { { price = 180, qty = 50 }, { price = 200, qty = 20, own = "me" } }
 advance(5); eq(#Sell.Undercut(), 0, "not known yet")
@@ -535,7 +535,7 @@ local list = Sell.Undercut()
 eq(#list, 1, "the copper is undercut now"); eq(list[1].rec.id, 2770, "the copper")
 local cells = row(1).cells
 eq(cells[1][1], "Copper Ore x20", "its name and how many are up"); eq(cells[2][1], "1s 80c", "the lowest"); eq(cells[3][1], "2s", "its price")
-eq(cells[5][1], "Yes", "undercut"); eq(cells[5][2], FA.SellLook.BAD, "in red"); eq(row(2).cells[5][1], "No", "the silk is not")
+eq(cells[4][1], "Yes", "undercut"); eq(cells[4][2], FA.SellLook.BAD, "in red"); eq(row(2).cells[4][1], "No", "the silk is not")
 -- with the Ledger's own checks off, the button still scans
 FA.Ledger.SetChecks(false)
 market[4306] = { { price = 300, qty = 10 }, { price = 400, qty = 10, own = "me" } }
@@ -751,11 +751,11 @@ eq(sellRow("Copper Ore").cells[5][1], "Not checked", "not checked yet")
 -- the Undercut page before a scan: every auction, none checked
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
 local heads = {}
-for _, h in ipairs(ForeverArmourySellTabPage.heads) do heads[#heads + 1] = h.text end
-eq(table.concat(heads, ", "), "Item, Lowest, Your price, Checked, Undercut", "the columns")
+for _, h in ipairs(ForeverArmourySellTabPage.heads) do if h.shown then heads[#heads + 1] = h.text end end
+eq(table.concat(heads, ", "), "Item, Lowest, Your price, Undercut", "the columns: no Checked")
 ForeverArmouryDB.sell.view = "sell"
 local a = FA.SellRows("undercut")[1]
-eq(a.cells[4][1], "-", "never checked"); eq(a.cells[5][1], "-", "so neither Yes nor No"); check(a.full[2]:find("Not checked", 1, true) and a.tip, "and says so under the pointer")
+eq(#a.cells, 4, "four cells"); eq(a.cells[4][1], "-", "never checked, so neither Yes nor No"); check(a.full[2]:find("Not checked", 1, true) and a.tip, "and says so under the pointer")
 -- Scan undercuts
 FA.Ledger.CheckNow(); advance(6)
 local under, fine
@@ -763,10 +763,10 @@ for _, r in ipairs(Sell.Undercut()) do under = r.rec.name end
 for _, r in ipairs(Sell.Fine()) do fine = r.rec.name end
 check(under ~= nil and fine ~= nil, "one undercut, one fine")
 local u, f = underRow(under), underRow(fine)
-eq(u.cells[5][1], "Yes", "undercut"); eq(u.cells[4][1], "now", "checked just now")
-eq(f.cells[5][1], "No", "nobody under it"); eq(f.cells[5][2], FA.SellLook.GOOD, "in green")
-advance(200)
-eq(underRow(fine).cells[4][1], "3 min", "how long ago")
+eq(u.cells[4][1], "Yes", "undercut")
+eq(f.cells[4][1], "No", "nobody under it"); eq(f.cells[4][2], FA.SellLook.GOOD, "in green")
+advance(1000)
+check(underRow(fine).full[2]:find("Stale price", 1, true), "a price grown old says so under the pointer")
 Sell.Check(true); advance(6)
 eq(sellRow("Copper Ore").cells[5][1], "1c under lowest", "checked and ready")
 check(sellRow("Silk Cloth").cells[5][1]:find("Held", 1, true) and sellRow("Silk Cloth").dim, "held, and dim")
@@ -820,7 +820,7 @@ local royal = of(2447)
 check(royal and royal.cancel == true and royal.why == "Matched by a later seller", "matched after it was seen clear: undercut")
 check((FA.SellBar("undercut")).act:find("^Cancel "), "and Cancel offers it")
 local n = 0
-for _, r in ipairs(FA.SellRows("undercut")) do if r.cells[5][1] == "Yes" then n = n + 1 end end
+for _, r in ipairs(FA.SellRows("undercut")) do if r.cells[4][1] == "Yes" then n = n + 1 end end
 eq(n, 2, "both say Yes")
 """,
 
@@ -908,7 +908,7 @@ advance(4)
 market[4306] = { { price = 1000, qty = 5, own = "me", auction = 8 } }
 FA.Ledger.CheckNow(); advance(8)
 local fine
-for _, r in ipairs(FA.SellRows("undercut")) do if r.auction and r.cells[5][1] == "No" then fine = r end end
+for _, r in ipairs(FA.SellRows("undercut")) do if r.auction and r.cells[4][1] == "No" then fine = r end end
 check(fine and fine.click == nil, "a row that is fine does nothing when clicked")
 """,
 
@@ -1442,21 +1442,21 @@ openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 local page = ForeverArmourySellTabPage
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
 local function list(i) local out = {}; for _, r in ipairs(FA.SellRows("undercut")) do if r.auction then out[#out + 1] = i and r.cells[i][1] or r.auction .. (r.now and "*" or "") end end return table.concat(out, ", ") end
-eq(list(), "3, 4, 1, 2", "by name"); eq(list(5), "-, -, -, -", "not checked")
+eq(list(), "3, 4, 1, 2", "by name"); eq(list(4), "-, -, -, -", "not checked")
 FA.Ledger.CheckNow(); advance(1.5); eq(list():gsub("%*", ""), "3, 4, 1, 2", "a scan half way moves nothing"); advance(8)
-eq(list(), "3*, 4, 1, 2", "nor a whole one; the first to cancel is gold"); eq(list(5), "Yes, Yes, Yes, No", "a plain Yes or No")
+eq(list(), "3*, 4, 1, 2", "nor a whole one; the first to cancel is gold"); eq(list(4), "Yes, Yes, Yes, No", "a plain Yes or No")
 local left = FA.SellRows("undercut")[2]
 eq(left.dim, true, "the one left up is dim"); check(left.full[2]:find("under floor", 1, true) and left.tip, "and says why under the pointer: " .. left.full[2]); eq(left.click, nil, "nor does a click cancel it")
 click("ForeverArmourySellPost")
-eq(list(), "3*, 4, 1, 2", "gold while the game answers"); eq(FA.SellRows("undercut")[1].cells[5][1], "Cancelling...", "and says so")
+eq(list(), "3*, 4, 1, 2", "gold while the game answers"); eq(FA.SellRows("undercut")[1].cells[4][1], "Cancelling...", "and says so")
 advance(4)
-eq(list(), "3, 4, 1*, 2", "down, and still in its place; the next is gold"); eq(list(5), "Cancelled, Yes, Yes, No", "it says Cancelled")
+eq(list(), "3, 4, 1*, 2", "down, and still in its place; the next is gold"); eq(list(4), "Cancelled, Yes, Yes, No", "it says Cancelled")
 eq(FA.SellRows("undercut")[1].cells[1][1], "Copper Ore x20", "with what it held")
 owned[#owned + 1] = auction(9, 1210, 1, 900); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 eq(list(), "3, 4, 1*, 2, 9", "a new auction goes to the end")
 ah.noCancel[1] = true; click("ForeverArmourySellPost"); advance(1)
 local no = FA.SellRows("undercut")[3]
-eq(no.cells[5][1], "Yes", "one the game won't cancel keeps its row"); check(no.full[2]:find("won't cancel", 1, true), "and says why")
+eq(no.cells[4][1], "Yes", "one the game won't cancel keeps its row"); check(no.full[2]:find("won't cancel", 1, true), "and says why")
 closeHouse(); openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 eq(list():find("3", 1, true), nil, "the next visit lists only what is up: " .. list())
 ''',
@@ -1502,7 +1502,7 @@ local function scan() local n, out = #ah.sent, {}; FA.SellBar("undercut").ask[3]
 eq(list(), "3 5 4 1 2", "by name"); eq(scan(), "2770 2447 4306 765", "scanned from the top down, an item once")
 page.heads[3].scripts.OnClick()
 eq(list(), "2 4 1 3 5", "Your price: highest first"); eq(scan(), "765 2447 4306 2770", "and so is the scan")
-page.heads[5].scripts.OnClick()
+page.heads[4].scripts.OnClick()
 eq(list(), "1 3 5 2 4", "Undercut: every Yes first, in the order they had"); eq(scan(), "4306 2770 765 2447", "and so is the scan")
 click("ForeverArmourySellPost"); advance(4); eq(ah.cancels[1], 1, "Cancel takes the top one"); eq(list(), "1 3 5 2 4", "and nothing moves")
 -- the Ledger tab: its own table's order
@@ -1525,12 +1525,12 @@ market[2565] = { { price = 9000, qty = 1, own = "me", auction = 15 }, { price = 
 ''' + START + r'''
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
-local function said(id) for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == id then return r.cells[5][1] end end end
+local function said(id) for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == id then return r.cells[4][1] end end end
 local function scan() local n, out = #ah.sent, {}; FA.SellBar("undercut").ask[3](); advance(6); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end table.sort(out); return table.concat(out, " ") end
 eq(scan(), "2565 4306 15215", "searched by themselves: the match, and the gear that others sell"); eq(#ah.batches, 1, "one request"); eq(ah.batches[1], 5, "for all five")
 eq(said(11), "Yes", "the ore"); eq(said(12), "No", "nobody else sells the herb"); eq(said(13), "No", "matched by one who was first"); eq(said(14), "Yes", "the sword"); eq(said(15), "No", "the cheapest")
 advance(60); eq(scan(), "", "nothing has changed: no search but the one request"); eq(#ah.batches, 2, "which was sent")
-eq(said(13), "No", "as before"); eq(said(14), "Yes", "as before"); eq(FA.SellRows("undercut")[1].cells[4][1], "now", "and checked now")
+eq(said(13), "No", "as before"); eq(said(14), "Yes", "as before"); check(not (FA.SellRows("undercut")[1].full[2] or ""):find("Stale", 1, true), "and checked now: nothing stale")
 market[4306][3] = { price = 400, qty = 2, auction = 99 }; market[2565][1].price, market[2565][2].price = 9000, 8000; market[765][2] = { price = 250, qty = 1, auction = 98 }
 eq(scan(), "2565 4306", "only the two that changed and can't be told")
 eq(said(13), "Yes", "matched by a later seller"); eq(said(15), "Yes", "the rod undercut"); eq(said(12), "Yes", "and the herb, by the one request")

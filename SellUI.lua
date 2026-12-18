@@ -207,7 +207,6 @@ function PAGE.undercut(rows)
         { name .. ((row.left or 1) > 1 and (" x" .. row.left) or ""), qualityTone(quality) },
         { rec.low and Sell.Money(rec.low) or (row.under ~= nil and "Nobody" or "-"), money = rec.low },
         { Sell.Money(rec.price), money = rec.price },
-        { Sell.Ago(rec.ck), by = rec.ck },
         { said, tone, by = said == "Yes" and 1 or said == "No" and 2 or said ~= "-" and 3 or nil },
       },
       -- undercut and to come down: a click on it cancels it, whichever the Cancel button would take next
@@ -514,13 +513,13 @@ local function drawParts(parts, y, h)
 end
 
 local TITLE = { rule = "Price rule", lists = "Lists", filters = "Filters", share = "Share", settings = "Keys" }
-local HEADS = { sell = { "Item", "Lowest", "Your price", "Deposit", "Status" }, undercut = { "Item", "Lowest", "Your price", "Checked", "Undercut" } }
+local HEADS = { sell = { "Item", "Lowest", "Your price", "Deposit", "Status" }, undercut = { "Item", "Lowest", "Your price", "Undercut" } }
 --[[ A click on a heading puts the list in that order, once: the prices that come in after it move nothing. Prices and
      checks go highest or latest first, words from A, and a second click turns it round. A row with nothing in that
      column goes after the rest, and junk stays last on the Sell page, where it is posted last. ]]
 local function sortBy(v, col)
   local was = Sell.Sorted(v)
-  local first = col >= 2 and col <= 4
+  local first = HEADS[v][col] == "Lowest" or HEADS[v][col] == "Your price" or HEADS[v][col] == "Deposit"   -- money: the most first
   local desc = first
   if was and was.col == col then desc = not was.desc end
   local rows, keys = {}, {}
@@ -548,7 +547,7 @@ end
 local function drawHeads(v, rows, width)
   local sorted = HEADS[v] and (Sell.Sorted(v) or { col = 1 })
   local names = HEADS[v] or (rows[1] and rows[1].example and HEADS.sell) or { TITLE[v] }
-  local at = L.Columns(width)
+  local at = L.Columns(width, #names)
   for i, h in ipairs(page.heads) do
     h:SetShown(names[i] ~= nil)
     if names[i] then
