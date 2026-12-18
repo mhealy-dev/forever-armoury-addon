@@ -320,8 +320,8 @@ end
 L.COLS = { 108, 108, 84, 178 }   -- the columns after the item, which takes the rest
 L.COLS_UP = { 108, 108, 108 }    -- the Undercut page's: one fewer
 L.HEIGHT = { cells = L.ROW, head = 22, opt = 26, line = 26, note = 22 }
-function L.Columns(width, n)   -- each column's left edge and width, of a list with n columns (the Sell page's five by default)
-  local cols, out, x = n == #L.COLS_UP + 1 and L.COLS_UP or L.COLS, {}, width
+function L.Columns(width, n, own)   -- each column's left edge and width, of a list with n columns (the Sell page's five by default), or with its own widths
+  local cols, out, x = own or (n == #L.COLS_UP + 1 and L.COLS_UP or L.COLS), {}, width
   for i = #cols, 1, -1 do x = x - cols[i]; out[i + 1] = { x, cols[i] } end
   out[1] = { 0, math.max(40, x) }
   return out
@@ -358,7 +358,7 @@ function L.Row(parent)
     if tip and (cut or self.say or tip[3]) and GameTooltip then
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", -L.COLS[4], 0)
       GameTooltip:SetText(tip[1], 1, 1, 1)
-      for i = 2, 3 do if tip[i] then GameTooltip:AddLine(tip[i], 0.71, 0.71, 0.71, true) end end
+      for i = 2, 6 do if tip[i] then GameTooltip:AddLine(tip[i], 0.71, 0.71, 0.71, true) end end
       GameTooltip:Show()
     end
   end)
@@ -372,7 +372,7 @@ local function put(fs, x, w, words, c, alpha, right)
   fs:SetJustifyH(right and "RIGHT" or "LEFT")
   fs:SetText(words); ink(fs, c); fs:SetAlpha(alpha or 1); fs:Show()
 end
---[[ r: { kind = "cells", cells = { { words, color, money = copper }, ... }, icon, dim, now, odd, full = { name, why, its
+--[[ r: { kind = "cells", cells = { { words, color, money = copper, word = true for one said in words though not last, num = true for a last one that is a number }, ... }, cols = its own columns' widths, icon, dim, now, odd, full = { name, why, its
      list } in whole, tip = true to say it though nothing is cut } and the plainer kinds: head { left, right }, opt { left }, line { icon, left, right }, note { left }. ]]
 function L.Draw(f, r, width)
   for _, c in ipairs(f.cells) do c:Hide() end
@@ -387,7 +387,7 @@ function L.Draw(f, r, width)
   f.full, f.say = r.full, r.tip == true
   local start = icon and 28 or 8
   if r.kind == "cells" then
-    local at, alpha = L.Columns(width, #r.cells), (r.dim and not now) and 0.6 or 1
+    local at, alpha = L.Columns(width, #r.cells, r.cols), (r.dim and not now) and 0.6 or 1
     f.icon:SetAlpha(alpha)
     for i, cell in ipairs(r.cells) do
       local x, w = at[i][1], at[i][2]
@@ -395,7 +395,7 @@ function L.Draw(f, r, width)
         if not f.money[i] then f.money[i] = L.Purse(f) end
         f.money[i]:Set(cell.money, x + w - 8, alpha)
       elseif i == 1 then put(f.cells[1], start, w - start - 6, cell[1], cell[2] or L.WHITE, alpha)
-      elseif i == #r.cells then put(f.cells[i], x + 8, w - 12, cell[1], now and L.WHITE or cell[2] or L.GREY, 1)   -- white on the gold: red and green are lost on it
+      elseif cell.word or (i == #r.cells and not cell.num) then put(f.cells[i], x + 8, w - 12, cell[1], now and L.WHITE or cell[2] or L.GREY, 1)   -- white on the gold: red and green are lost on it
       else put(f.cells[i], x, w - 8, cell[1], cell[2] or L.GREY, alpha, true) end
     end
     return

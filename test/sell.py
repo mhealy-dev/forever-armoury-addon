@@ -440,11 +440,11 @@ eq(gem.cancel, false, "a tie is left up"); eq(gem.why, "Matched: they posted bef
 FA.ShowSellTab(true); Sell.Check(false)
 eq((FA.SellBar("undercut")).act, "Cancel 20 Copper Ore at 2s", "the button")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
-click("ForeverArmourySellPost")
+click("ForeverArmourySellCancel")
 eq(#ah.cancels, 1, "a click, a cancel"); eq(ah.cancels[1], 1, "the copper")
 advance(1)
 eq((FA.SellBar("undercut")).act, "Nothing to cancel", "none left to cancel")
-click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "and a click does nothing")
+click("ForeverArmourySellCancel"); eq(#ah.cancels, 1, "and a click does nothing")
 ''',
 
 "the Cancel key: Ctrl + wheel or a key takes down the next undercut auction, from the Sell page too": r'''
@@ -466,16 +466,16 @@ local function keyLine(i) return FA.SellRows("settings")[i].parts[1] end
 eq(FA.SellRows("settings")[2].left, "Cancel key", "its line on the Keys page"); eq(keyLine(2).label, "none", "none")
 local names = {}
 for _, b in ipairs(page.views) do names[#names + 1] = b.name end
-eq(table.concat(names, ", "), "Sell, Undercut, Price rule, Lists, Filters, Share, Keys", "every page has its tab")
-eq((FA.SellBar("undercut")).n, 3, "the number on the Undercut tab")
-FA.RefreshSell(); eq(page.views[2].said, "Undercut (3)", "said on it")
+eq(table.concat(names, ", "), "Sell & Cancel, Price rule, Lists, Filters, Share, Keys", "every page has its tab")
+eq((FA.SellBar("undercut")).n, 3, "how many are undercut")
+FA.RefreshSell(); eq(page.views[1].said, "Sell & Cancel (" .. ((FA.SellBar("sell")).n or 0) + 3 .. ")", "on the tab, with what there is to post"); eq(page.ban.cancel.count.text, "3 undercut", "and on the banner over the auctions")
 Sell.SetCancelKey("CWHEEL"); Sell.SetKey("SWHEEL"); FA.RefreshSell()
 eq(Sell.CancelKeyName(), "Ctrl + mouse wheel", "its name")
 eq(bindings["CTRL-MOUSEWHEELUP"], "ForeverArmourySellCancel:KEY", "Ctrl + wheel up cancels"); eq(bindings["CTRL-MOUSEWHEELDOWN"], "ForeverArmourySellCancel:KEY", "and down")
 eq(bindings["SHIFT-MOUSEWHEELUP"], "ForeverArmourySellPost:KEY", "beside the Post key")
 undo.scripts.OnClick(undo, "KEY", true); undo.scripts.OnClick(undo, "KEY", false)
 eq(#ah.cancels, 1, "a notch off the page, on the Sell page: one cancel")
-eq(FA.db.sell.view, "undercut", "and the page turns to the row that is being cancelled")
+eq(FA.db.sell.view, "sell", "both lists are on the one page")
 ForeverArmouryDB.sell.view = "sell"; FA.RefreshSell()
 undo.scripts.OnClick(undo, "KEY", true); undo.scripts.OnClick(undo, "KEY", false)
 eq(#ah.cancels, 1, "the next waits for the game's answer")
@@ -604,7 +604,7 @@ page.menu:Show()
 FA.RefreshSell(true); check(page.menu.shown == true, "the menu stays through a redraw that is not the player's")
 FA.RefreshSell(); check(page.menu.shown == false, "and goes at one that is")
 -- a key waited for is no longer once the page is left
-page.views[7].scripts.OnClick()
+page.views[6].scripts.OnClick()
 local function postKey() return FA.SellRows("settings")[1].parts[1] end
 postKey().open(page)
 page.menu.words[4].scripts.OnClick()
@@ -751,11 +751,11 @@ eq(sellRow("Copper Ore").cells[5][1], "Not checked", "not checked yet")
 -- the Undercut page before a scan: every auction, none checked
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
 local heads = {}
-for _, h in ipairs(ForeverArmourySellTabPage.heads) do if h.shown then heads[#heads + 1] = h.text end end
-eq(table.concat(heads, ", "), "Item, Lowest, Your price, Undercut", "the columns: no Checked")
+for _, h in ipairs(ForeverArmourySellTabPage.right.heads) do if h.shown then heads[#heads + 1] = h.text end end
+eq(table.concat(heads, ", "), "Item, Lowest, Your price, Undercut, Ahead", "the columns of the auctions, at the right")
 ForeverArmouryDB.sell.view = "sell"
 local a = FA.SellRows("undercut")[1]
-eq(#a.cells, 4, "four cells"); eq(a.cells[4][1], "-", "never checked, so neither Yes nor No"); check(a.full[2]:find("Not checked", 1, true) and a.tip, "and says so under the pointer")
+eq(#a.cells, 5, "five cells"); eq(a.cells[5][1], "-", "nor how many are ahead"); eq(a.cells[4][1], "-", "never checked, so neither Yes nor No"); check(a.full[2]:find("Not checked", 1, true) and a.tip, "and says so under the pointer")
 -- Scan undercuts
 FA.Ledger.CheckNow(); advance(6)
 local under, fine
@@ -788,7 +788,7 @@ market[2447] = { { price = 180, qty = 50 } }
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
 eq(FA.db.sell.view, "sell", "the Sell page first")
 ;(FA.SellBar("undercut")).ask[3](); advance(5)
-eq(FA.db.sell.view, "undercut", "Scan undercuts: the list of the auctions that are up")
+eq(FA.db.sell.view, "sell", "Scan undercuts: the auctions are on the same page")
 eq(#ah.sent, 1, "their prices asked for"); eq(#Sell.Undercut(), 1, "and the undercut one found")
 ;(FA.SellBar("sell")).ask[3](); advance(5)
 eq(FA.db.sell.view, "sell", "Check prices: back to the list of the bags")
@@ -843,6 +843,12 @@ check(royal.cancel == true and royal.why == "Matched by a later seller", "matche
 local bloom = of(765)
 eq(bloom.rec.ahead, 0, "nothing ahead of the peacebloom")
 check(bloom.cancel == false and bloom.why == "Matched: they posted before you", "matched and first in the order: left up, and says why")
+-- the Ahead column of the auctions says it
+local function ahead(id) for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == id then return r.cells[5][1] end end end
+eq(ahead(1), "7", "Ahead: seven before the mageroyal sells"); eq(ahead(2), "0", "none before the peacebloom"); eq(ahead(3), "0", "nor the ore: an alt's are not counted")
+local page = ForeverArmourySellTabPage
+page.right.heads[5].scripts.OnClick()
+eq(FA.SellRows("undercut")[1].auction, 1, "its heading clicked: the most ahead first")
 eq(of(2770), nil, "the ore: only an alt at its price, nobody under it")
 -- listed behind, but put up after (a higher auction id): undercut all the same
 market[765] = { { price = 300, qty = 5, own = "me", auction = 2 }, { price = 300, qty = 9, auction = 50 } }
@@ -855,6 +861,51 @@ eq(of(765).cancel, false, "posted before: left up")
 market[2447] = { { price = 200, qty = 20, own = "me", auction = 1 }, { price = 250, qty = 50 } }
 FA.Ledger.CheckNow(); advance(6)
 eq(of(2447), nil, "the mageroyal is the cheapest again")
+""",
+
+"the first page: the bags at the left, the auctions at the right, and the figure between them": r"""
+give(0, 1, 2770, 20); give(0, 2, 2447, 10)
+market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }
+market[765] = { { price = 250, qty = 9 }, { price = 300, qty = 5, own = "me", auction = 7 } }
+owned = { { auctionID = 7, itemKey = { itemID = 765, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 } }
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+local page = ForeverArmourySellTabPage
+local B = page.buddy
+check(B ~= nil, "the figure is on the page")
+for i = 1, 40 do B.frame_(0.016) end
+local stage, busy = B.Doing()
+eq(stage, "sit", "nothing checked, nothing to do: he sits"); eq(busy, false, "and is not at work")
+-- a scan: the spyglass
+Sell.Check(true); FA.RefreshSell(); eq((B.Doing()), "scan", "prices asked for: he looks"); advance(8); FA.Ledger.CheckNow(); advance(8); FA.RefreshSell()
+B.frame_(0.016); eq((B.Doing()), "idle", "found: on his feet, with things to do")
+-- both lists drawn, each under its banner
+eq(page.ban.post.shown, true, "the Posting banner"); eq(page.ban.post.count.text, "2 ready", "with what there is to post")
+eq(page.ban.cancel.shown, true, "the Cancelling banner"); eq(page.ban.cancel.count.text, "1 undercut", "with what is undercut")
+eq(#page.rows[1].cells >= 3, true, "the bags' rows"); eq(page.rows[1].cells[3].text, "1c under lowest", "say how they stand")
+eq(page.right.rows[1].shown, true, "the auction's row at the right"); eq(page.right.rows[1].cells[4].text, "Yes", "undercut"); eq(page.right.rows[1].cells[5].text, "9", "by nine ahead of it")
+eq(page.bar.act.shown, true, "Post under the bags"); eq(page.bar.act2.shown, true, "Cancel under the auctions"); check(page.bar.act2.label.text:find("^Cancel"), "by name: " .. tostring(page.bar.act2.label.text))
+eq(page.bar.ask.label.text, "Check prices", "Check prices at the left"); eq(page.bar.ask2.label.text, "Scan undercuts", "Scan undercuts at the right")
+-- a post: he takes it across; a cancel: he throws it back
+click("ForeverArmourySellPost"); FA.RefreshSell()
+stage, busy = B.Doing(); eq(stage, "post", "posting"); eq(busy, true, "at work")
+for i = 1, 120 do B.frame_(0.016) end
+eq(select(2, B.Doing()), false, "done in under two seconds"); eq(#ah.posts, 1, "and one went up")
+advance(4); click("ForeverArmourySellCancel"); FA.RefreshSell()
+eq((B.Doing()), "cancel", "cancelling"); for i = 1, 120 do B.frame_(0.016) end
+eq(#ah.cancels, 1, "one came down")
+-- every move he has, a second of each, at an uneven frame rate
+for name in pairs(FA.Buddy.MOVES) do
+  B.Act(name); B.frame_(0.016)
+  for i = 1, 70 do B.frame_(i % 7 == 0 and 0.2 or 0.016) end
+end
+B.Hint("post"); B.frame_(0.016); B.Hint("cancel"); B.frame_(0.016); B.Hint(nil)
+B.Rest(true); for i = 1, 400 do B.frame_(0.016) end
+eq((B.Doing()), "sit", "all done: a dance, then he sits")
+-- the other pages have one list and no figure
+ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell()
+eq(page.ban.post.shown, false, "no banner on Lists"); eq(page.right.view.shown, false, "nor the right half"); eq(B.frame.shown, false, "nor the figure")
+ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell(); eq(FA.db.sell.view, "sell", "a saved Undercut page opens the two lists")
 """,
 
 "weapons and armour are in the undercut scan, each against its own version": r"""
@@ -1056,7 +1107,7 @@ ForeverArmouryDB.sell.view = "lists"; Sell.AddList("Ore"); Sell.SetList(2770, 1)
 local function watch(b) if b.shown then n = n + 1; b.Hide = function(self) hidden = hidden + 1; self.shown = false end end end
 for _, pool in pairs(page.pool) do for _, b in ipairs(pool) do watch(b) end end
 watch(page.bar.addList); for _, b in ipairs(page.views) do watch(b) end
-check(n >= 12, "the list's buttons, its item's, Add list and the tabs: " .. n)
+check(n >= 11, "the list's buttons, its item's, Add list and the tabs: " .. n)
 FA.RefreshSell(); FA.RefreshSell(true); fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY"); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 eq(hidden, 0, "no button is hidden by a redraw")
 -- and with the mouse held, the game's news waits
@@ -1287,8 +1338,8 @@ check(rows[2].cells[5][1]:find("Held: no sellers", 1, true), "held, with a long 
 for i = 1, 2 do
   eq(page.rows[i].h, 20, "one line high"); eq(page.rows[i].points.TOPLEFT[2], -20 * (i - 1), "right under the one before")
 end
-local at = FA.SellLook.Columns(page.rows[1].w)
-check(page.rows[2].cells[1].w <= at[1][2] and page.rows[2].cells[5].w <= at[5][2], "its words kept inside their columns")
+local at = FA.SellLook.Columns(page.rows[1].w, 3, { 86, 104 })
+check(page.rows[2].cells[1].w <= at[1][2] and page.rows[2].cells[3].w <= at[3][2], "its words kept inside their columns")
 eq(rows[2].full[1], items[2770].name, "the whole name under the pointer"); eq(rows[2].full[3], "List: Ore", "and its list")
 ''',
 
@@ -1366,14 +1417,14 @@ local page = ForeverArmourySellTabPage
 local first, second = page.rows[1], page.rows[2]
 eq(first.stripe.shown, true, "the first row striped"); eq(second.stripe.shown, false, "the second not")
 eq(first.glow.shown, false, "not lit"); first.scripts.OnEnter(first); eq(first.glow.shown, true, "lit under the pointer"); first.scripts.OnLeave(first); eq(first.glow.shown, false, "and not after")
-local m = first.money[3]
+local m = first.money[2]
 eq(m.parts[1].fs.shown, false, "no gold in 1s 39c"); eq(m.parts[2].fs.text, "1", "one silver"); eq(m.parts[3].fs.text, "39", "39 copper")
 m = second.money[2]
-eq(m.parts[1].fs.text, "3", "three gold"); eq(m.parts[2].fs.text, "0", "no silver")
-eq(page.heads[5].shown, true, "five headings"); eq(page.heads[5].text, "Status", "the last")
+eq(m.parts[1].fs.text, "2", "two gold"); eq(m.parts[2].fs.text, "99", "99 silver: a copper under the lowest")
+eq(page.heads[3].shown, true, "three headings over the bags"); eq(page.heads[3].text, "Status", "the last"); eq(page.heads[4].shown, false, "the rest is under the pointer"); eq(page.right.heads[5].text, "Ahead", "five over the auctions")
 ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell()
 eq(page.heads[2].shown, false, "one heading on a page with no table"); eq(page.heads[1].text, "Lists", "its name")
-eq(first.money[3].parts[3].fs.shown, false, "and no coins left over")
+eq(first.money[2].parts[3].fs.shown, false, "and no coins left over")
 ''',
 
 'Sell: what is posted keeps its row till the auction house is shut, nothing moves, and the row being posted is gold': r'''
@@ -1447,14 +1498,14 @@ FA.Ledger.CheckNow(); advance(1.5); eq(list():gsub("%*", ""), "3, 4, 1, 2", "a s
 eq(list(), "3*, 4, 1, 2", "nor a whole one; the first to cancel is gold"); eq(list(4), "Yes, Yes, Yes, No", "a plain Yes or No")
 local left = FA.SellRows("undercut")[2]
 eq(left.dim, true, "the one left up is dim"); check(left.full[2]:find("under floor", 1, true) and left.tip, "and says why under the pointer: " .. left.full[2]); eq(left.click, nil, "nor does a click cancel it")
-click("ForeverArmourySellPost")
+click("ForeverArmourySellCancel")
 eq(list(), "3*, 4, 1, 2", "gold while the game answers"); eq(FA.SellRows("undercut")[1].cells[4][1], "Cancelling...", "and says so")
 advance(4)
 eq(list(), "3, 4, 1*, 2", "down, and still in its place; the next is gold"); eq(list(4), "Cancelled, Yes, Yes, No", "it says Cancelled")
 eq(FA.SellRows("undercut")[1].cells[1][1], "Copper Ore x20", "with what it held")
 owned[#owned + 1] = auction(9, 1210, 1, 900); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
 eq(list(), "3, 4, 1*, 2, 9", "a new auction goes to the end")
-ah.noCancel[1] = true; click("ForeverArmourySellPost"); advance(1)
+ah.noCancel[1] = true; click("ForeverArmourySellCancel"); advance(1)
 local no = FA.SellRows("undercut")[3]
 eq(no.cells[4][1], "Yes", "one the game won't cancel keeps its row"); check(no.full[2]:find("won't cancel", 1, true), "and says why")
 closeHouse(); openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1)
@@ -1474,11 +1525,11 @@ local function click(i) page.heads[i].scripts.OnClick() end
 eq(list(), "2770 2447 1210 4306 3299", "by name, junk last"); eq(page.heads[1].arrow.shown, true, "the arrow on Item"); eq(page.heads[2].arrow.shown, false, "and on no other")
 Sell.Check(true); advance(8); eq(asked(0), list(), "asked from the top down")
 click(2)
-eq(list(), "2447 4306 2770 1210 3299", "Lowest: highest first, the one nobody sells after them, junk still last"); eq(page.heads[2].arrow.shown, true, "the arrow moves")
+eq(list(), "2447 1210 4306 2770 3299", "Your price: highest first, junk still last"); eq(page.heads[2].arrow.shown, true, "the arrow moves")
 local n = #ah.sent; Sell.Check(true); advance(8); eq(asked(n), list(), "asked in the new order")
 market[2770] = { { price = 99999, qty = 1 } }; Sell.Check(true); advance(8)
-eq(list(), "2447 4306 2770 1210 3299", "a new price moves nothing")
-click(2); eq(list(), "4306 2447 2770 1210 3299", "clicked again: lowest first")
+eq(list(), "2447 1210 4306 2770 3299", "a new price moves nothing")
+click(2); eq(list(), "4306 1210 2447 2770 3299", "clicked again: lowest first")
 -- in the middle of a check: what is left to ask goes on in the new order
 n = #ah.sent; Sell.Check(true); advance(0.1); eq(asked(n), "4306", "the first asked"); click(1)
 eq(list(), "2770 2447 1210 4306 3299", "by name"); advance(8); eq(asked(n), "4306 2770 2447 1210 3299", "the rest from the top")
@@ -1500,11 +1551,11 @@ ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
 local function list() local out = {}; for _, r in ipairs(FA.SellRows("undercut")) do if r.auction then out[#out + 1] = r.auction end end return table.concat(out, " ") end
 local function scan() local n, out = #ah.sent, {}; FA.SellBar("undercut").ask[3](); advance(9); for i = n + 1, #ah.sent do out[#out + 1] = ah.sent[i].id end return table.concat(out, " ") end
 eq(list(), "3 5 4 1 2", "by name"); eq(scan(), "2770 2447 4306 765", "scanned from the top down, an item once")
-page.heads[3].scripts.OnClick()
+page.right.heads[3].scripts.OnClick()
 eq(list(), "2 4 1 3 5", "Your price: highest first"); eq(scan(), "765 2447 4306 2770", "and so is the scan")
-page.heads[4].scripts.OnClick()
+page.right.heads[4].scripts.OnClick()
 eq(list(), "1 3 5 2 4", "Undercut: every Yes first, in the order they had"); eq(scan(), "4306 2770 765 2447", "and so is the scan")
-click("ForeverArmourySellPost"); advance(4); eq(ah.cancels[1], 1, "Cancel takes the top one"); eq(list(), "1 3 5 2 4", "and nothing moves")
+click("ForeverArmourySellCancel"); advance(4); eq(ah.cancels[1], 1, "Cancel takes the top one"); eq(list(), "1 3 5 2 4", "and nothing moves")
 -- the Ledger tab: its own table's order
 FA.ShowSellTab(false); FA.ShowLedgerTab(true)
 local w = ForeverArmouryDB.ledger.win; w.tsort, w.tdesc, w.tquick = "item", true, "all"
@@ -1688,8 +1739,8 @@ market[2447] = { { price = 100, qty = 5 }, { price = 700, qty = 5, own = "me", a
 ''' + START + r'''
 openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(1); DB.view = "undercut"; FA.Ledger.CheckNow(); advance(6); FA.RefreshSell()
 local page = ForeverArmourySellTabPage; page.IsMouseOver = function() return true end
-click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "one"); check(rawget(page.bar.pass, "go") == nil, "no Skip of the one after it meanwhile")
-mouseDown = true; advance(0.5); mouseDown = false; click("ForeverArmourySellPost"); eq(#ah.cancels, 1, "still one"); advance(1); click("ForeverArmourySellPost"); eq(#ah.cancels, 2, "the second, once it is lit")
+click("ForeverArmourySellCancel"); eq(#ah.cancels, 1, "one"); check(rawget(page.bar.pass2, "go") == nil, "no Skip of the one after it meanwhile")
+mouseDown = true; advance(0.5); mouseDown = false; click("ForeverArmourySellCancel"); eq(#ah.cancels, 1, "still one"); advance(1); click("ForeverArmourySellCancel"); eq(#ah.cancels, 2, "the second, once it is lit")
 ''',
 
 'typing in a box and then choosing something else: what was typed goes where it was typed, and the choice stands': r'''
@@ -1759,11 +1810,11 @@ local post, undo = ForeverArmourySellPost, ForeverArmourySellCancel
 Sell.SetKey("F"); Sell.SetCancelKey("G")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell()
 post.scripts.OnClick(post, "KEY", false); advance(1)
-eq(#ah.posts, 1, "the Post key posts from the Undercut page"); eq(#ah.cancels, 0, "and cancels nothing"); eq(FA.db.sell.view, "sell", "the page turns to it")
+eq(#ah.posts, 1, "the Post key posts"); eq(#ah.cancels, 0, "and cancels nothing"); eq(FA.db.sell.view, "sell", "on the page of both lists")
 undo.scripts.OnClick(undo, "KEY", false); advance(4)
-eq(#ah.cancels, 1, "the Cancel key cancels from the Sell page"); eq(FA.db.sell.view, "undercut", "and the page turns back")
+eq(#ah.cancels, 1, "the Cancel key cancels from the Sell page"); eq(FA.db.sell.view, "sell", "on the same page")
 Sell.SetCancelKey(nil); post.scripts.OnClick(post, "KEY", false); advance(1)
-eq(#ah.cancels, 2, "with no Cancel key, the Post key clicks the button of the page that is up"); eq(#ah.posts, 1, "nothing posted")
+eq(#ah.cancels, 1, "with no Cancel key, the Post key still only posts")
 ''',
 
 "off: no tab, no searches, nothing heard": r'''
@@ -1807,7 +1858,7 @@ def run(body):
       FA.Talents = { Forget = function() end, Loaded = function() return false end, Committed = function() end, CommitFailed = function() end }
       FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
     """)
-    for name in ("Ledger.lua", "LedgerUI.lua", "Sell.lua", "SellLook.lua", "SellUI.lua"):
+    for name in ("Ledger.lua", "LedgerUI.lua", "Sell.lua", "SellLook.lua", "Buddy.lua", "SellUI.lua"):
         load(read(name), name)("ForeverArmoury", fa)
     lua.execute(body)
 

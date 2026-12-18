@@ -17,11 +17,16 @@ local _, FA = ...
 local Sell = FA.Sell
 local K, L = FA.TabKit, FA.SellLook
 
-local VIEWS = { { "sell", "Sell" }, { "undercut", "Undercut" },   -- at the left; the rest at the right
+local VIEWS = { { "sell", "Sell & Cancel" },   -- at the left: the bags and the auctions side by side; the rest at the right
   { "rule", "Price rule", right = true }, { "lists", "Lists", right = true }, { "filters", "Filters", right = true }, { "share", "Share", right = true }, { "settings", "Keys", right = true } }
 local IS_VIEW = {}
 for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
 local TOP, HEAD_H, FOOT, LABEL_W = 48, 19, 26, 190   -- the tabs above the list, its headings, the bar under it; a setting's name
+--[[ The first page is two lists side by side: what is in the bags to post at the left, the auctions that are up at the
+     right, each under a banner that says which it is, and between them the gutter the figure stands in (Buddy.lua). ]]
+local BAN, GUT = 28, 30
+local LEFT_COLS, LEFT_MAP = { 86, 104 }, { 1, 3, 5 }      -- of the Sell list's cells: the item, its price, how it stands
+local RIGHT_COLS = { 84, 84, 64, 44 }
 local tab, page, failed
 local scroll, state = 0, {}
 
@@ -123,7 +128,6 @@ local function scanWord()
     if not FA.PartOn("ledger") then FA.Print("The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on."); return end
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
     if FA.Ledger.CheckNow() == 0 then FA.Print("You have no auctions up to scan.") end
-    setView("undercut")   -- to the list of what is up, where each auction shows how it stands as its price comes in
     FA.RefreshSell()
   end }
 end
@@ -207,7 +211,9 @@ function PAGE.undercut(rows)
         { name .. ((row.left or 1) > 1 and (" x" .. row.left) or ""), qualityTone(quality) },
         { rec.low and Sell.Money(rec.low) or (row.under ~= nil and "Nobody" or "-"), money = rec.low },
         { Sell.Money(rec.price), money = rec.price },
-        { said, tone, by = said == "Yes" and 1 or said == "No" and 2 or said ~= "-" and 3 or nil },
+        { said, tone, word = true, by = said == "Yes" and 1 or said == "No" and 2 or said ~= "-" and 3 or nil },
+        -- how many of other sellers' items sell before it: those under its price, and those at its price put up after it
+        { (row.state == nil and rec.ahead ~= nil) and tostring(rec.ahead) or "-", num = true, by = row.state == nil and rec.ahead or nil },
       },
       -- undercut and to come down: a click on it cancels it, whichever the Cancel button would take next
       click = row.cancel and function(button) if button ~= "RightButton" then Sell.Cancel(rec.a) end end or nil }
@@ -355,7 +361,7 @@ end
 
 function FA.SellRows(v)
   local rows = {}
-  PAGE[IS_VIEW[v] and v or view()](rows)
+  PAGE[(v == "undercut" or IS_VIEW[v]) and v or view()](rows)
   return rows
 end
 
@@ -408,7 +414,7 @@ end
      through (the number on the page's tab), ask = Check prices or Scan undercuts { words, _, click }, stop = skips
      dropped, or nil }. ]]
 function FA.SellBar(v)
-  v = IS_VIEW[v] and v or view()
+  v = (v == "undercut" or IS_VIEW[v]) and v or view()
   if v == "sell" then
     local rows = Sell.Plan()
     local sum, nx = Sell.Sum(rows), Sell.Next(rows)
@@ -513,13 +519,13 @@ local function drawParts(parts, y, h)
 end
 
 local TITLE = { rule = "Price rule", lists = "Lists", filters = "Filters", share = "Share", settings = "Keys" }
-local HEADS = { sell = { "Item", "Lowest", "Your price", "Deposit", "Status" }, undercut = { "Item", "Lowest", "Your price", "Undercut" } }
+local HEADS = { sell = { "Item", "Lowest", "Your price", "Deposit", "Status" }, undercut = { "Item", "Lowest", "Your price", "Undercut", "Ahead" } }
 --[[ A click on a heading puts the list in that order, once: the prices that come in after it move nothing. Prices and
      checks go highest or latest first, words from A, and a second click turns it round. A row with nothing in that
      column goes after the rest, and junk stays last on the Sell page, where it is posted last. ]]
 local function sortBy(v, col)
   local was = Sell.Sorted(v)
-  local first = HEADS[v][col] == "Lowest" or HEADS[v][col] == "Your price" or HEADS[v][col] == "Deposit"   -- money: the most first
+  local first = HEADS[v][col] == "Lowest" or HEADS[v][col] == "Your price" or HEADS[v][col] == "Deposit" or HEADS[v][col] == "Ahead"   -- money and numbers: the most first
   local desc = first
   if was and was.col == col then desc = not was.desc end
   local rows, keys = {}, {}
@@ -541,18 +547,19 @@ local function sortBy(v, col)
   end)
   for i, x in ipairs(list) do keys[i] = x.key end
   Sell.Reorder(v, keys, col, desc)
-  scroll = 0
+  if v == "undercut" and page.right then page.right.scroll = 0 else scroll = 0 end
   FA.RefreshSell()
 end
-local function drawHeads(v, rows, width)
+local function drawHeads(v, rows, width, split)
   local sorted = HEADS[v] and (Sell.Sorted(v) or { col = 1 })
-  local names = HEADS[v] or (rows[1] and rows[1].example and HEADS.sell) or { TITLE[v] }
-  local at = L.Columns(width, #names)
+  local names = split and { "Item", "Your price", "Status" } or HEADS[v] or (rows[1] and rows[1].example and HEADS.sell) or { TITLE[v] }
+  local at = L.Columns(width, #names, split and LEFT_COLS or nil)
   for i, h in ipairs(page.heads) do
     h:SetShown(names[i] ~= nil)
     if names[i] then
-      h:Say(names[i], HEADS[v] and function() sortBy(v, i) end or nil, sorted and sorted.col == i and (sorted.desc and "desc" or "asc") or nil)
-      h:ClearAllPoints(); h:SetPoint("TOPLEFT", 2 + at[i][1], -TOP)
+      local col = split and LEFT_MAP[i] or i
+      h:Say(names[i], HEADS[v] and function() sortBy(v, col) end or nil, sorted and sorted.col == col and (sorted.desc and "desc" or "asc") or nil)
+      h:ClearAllPoints(); h:SetPoint("TOPLEFT", 2 + at[i][1], -TOP - (split and BAN or 0))
       h:SetWidth(#names == 1 and width or at[i][2])
     end
   end
@@ -566,6 +573,67 @@ local function drawHeads(v, rows, width)
   end
 end
 
+--[[ The right half of the first page: the auctions that are up, drawn as the left half's rows are. Where its gold row
+     is, for the figure: { the auction, how far down the list, its height, its icon }. ]]
+local function rollRight(to)
+  local R = page.right
+  local _, viewH = (function() local ok, w, h = pcall(function() return R.view:GetWidth(), R.view:GetHeight() end); return w, ok and type(h) == "number" and h > 1 and h or 415 end)()
+  page.menu:Hide()
+  R.scroll = math.max(0, math.min(to, (R.total or 0) - viewH))
+  R.content:ClearAllPoints()
+  R.content:SetPoint("TOPLEFT", 0, R.scroll)
+  R.bars:Set(R.scroll, R.total or 0, viewH)
+end
+local function drawRight(rows, x, width, viewH)
+  local R = page.right
+  local sorted = Sell.Sorted("undercut") or { col = 1 }
+  local at = L.Columns(width, #HEADS.undercut, RIGHT_COLS)
+  for i, h in ipairs(R.heads) do
+    h:Say(HEADS.undercut[i], function() sortBy("undercut", i) end, sorted.col == i and (sorted.desc and "desc" or "asc") or nil)
+    h:ClearAllPoints(); h:SetPoint("TOPLEFT", x + at[i][1], -TOP - BAN)
+    h:SetWidth(at[i][2]); h:Show()
+  end
+  local y, lit = 0, nil
+  for i, r in ipairs(rows) do
+    local f = R.rows[i]
+    if not f then f = L.Row(R.content); R.rows[i] = f end
+    local h = L.HEIGHT[r.kind]
+    r.odd = i % 2 == 1
+    if r.kind == "cells" then r.cols = RIGHT_COLS end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", 0, -y)
+    f:SetSize(width, h)
+    L.Draw(f, r, width)
+    f.click = r.click and function(button) r.click(button, f) end or nil
+    f.lit = r.kind == "cells" or nil
+    f:EnableMouse(f.click ~= nil or f.lit == true)
+    f:Show()
+    if r.now then lit = { r.auction, y, h, r.icon } end
+    y = y + h
+  end
+  for i = #rows + 1, #R.rows do R.rows[i]:Hide() end
+  if lit and R.lit ~= lit[1] then
+    if lit[2] < R.scroll then R.scroll = lit[2] elseif lit[2] + lit[3] > R.scroll + viewH then R.scroll = lit[2] + lit[3] - viewH end
+  end
+  R.lit = lit and lit[1] or nil
+  R.scroll = math.max(0, math.min(R.scroll, y - viewH))
+  R.content:SetSize(width, math.max(1, y))
+  R.content:ClearAllPoints()
+  R.content:SetPoint("TOPLEFT", 0, R.scroll)
+  R.total = y
+  R.bars:Set(R.scroll, y, viewH)
+  return lit
+end
+--[[ A row of the bags as the left half shows it: the item, its price and how it stands. The lowest price and the deposit
+     are said under the pointer, with what the line had no room for. ]]
+local function slim(r)
+  if r.kind ~= "cells" or #r.cells < 5 then return r end
+  local d = setmetatable({}, { __index = r })
+  d.cells, d.cols, d.tip = { r.cells[1], r.cells[3], r.cells[5] }, LEFT_COLS, true
+  d.full = { r.full and r.full[1] or r.cells[1][1], r.full and r.full[2], r.full and r.full[3], "Lowest: " .. tostring(r.cells[2][1]), "Deposit: " .. tostring(r.cells[4][1]) }
+  return d
+end
+
 --[[ A click of the bar's button acts on the row that is lit, and on no other. What is next may have changed since the
      page was drawn (the answer to the last post came while the mouse was down, a price grew old): then the page is
      drawn as things are now, and the next click is for what it shows. ]]
@@ -573,13 +641,14 @@ local aims = {}
 local function aimed(v, act)
   if not act then return nil end
   return function()
-    if view() == v and FA.SellBar(v).aim ~= aims[v] then FA.RefreshSell(); return nil end
+    if (view() == v or (v == "undercut" and view() == "sell")) and FA.SellBar(v).aim ~= aims[v] then FA.RefreshSell(); return nil end
     return act()
   end
 end
 local function drawBar(v, b)
   local bar = page.bar
   bar.purse:Set(GetMoney and GetMoney() or 0, 152)
+  for _, x in ipairs({ bar.act2, bar.pass2, bar.ask2 }) do x:Hide() end
   local right = 4
   local function put(x, on)
     x:SetShown(on)
@@ -596,7 +665,7 @@ local function drawBar(v, b)
   if b.stop then bar.stop.go = b.stop[3]; bar.stop:Say(b.stop[1], true) end
   put(bar.stop, b.stop ~= nil)
   -- as much of it as there is room for, in whole pieces
-  local room, words, n = math.max(1, (viewSize()) + 22 - right - 174), b.words or {}, #(b.words or {})
+  local room, words, n = math.max(1, (viewSize()) + 22 - right - 8), b.words or {}, #(b.words or {})
   bar.sum:SetWidth(0)
   repeat
     local said = L.Coins(table.concat(words, ", ", 1, n))
@@ -614,6 +683,28 @@ local function drawBar(v, b)
     bar.skipK:Say(Sell.SkipName(key), nil, 130)
     bar.skipOp:Say(state.skipOp == "over" and "over" or "under", nil, 74)
   end
+end
+
+--[[ The bar under the two lists: under the bags Check prices at the left, and Skip and Post at the right; under the
+     auctions Scan undercuts, what was skipped offered again, and Skip and Cancel. ]]
+local function drawBars(bs, bu, leftEnd, rx)
+  local bar = page.bar
+  bar.purse:Set(GetMoney and GetMoney() or 0, 152)
+  local function at(x, point, to, toPoint, dx) x:ClearAllPoints(); x:SetPoint(point, to, toPoint, dx, 0); x:Show() end
+  bar.act.go = aimed("sell", bs.click)
+  bar.act:Say(bs.short or "Post", bs.on, 104); at(bar.act, "RIGHT", bar, "LEFT", leftEnd)
+  bar.pass.go = bs.skip and aimed("sell", bs.skip)
+  bar.pass:Say("Skip", bs.skip ~= nil); at(bar.pass, "RIGHT", bar.act, "LEFT", -4)
+  bar.ask.go = bs.ask[3]; bar.ask:Say(bs.ask[1], true, 112); at(bar.ask, "LEFT", bar, "LEFT", 2)
+  bar.act2:Say(bu.short or "Cancel", bu.on, 104); at(bar.act2, "RIGHT", bar, "RIGHT", -4)
+  bar.pass2.go = bu.skip and aimed("undercut", bu.skip)
+  bar.pass2:Say("Skip", bu.skip ~= nil); at(bar.pass2, "RIGHT", bar.act2, "LEFT", -4)
+  bar.ask2.go = bu.ask[3]; bar.ask2:Say(bu.ask[1], true, 112); at(bar.ask2, "LEFT", bar, "LEFT", rx - 2)
+  local stop = bs.stop or bu.stop
+  bar.stop:SetShown(stop ~= nil)
+  if stop then bar.stop.go = stop[3]; bar.stop:Say(stop[1], true); at(bar.stop, "LEFT", bar.ask2, "RIGHT", 4) end
+  bar.sum:SetText("")
+  for _, x in ipairs({ bar.name, bar.nameSay, bar.addList, bar.skipSay, bar.skipK, bar.skipOp, bar.skipVal, bar.skipAdd, bar.code, bar.codeSay }) do x:Hide() end
 end
 
 --[[ The Post key, bound while the Sell or the Undercut page shows and given back when it doesn't. The binding clicks
@@ -664,18 +755,16 @@ local function pressKey(act, cancel)
   return did
 end
 
---[[ The Post key. With a Cancel key of its own, it posts from either page, and the Cancel key cancels from either: the
-     page turns to the list the row acted on is in. With no Cancel key it clicks the button of the page that is up. ]]
+--[[ The Post key posts and the Cancel key cancels, from whichever page is up: the page turns to the two lists. ]]
 local function pressPost()
-  local cancel = view() == "undercut" and Sell.CancelKey() == nil
-  local did = pressKey(aimed(cancel and "undercut" or "sell", cancel and Sell.Cancel or Sell.Post), cancel)
-  if did ~= false and not cancel and view() ~= "sell" then setView("sell"); FA.RefreshSell() end
+  local did = pressKey(aimed("sell", Sell.Post), false)
+  if did ~= false and view() ~= "sell" then setView("sell"); FA.RefreshSell() end
 end
 local function pressCancel(key)
   local did
   local act = aimed("undercut", Sell.Cancel)
   if key then did = pressKey(act, true) else did = act() end
-  if did ~= false and view() ~= "undercut" then setView("undercut") end
+  if did ~= false and view() ~= "sell" then setView("sell") end
   FA.RefreshSell()
 end
 
@@ -698,15 +787,45 @@ local function refresh(auto)
   page.catch:SetShown(state.capture ~= nil)
   applyKey()
   local v = view()
+  local split = v == "sell"
   local bars = { sell = FA.SellBar("sell"), undercut = FA.SellBar("undercut") }
   for _, b in ipairs(page.views) do
-    local n = bars[b.key] and bars[b.key].n or 0
+    local n = b.key == "sell" and (bars.sell.n or 0) + (bars.undercut.n or 0) or 0
     b:Say(b.name .. (n > 0 and (" (" .. n .. ")") or ""), b.key == v)
   end
-  aims[v] = bars[v] and bars[v].aim
+  aims.sell, aims.undercut = bars.sell.aim, bars.undercut.aim
+  -- the first page's two halves, or one list the page's width
+  local R = page.right
+  local whole = page.GetWidth and page:GetWidth() or 0
+  whole = type(whole) == "number" and whole > 100 and whole or 792
+  local lw = math.floor((whole - 48 - GUT) * 0.44)
+  local rx = 2 + lw + 22 + GUT
+  local shape = split and ("split" .. lw) or "one"
+  if page.shape ~= shape then
+    page.shape = shape
+    local top = TOP + (split and BAN or 0)
+    page.inset:ClearAllPoints(); page.inset:SetPoint("TOPLEFT", 1, -top); page.inset:SetPoint("BOTTOMRIGHT", -2, FOOT - 2)
+    page.view:ClearAllPoints(); page.view:SetPoint("TOPLEFT", 2, -top - HEAD_H - 3)
+    page.bars:ClearAllPoints()
+    if split then
+      page.view:SetPoint("BOTTOMLEFT", 2, FOOT + 1); page.view:SetWidth(lw)
+      page.bars:SetPoint("TOPLEFT", 2 + lw + 3, -top - HEAD_H - 2); page.bars:SetPoint("BOTTOMLEFT", 2 + lw + 3, FOOT + 2)
+      R.view:ClearAllPoints(); R.view:SetPoint("TOPLEFT", rx, -top - HEAD_H - 3); R.view:SetPoint("BOTTOMRIGHT", -24, FOOT + 1)
+      for _, ban in ipairs({ page.ban.post, page.ban.cancel }) do ban:ClearAllPoints() end
+      page.ban.post:SetPoint("TOPLEFT", 3, -TOP - 1); page.ban.post:SetSize(lw + 19, BAN - 3)
+      page.ban.cancel:SetPoint("TOPLEFT", rx - 1, -TOP - 1); page.ban.cancel:SetPoint("RIGHT", -4, 0); page.ban.cancel:SetHeight(BAN - 3)
+    else
+      page.view:SetPoint("BOTTOMRIGHT", -24, FOOT + 1)
+      page.bars:SetPoint("TOPRIGHT", -5, -TOP - HEAD_H - 2); page.bars:SetPoint("BOTTOMRIGHT", -5, FOOT + 2)
+    end
+    for _, x in ipairs({ R.view, R.bars, page.ban.post, page.ban.cancel }) do x:SetShown(split) end
+    if not split then for _, h in ipairs(R.heads) do h:Hide() end end
+    if page.buddy then page.buddy.frame:SetShown(split) end
+  end
   local rows = FA.SellRows(v)
   local width, viewH = viewSize()
-  drawHeads(v, rows, width)
+  if split then width = lw end
+  drawHeads(v, rows, width, split)
   local y, lit = 0, nil
   taken = {}
   for i, r in ipairs(rows) do
@@ -717,7 +836,7 @@ local function refresh(auto)
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", 0, -y)
     f:SetSize(width, h)
-    L.Draw(f, r, width)
+    L.Draw(f, split and slim(r) or r, width)
     f.click = r.click and function(button) r.click(button, f) end or nil
     f.lit = r.kind == "cells" and not r.example or nil
     if r.act then   -- a line's own button does what it does; the line itself is only read
@@ -729,7 +848,7 @@ local function refresh(auto)
     if r.parts then drawParts(r.parts, y, h) end
     f:EnableMouse(f.click ~= nil or f.lit == true)
     f:Show()
-    if r.now then lit = { r.auction or r.item.key, y, h } end
+    if r.now then lit = { r.auction or r.item.key, y, h, r.icon } end
     y = y + h
   end
   for i = #rows + 1, #page.rows do page.rows[i]:Hide() end
@@ -745,7 +864,31 @@ local function refresh(auto)
   page.content:SetPoint("TOPLEFT", 0, scroll)
   page.total = y
   page.bars:Set(scroll, y, viewH)
-  drawBar(v, bars[v] or FA.SellBar(v))
+  if not split then drawBar(v, bars[v] or FA.SellBar(v)); return end
+
+  local rw = math.max(120, whole - 24 - rx)
+  local litR = drawRight(FA.SellRows("undercut"), rx, rw, viewH)
+  local bs, bu = bars.sell, bars.undercut
+  page.ban.post:Say(bs.words and bs.words[1] and L.Coins(bs.words[1]) or "from your bags", (bs.n or 0) .. " ready")
+  page.ban.cancel:Say("your auctions", (bu.n or 0) .. " undercut")
+  drawBars(bs, bu, 2 + lw + 20, rx)
+  -- the figure: level with the row that is next, taking what is posted across and what is cancelled back
+  local B = page.buddy
+  if not B then return end
+  local top = TOP + BAN + HEAD_H + 3
+  local function level(at, by) return at and math.max(top + L.ROW, math.min(top + viewH, top + at[2] + at[3] - by)) or nil end
+  local ly, ry = level(lit, scroll), level(litR, R.scroll)
+  local posting, cancelling = bs.aim == "pending", bu.aim == "pending"
+  B.Home(2 + lw + 22 + GUT / 2 - 3, (cancelling and ry) or ly or ry or top + L.ROW)
+  local here, there = { 16, (ly or top + L.ROW) - L.ROW / 2 }, { rx + 14, (ry or top + L.ROW) - L.ROW / 2 }
+  if posting and not state.posting and lit then B.Post(lit[4] or 134400, here, there) end
+  if cancelling and not state.cancelling and litR then B.Cancel(litR[4] or 134400, there, here) end
+  state.posting, state.cancelling = posting, cancelling
+  local left, _, running = Sell.Checking()
+  local scanning = running == true or (left or 0) > 0 or (FA.PartOn("ledger") and FA.Ledger.CheckLeft() > 0) or false
+  if scanning and not posting and not cancelling then B.Scan() elseif state.scanning and not scanning then B.Found((bu.n or 0) > 0) end
+  state.scanning = scanning
+  B.Rest((bs.n or 0) == 0 and (bu.n or 0) == 0 and not scanning and not posting and not cancelling)
 end
 FA.RefreshSell = refresh
 local function roll(to)   -- the list moved, nothing on it drawn again
@@ -892,7 +1035,8 @@ function FA.HookSellTab()
         pressPost()
         return
       end
-      roll(scroll - delta * L.ROW * 2)
+      local R = p.right
+      if view() == "sell" and R and R.view.IsMouseOver and R.view:IsMouseOver() == true then rollRight(R.scroll - delta * L.ROW * 2) else roll(scroll - delta * L.ROW * 2) end
     end)
     -- while a key is being chosen: the next key pressed is it
     local catch = CreateFrame("Frame", nil, p)
@@ -933,7 +1077,7 @@ function FA.HookSellTab()
       b:SetScript("OnClick", function() settleBoxes(); setView(v[1]); refresh() end)
       p.views[#p.views + 1] = b
       if not v.right then
-        if prev then b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", 1, 0) else b:SetPoint("BOTTOMLEFT", 58, 0) end
+        if prev then b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", 1, 0) else b:SetPoint("BOTTOMLEFT", 226, 0) end
         prev = b
       end
     end
@@ -947,6 +1091,7 @@ function FA.HookSellTab()
     end
 
     local inset = L.Inset(p)
+    p.inset = inset
     inset:SetPoint("TOPLEFT", 1, -TOP); inset:SetPoint("BOTTOMRIGHT", -2, FOOT - 2)
     inset.dark:SetPoint("TOPLEFT", 3, -HEAD_H + 1); inset.dark:SetPoint("BOTTOMRIGHT", -23, 3)
     p.heads = {}
@@ -970,17 +1115,55 @@ function FA.HookSellTab()
     p.bars:SetPoint("TOPRIGHT", -5, -TOP - HEAD_H - 2)
     p.bars:SetPoint("BOTTOMRIGHT", -5, FOOT + 2)
 
+    -- the right half of the first page: the auctions that are up
+    local R = { rows = {}, heads = {}, scroll = 0, total = 0 }
+    for i = 1, #HEADS.undercut do R.heads[i] = L.Head(p); R.heads[i]:Hide() end
+    R.view = CreateFrame("Frame", nil, p)
+    if R.view.SetClipsChildren then R.view:SetClipsChildren(true) end
+    R.content = CreateFrame("Frame", nil, R.view)
+    R.content:SetPoint("TOPLEFT", 0, 0)
+    R.bars = L.Scroll(p, function(to) rollRight(to) end)
+    R.bars:SetPoint("TOPRIGHT", -5, -TOP - BAN - HEAD_H - 2)
+    R.bars:SetPoint("BOTTOMRIGHT", -5, FOOT + 2)
+    R.view:Hide(); R.bars:Hide()
+    p.right = R
+    -- each half's banner: which it is, in its colour, and how many it has to go through
+    local function banner(title, c)
+      local f = CreateFrame("Frame", nil, p)
+      local ground, edge = f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "BORDER")
+      ground:SetAllPoints(); ground:SetColorTexture(c[1] * 0.22, c[2] * 0.22, c[3] * 0.22, 0.85)
+      if ground.SetGradient and CreateColor then pcall(ground.SetGradient, ground, "HORIZONTAL", CreateColor(c[1] * 0.3, c[2] * 0.3, c[3] * 0.3, 0.9), CreateColor(0, 0, 0, 0.35)) end
+      edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(3); edge:SetColorTexture(c[1], c[2], c[3], 1)
+      f.title = L.Words(f, "GameFontNormalLarge", c)
+      f.title:SetPoint("LEFT", 10, 0); f.title:SetText(title)
+      f.sub = L.Words(f, "GameFontHighlightSmall", L.GREY)
+      f.sub:SetPoint("LEFT", f.title, "RIGHT", 8, -1)
+      f.count = L.Words(f, L.NUM)
+      f.count:SetPoint("RIGHT", -8, 0)
+      function f.Say(self, sub, count) self.sub:SetText(sub); self.count:SetText(count) end
+      f:Hide()
+      return f
+    end
+    p.ban = { post = banner("Posting", { 0.30, 1, 0.23 }), cancel = banner("Cancelling", { 1, 0.35, 0.28 }) }
+    if FA.Buddy then
+      local made, buddy = pcall(FA.Buddy.New, p)
+      if made then p.buddy = buddy; buddy.frame:Hide() end
+    end
+
     -- the bar along the bottom: the purse, and what the page acts with
     local bar = CreateFrame("Frame", nil, p)
     bar:SetPoint("BOTTOMLEFT", 2, 2)
     bar:SetPoint("BOTTOMRIGHT", -2, 2)
     bar:SetHeight(22)
-    local rim, hole = bar:CreateTexture(nil, "BACKGROUND"), bar:CreateTexture(nil, "BORDER")
-    rim:SetPoint("LEFT", 1, 0); rim:SetSize(160, 19); rim:SetColorTexture(0.45, 0.36, 0.19, 1)
+    -- the purse: by the tabs, after the auctioneer's portrait
+    local box = CreateFrame("Frame", nil, tabs)
+    box:SetPoint("BOTTOMLEFT", 58, 7); box:SetSize(160, 19)
+    local rim, hole = box:CreateTexture(nil, "BACKGROUND"), box:CreateTexture(nil, "BORDER")
+    rim:SetAllPoints(); rim:SetColorTexture(0.45, 0.36, 0.19, 1)
     hole:SetPoint("TOPLEFT", rim, "TOPLEFT", 1, -1); hole:SetPoint("BOTTOMRIGHT", rim, "BOTTOMRIGHT", -1, 1); hole:SetColorTexture(0, 0, 0, 1)
-    bar.purse = L.Purse(bar)
+    bar.purse = L.Purse(box)
     bar.sum = L.Words(bar, "GameFontHighlightSmall")
-    bar.sum:SetPoint("LEFT", 172, 0)
+    bar.sum:SetPoint("LEFT", 6, 0)
     -- Post and Cancel: a button with a name, so a macro can click it. A press is one click, however the game counts it.
     local act = L.Button(bar, "ForeverArmourySellPost")
     -- The Post key clicks it as "KEY", going down and coming up, or only one of them (a turn of the wheel may be only
@@ -1005,16 +1188,15 @@ function FA.HookSellTab()
     end)
     bar.act = act
     -- Skip: what the next click would act on is passed over. Check prices or Scan undercuts. Stop skipping.
-    for _, name in ipairs({ "pass", "ask", "stop" }) do
+    for _, name in ipairs({ "pass", "ask", "stop", "pass2", "ask2" }) do   -- the last two: the same under the auctions
       local b = L.Button(bar)
       b:SetScript("OnClick", function(self) if p:IsShown() and self.go then self.go(); refresh() end end)
       bar[name] = b
     end
-    -- The Cancel key's button: nothing to see, a name for the key (and a macro) to click. It takes down the next
-    -- undercut auction from the Sell page as from the Undercut page.
-    local undo = CreateFrame("Button", "ForeverArmourySellCancel", bar)
-    undo:SetSize(1, 1)
-    undo:SetPoint("BOTTOMLEFT", 0, 0)
+    -- Cancel, under the auctions: a name for the Cancel key (and a macro) to click. It takes down the next undercut
+    -- auction, from the other pages too.
+    local undo = L.Button(bar, "ForeverArmourySellCancel")
+    bar.act2 = undo
     if undo.RegisterForClicks then pcall(undo.RegisterForClicks, undo, "AnyUp", "AnyDown") end
     local undoLast, undoDown = -1, false
     undo:SetScript("OnClick", function(_, button, pressed)
@@ -1024,12 +1206,19 @@ function FA.HookSellTab()
         if pressed == true then undoDown = true
         elseif undoDown then undoDown = false; return end
       else
+        if button ~= "LeftButton" then return end
+        if pressed == true and IsMouseButtonDown and IsMouseButtonDown("LeftButton") then return end
         local t = GetTime and GetTime() or 0
         if t - undoLast < 0.15 then return end
         undoLast = t
       end
       pressCancel(button == "KEY")
     end)
+    -- the pointer on Post or on Cancel: the figure makes ready
+    for name, what in pairs({ act = "post", act2 = "cancel" }) do
+      bar[name]:HookScript("OnEnter", function(self) if p.buddy and self.look.on then p.buddy.Hint(what) end end)
+      bar[name]:HookScript("OnLeave", function() if p.buddy then p.buddy.Hint(nil) end end)
+    end
 
     -- a new list's name
     bar.addList = L.Button(bar)

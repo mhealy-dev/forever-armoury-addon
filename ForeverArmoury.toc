@@ -29,6 +29,7 @@ Ledger.lua
 LedgerUI.lua
 Sell.lua
 SellLook.lua
+Buddy.lua
 SellUI.lua
 Waterline.lua
 Campfire.lua
