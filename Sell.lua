@@ -1212,7 +1212,7 @@ function Sell.Undercut()
       else later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a)) end
       if later then row.standing, row.matched = "undercut", true end
       if standing == "matched" and not later then row.why = rec.ahead == 0 and "Matched: they posted before you" or "Matched by another seller"
-      elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Scan undercuts"
+      elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Check prices"
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
         local rule = Sell.Rule(rec.id)
@@ -1443,7 +1443,7 @@ function Sell.WhyNot(cancel)
   if scanning then return "undercuts are still being scanned." end
   if sent or now() < waitTill or now() - actedAt < 5 then return nil end
   if cancel then
-    if not Sell.NextCancel() then return "no auction of yours is known to be undercut. Scan undercuts looks again." end
+    if not Sell.NextCancel() then return "no auction of yours is known to be undercut. Check prices looks again." end
   else
     local rows = Sell.Plan()
     if not Sell.Next(rows) then

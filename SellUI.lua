@@ -120,23 +120,29 @@ local function postWord()
       end)
     end }
 end
---[[ Scan undercuts: the price of every auction the character has up is checked now, by the Ledger, and the auctions
-     themselves read afresh. While it runs the button says how many items are left. ]]
-local function scanWord()
-  local left = FA.PartOn("ledger") and FA.Ledger.CheckLeft() or 0
-  return { left > 0 and ("Scanning: " .. left .. " left") or "Scan undercuts", true, function()
-    if not FA.PartOn("ledger") then FA.Print("The Ledger part keeps the record of your auctions and checks their prices. /fa ledger on turns it on."); return end
-    if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
-    if FA.Ledger.CheckNow() == 0 then FA.Print("You have no auctions up to scan.") end
+--[[ Check prices: one button for both lists. The price of every auction the character has up is checked now, by the
+     Ledger, and the auctions themselves read afresh; when that is done the price of everything in the bags is asked
+     for (one after the other: the game answers one search at a time). While it runs the button says how many items
+     are left. With the Ledger part off, or nothing up, only the bags are checked. ]]
+local function checkBags()   -- the second half, once the auctions' prices are in
+  if not state.bagsNext or (FA.PartOn("ledger") and FA.Ledger.CheckLeft() > 0) then return end
+  state.bagsNext = nil
+  if page and page:IsShown() == true then Sell.Check(true) end
+end
+local function checkWord()
+  local left, _, running = Sell.Checking()
+  local up = FA.PartOn("ledger") and FA.Ledger.CheckLeft() or 0
+  return { (running or left + up > 0 or state.bagsNext) and ("Checking: " .. (left + up) .. " left") or "Check prices", true, function()
+    setView("sell")
+    local n = 0
+    if FA.PartOn("ledger") then
+      if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
+      n = FA.Ledger.CheckNow()
+    end
+    if n > 0 then state.bagsNext = true else Sell.Check(true) end
     FA.RefreshSell()
   end }
 end
---[[ Check prices: the price of everything in the bags is asked for now, and the page turns to the list of them. ]]
-local function checkWord()
-  local left, _, running = Sell.Checking()
-  return { (running or left > 0) and ("Checking: " .. left .. " left") or "Check prices", true, function() setView("sell"); Sell.Check(true); FA.RefreshSell() end }
-end
-
 local function saleRow(row, current, pending)
   local e = row.e
   local why, tone, dim = row.why, nil, false
@@ -200,7 +206,7 @@ function PAGE.undercut(rows)
     local said = DONE[row.state] or (row.under == true and "Yes") or (row.under == false and "No") or "-"
     local why
     if row.state == "refused" then why = "The game won't cancel it: it may have a bid, or be sold already."
-    elseif row.state == nil then why = row.why or (row.standing == nil and "Not checked: Scan undercuts") or (row.old and "Stale price: Scan undercuts") or nil end
+    elseif row.state == nil then why = row.why or (row.standing == nil and "Not checked: Check prices") or (row.old and "Stale price: Check prices") or nil end
     local now = rec.a ~= nil and rec.a == at
     if now and pending then said = DONE.cancelling end
     local tone = (said == "Yes" and L.BAD) or ((said == "No" or said == DONE.cancelled) and L.GOOD) or nil
@@ -411,7 +417,7 @@ end
 
 --[[ What the bar along the bottom says and does on a page: { sum = words at its left, act = what a click of the button
      does in full, short = the button's words, on = whether it does anything, click, skip, n = how many it has to go
-     through (the number on the page's tab), ask = Check prices or Scan undercuts { words, _, click }, stop = skips
+     through (the number on the page's tab), ask = Check prices { words, _, click }, stop = skips
      dropped, or nil }. ]]
 function FA.SellBar(v)
   v = (v == "undercut" or IS_VIEW[v]) and v or view()
@@ -435,7 +441,7 @@ function FA.SellBar(v)
     local act, on = Sell.CancelText(rows)
     local at, pending = Sell.CurrentUp(rows)
     local free = n > 0 and not Sell.Scanning()
-    return { sum = "", act = act, on = on, click = Sell.Cancel, n = n, ask = scanWord(), stop = skipsWord(),
+    return { sum = "", act = act, on = on, click = Sell.Cancel, n = n, ask = checkWord(), stop = skipsWord(),
       short = free and "Cancel auction" or act, skip = free and not pending and Sell.SkipCancel or nil, aim = pending and "pending" or at }
   end
   return { sum = "" }
@@ -648,7 +654,7 @@ end
 local function drawBar(v, b)
   local bar = page.bar
   bar.purse:Set(GetMoney and GetMoney() or 0, 152)
-  for _, x in ipairs({ bar.act2, bar.pass2, bar.ask2 }) do x:Hide() end
+  for _, x in ipairs({ bar.act2, bar.pass2 }) do x:Hide() end
   local right = 4
   local function put(x, on)
     x:SetShown(on)
@@ -686,7 +692,7 @@ local function drawBar(v, b)
 end
 
 --[[ The bar under the two lists: under the bags Check prices at the left, and Skip and Post at the right; under the
-     auctions Scan undercuts, what was skipped offered again, and Skip and Cancel. ]]
+     auctions what was skipped offered again, and Skip and Cancel. Check prices checks both lists. ]]
 local function drawBars(bs, bu, leftEnd, rx)
   local bar = page.bar
   bar.purse:Set(GetMoney and GetMoney() or 0, 152)
@@ -699,10 +705,9 @@ local function drawBars(bs, bu, leftEnd, rx)
   bar.act2:Say(bu.short or "Cancel", bu.on, 104); at(bar.act2, "RIGHT", bar, "RIGHT", -4)
   bar.pass2.go = bu.skip and aimed("undercut", bu.skip)
   bar.pass2:Say("Skip", bu.skip ~= nil); at(bar.pass2, "RIGHT", bar.act2, "LEFT", -4)
-  bar.ask2.go = bu.ask[3]; bar.ask2:Say(bu.ask[1], true, 112); at(bar.ask2, "LEFT", bar, "LEFT", rx - 2)
   local stop = bs.stop or bu.stop
   bar.stop:SetShown(stop ~= nil)
-  if stop then bar.stop.go = stop[3]; bar.stop:Say(stop[1], true); at(bar.stop, "LEFT", bar.ask2, "RIGHT", 4) end
+  if stop then bar.stop.go = stop[3]; bar.stop:Say(stop[1], true); at(bar.stop, "LEFT", bar, "LEFT", rx - 2) end
   bar.sum:SetText("")
   for _, x in ipairs({ bar.name, bar.nameSay, bar.addList, bar.skipSay, bar.skipK, bar.skipOp, bar.skipVal, bar.skipAdd, bar.code, bar.codeSay }) do x:Hide() end
 end
@@ -772,6 +777,7 @@ local show
 --[[ auto: drawn again for news of the game's, not for the player's act: a menu the player has open stays open. ]]
 local heldBack = false
 local function refresh(auto)
+  checkBags()
   if not page or page:IsShown() == false then return end
   -- news of the game's never redraws the page under a press of the mouse: the click would be lost, or land on a row
   -- that has moved. It is drawn as soon as the button is let go.
@@ -1188,8 +1194,8 @@ function FA.HookSellTab()
       if self.go then self.go() end
     end)
     bar.act = act
-    -- Skip: what the next click would act on is passed over. Check prices or Scan undercuts. Stop skipping.
-    for _, name in ipairs({ "pass", "ask", "stop", "pass2", "ask2" }) do   -- the last two: the same under the auctions
+    -- Skip: what the next click would act on is passed over. Check prices. Stop skipping.
+    for _, name in ipairs({ "pass", "ask", "stop", "pass2" }) do   -- the last: Skip under the auctions
       local b = L.Button(bar)
       b:SetScript("OnClick", function(self) if p:IsShown() and self.go then self.go(); refresh() end end)
       bar[name] = b
