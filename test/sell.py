@@ -906,6 +906,13 @@ eq((B.Doing()), "sit", "all done: a dance, then he sits")
 ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell()
 eq(page.ban.post.shown, false, "no banner on Lists"); eq(page.right.view.shown, false, "nor the right half"); eq(B.frame.shown, false, "nor the figure")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell(); eq(FA.db.sell.view, "sell", "a saved Undercut page opens the two lists")
+-- its tab: with other addons' tabs filling the row it would hang off the window's right edge, so it starts a row of its own
+local tab = ForeverArmourySellTab
+AuctionHouseFrame.Tabs = { {} }; AuctionHouseFrame.GetRight = function() return 968 end
+tab.GetRight = function() return 866 end; FA.PlaceSellTab()
+check(tab.points.TOPLEFT[2] ~= 2, "inside the window: in the row")
+tab.GetRight = function() return 1010 end; FA.PlaceSellTab()
+eq(tab.points.TOPLEFT[1], 0, "past its edge: under the first tab"); eq(tab.points.TOPLEFT[2], 2, "a row down")
 """,
 
 "weapons and armour are in the undercut scan, each against its own version": r"""

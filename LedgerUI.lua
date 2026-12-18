@@ -1832,6 +1832,21 @@ function otherTabs()
   return type(state) == "table" and type(state.Tabs) == "table" and state.Tabs or {}
 end
 function gameTabs() return type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {} end
+--[[ With other addons' tabs the row can run past the auction house's right edge, or the screen's: a tab that does
+     starts a row of its own, under the game's first tab. ]]
+local function wrapTab(tab)
+  local ok, right, edge, s, u, screen = pcall(function()
+    return tab:GetRight(), AuctionHouseFrame:GetRight(), tab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
+  end)
+  local first = gameTabs()[1]
+  if not ok or type(right) ~= "number" or type(first) ~= "table" then return end
+  local past = type(edge) == "number" and right > edge + 2
+  if not past and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number" then past = right * s / u > screen end
+  if past then
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
+  end
+end
 local function placeTab()
   if not ahTab then return end
   local others, game = otherTabs(), gameTabs()
@@ -1839,16 +1854,7 @@ local function placeTab()
   local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14   -- the library's own spacing
   ahTab:ClearAllPoints()
   if after then ahTab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else ahTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 300, -28) end
-  -- with many addons' tabs the row runs past the screen's edge: then the tab starts a row of its own, under the first
-  local ok, right, s, u, screen = pcall(function()
-    return ahTab:GetRight(), ahTab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
-  end)
-  local first = game[1]
-  if ok and type(right) == "number" and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number"
-      and right * s / u > screen and type(first) == "table" then
-    ahTab:ClearAllPoints()
-    ahTab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
-  end
+  wrapTab(ahTab)
 end
 FA.PlaceLedgerTab = placeTab
 
@@ -1856,7 +1862,7 @@ FA.PlaceLedgerTab = placeTab
      words that are controls, the rows and their layout, and the other tabs there are. ]]
 FA.TabKit = { GRID = GRID, MARK_W = MARK_W, dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
   layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
-  ledgerTab = function() return ahTab end, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
+  ledgerTab = function() return ahTab end, wrapTab = wrapTab, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
 
 function FA.TabKit.ground(page, lay)   -- lay(texture, x, y, w, h): what its pieces are drawn with, when not the page's plain colour; no w and h: the wide ones
   lay = lay or function(t) paint(t, C.bg) end

@@ -6513,6 +6513,16 @@ class UILedgerTab(unittest.TestCase):
         L.run("UIParent.GetRight = function() return 1920 end; FA.PlaceLedgerTab()")   # room: after the last tab, as before
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
 
+    def test_the_tab_starts_a_row_of_its_own_past_the_windows_edge(self):
+        # other addons' tabs fill the row: on the screen still, but past the auction house's own right edge
+        L.run("""ForeverArmouryLedgerTab.GetRight = function() return 1010 end
+          AuctionHouseFrame.GetRight = function() return 968 end; FA.PlaceLedgerTab()""")
+        self.addCleanup(L.run, "ForeverArmouryLedgerTab.GetRight = nil; AuctionHouseFrame.GetRight = nil; FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.Tabs[1]"))
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "BOTTOMLEFT")
+        L.run("ForeverArmouryLedgerTab.GetRight = function() return 866 end; FA.PlaceLedgerTab()")   # inside it: in the row
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
+
     def test_words_are_spaced_by_their_drawn_width(self):
         # a font another addon swaps in draws wider: the words are measured, so they don't overlap
         L.run("""local p = ForeverArmouryLedgerTabPage; p:Show(); p.view.scripts.OnSizeChanged()

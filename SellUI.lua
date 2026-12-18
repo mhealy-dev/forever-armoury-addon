@@ -978,6 +978,7 @@ local function placeTab()
   local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14
   tab:ClearAllPoints()
   if after then tab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else tab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 380, -28) end
+  K.wrapTab(tab)   -- past the window's edge: a row of its own (after the Ledger's tab, when that is there already)
 end
 FA.PlaceSellTab = placeTab
 
