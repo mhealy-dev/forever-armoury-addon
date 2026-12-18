@@ -1,7 +1,7 @@
---[[ Auction Buddy's figure (FA.Buddy): a stick figure with a gavel who stands on a ledge between the two lists, level
-     with the row that is next, and hops to it as it changes. He takes each thing posted out of its row, holds it up,
-     puts it over to the auctions and knocks it down; one cancelled he takes down and throws back. Scanning, he looks
-     through a spyglass. Left alone he has habits and he dances; he looks at the pointer and waves when it comes close.
+--[[ Auction Buddy's figure (FA.Buddy): a stick figure with a gavel in a round window, the size of the auctioneer's
+     portrait and laid over it. He takes each thing posted in from the bags' side, holds it up, puts it over to the
+     auctions' side and knocks it down; one cancelled he takes down and throws back. Scanning, he looks through a
+     spyglass. Left alone he has habits and he dances; he looks at the pointer and waves when it comes close.
      Moved as the angler and the cook are (Waterline.lua): a pose is followed softly at any frame rate, elbows and
      knees swing over, he breathes and shifts his weight. Everything here is drawn and nothing is asked of the game. ]]
 
@@ -10,7 +10,9 @@ local Buddy = {}
 FA.Buddy = Buddy
 
 local TEX = "Interface\\AddOns\\" .. tostring(ADDON) .. "\\Textures\\"
-local K = 0.95                                            -- a pixel to one of his units
+local K = 0.7                                             -- a pixel to one of his units
+local SIZE, FLOOR = 52, 42                                -- his window, and how far down it his ledge is
+Buddy.SIZE = SIZE
 local HIP, BACK, ARM, LEG, SW, HW, FOOT, HEAD = 18.5, 12, 6.9, 9.7, 2, 1.5, 2.8, 4.6
 local INK, RIM = { 0.95, 0.85, 0.56 }, { 0.08, 0.05, 0.02 }
 local sin, cos, abs, max, min, pi = math.sin, math.cos, math.abs, math.max, math.min, math.pi
@@ -86,15 +88,19 @@ local function free(...)                                  -- drawn where it is, 
   end
 end
 
---[[ parent: the page he is on. b.Home(x, y): where his ledge is to be, in pixels from the page's top left (he hops
-     there). b.Post(icon, from, to), b.Cancel(icon, from, to): the thing's icon, and where it comes from and goes to,
-     { x, y }. b.Scan(), b.Found(bad), b.Rest(on): nothing left to do. b.Act(name): one of Buddy.MOVES now.
+--[[ parent: what his window is on; b.frame is the window, for the caller to place. b.Post(icon), b.Cancel(icon): the
+     thing's icon, which comes in at one side of the window and leaves at the other. b.Scan(), b.Found(bad), b.Rest(on): nothing left to do. b.Act(name): one of Buddy.MOVES now.
      b.Hint("post" or "cancel" or nil): the pointer is on that button. ]]
 function Buddy.New(parent)
   local f = CreateFrame("Frame", nil, parent)
-  f:SetAllPoints()
+  f:SetSize(SIZE, SIZE)
+  if f.SetClipsChildren then f:SetClipsChildren(true) end
   if f.SetFrameLevel and parent.GetFrameLevel then pcall(function() f:SetFrameLevel((parent:GetFrameLevel() or 0) + 40) end) end
   local b = { frame = f }
+  -- the window's ground: dark and round, a little lit from above
+  local ground, lit = f:CreateTexture(nil, "BACKGROUND", nil, 0), f:CreateTexture(nil, "BACKGROUND", nil, 1)
+  ground:SetTexture(TEX .. "disc"); ground:SetAllPoints(); ground:SetVertexColor(0.13, 0.08, 0.03, 1)
+  lit:SetTexture(TEX .. "disc"); lit:SetSize(SIZE * 0.72, SIZE * 0.72); lit:SetPoint("CENTER", 0, 3); lit:SetVertexColor(0.5, 0.3, 0.1, 0.3)
   local function tex(name, sub)
     local t = f:CreateTexture(nil, "ARTWORK", nil, sub or 0)
     if name then t:SetTexture(TEX .. name) end
@@ -104,14 +110,14 @@ function Buddy.New(parent)
   local function tint(t, c, a) if t.SetVertexColor then t:SetVertexColor(c[1], c[2], c[3], a or 1) end end
 
   local ox, oy, placed = 0, 0, false                      -- where his feet are
-  local home = { 0, 0 }
+  local home = { SIZE / 2, FLOOR }
   local sx, jump = 1, 0
   local function at(x, y) return ox + x * K * sx, oy - jump - y * K end
 
   -- the ledge
   local plank, under = f:CreateTexture(nil, "ARTWORK", nil, -2), f:CreateTexture(nil, "ARTWORK", nil, -2)
   plank:SetColorTexture(0.54, 0.38, 0.19, 1); under:SetColorTexture(0.16, 0.10, 0.04, 1)
-  plank:SetSize(24, 2.5); under:SetSize(24, 1.5); free(plank, under)
+  plank:SetSize(22, 2); under:SetSize(22, 1.5); free(plank, under)
 
   -- a limb: a line with a round end, once dark and a little fatter and once in his own colour
   local limbs, n = {}, 0
@@ -437,7 +443,7 @@ function Buddy.New(parent)
     handY = handY - 8
     if carrying and item then
       local z = ease((t - item.t0) / item.dur)
-      showIcon(item.icon, mix(item.from[1], handX, z), mix(item.from[2], handY, z) - sin(z * pi) * 5, 13, 1)
+      showIcon(item.icon, mix(item.from[1], handX, z), mix(item.from[2], handY, z) - sin(z * pi) * 5, 10, 1)
     elseif fly then
       fly.x0, fly.y0 = fly.x0 or handX, fly.y0 or handY
       local far = math.sqrt((fly.to[1] - fly.x0) ^ 2 + (fly.to[2] - fly.y0) ^ 2)
@@ -445,7 +451,7 @@ function Buddy.New(parent)
       if q >= 1 then fly = nil; carried:Hide(); carriedBack:Hide()
       else
         local z = ease(q)
-        showIcon(fly.icon, mix(fly.x0, fly.to[1], z), mix(fly.y0, fly.to[2], z) - sin(q * pi) * (9 + far * 0.06), 13, 1 - q * q * q * 0.6)
+        showIcon(fly.icon, mix(fly.x0, fly.to[1], z), mix(fly.y0, fly.to[2], z) - sin(q * pi) * (9 + far * 0.06), 10, 1 - q * q * q * 0.6)
       end
     else carried:Hide(); carriedBack:Hide() end
   end
@@ -454,11 +460,14 @@ function Buddy.New(parent)
 
   local function start(k, icon, from, to)
     kind, stage, began = k, k, t
-    item = { icon = icon, from = from or { ox - 60, oy - 10 }, to = to or { ox + 60, oy - 10 } }
+    local bags, up = { -8, FLOOR - 12 }, { SIZE + 8, FLOOR - 22 }   -- outside the window: the bags to the left, the auctions to the right
+    item = { icon = icon, from = from or (k == "post" and bags or up), to = to or (k == "post" and up or bags) }
     fly, carrying, si, stepAt = nil, false, 1, nil
     script = k == "post" and POST or CANCEL
   end
   function b.Home(x, y) home[1], home[2] = x, y end
+  -- a click on him: a dance
+  if f.EnableMouse then f:EnableMouse(true); f:SetScript("OnMouseUp", function() b.Act(DANCES[math.random(#DANCES)]) end) end
   function b.Post(icon, from, to) start("post", icon, from, to) end
   function b.Cancel(icon, from, to) start("cancel", icon, from, to) end
   function b.Scan() if stage ~= "scan" then stage, began = "scan", t end end

@@ -24,7 +24,7 @@ for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
 local TOP, HEAD_H, FOOT, LABEL_W = 48, 19, 26, 190   -- the tabs above the list, its headings, the bar under it; a setting's name
 --[[ The first page is two lists side by side: what is in the bags to post at the left, the auctions that are up at the
      right, each under a banner that says which it is, and between them the gutter the figure stands in (Buddy.lua). ]]
-local BAN, GUT = 28, 30
+local BAN, GUT = 28, 6
 local LEFT_COLS, LEFT_MAP = { 86, 104 }, { 1, 3, 5 }      -- of the Sell list's cells: the item, its price, how it stands
 local RIGHT_COLS = { 84, 84, 64, 44 }
 local tab, page, failed
@@ -826,7 +826,6 @@ local function refresh(auto)
     end
     for _, x in ipairs({ R.view, R.bars, page.ban.post, page.ban.cancel }) do x:SetShown(split) end
     if not split then for _, h in ipairs(R.heads) do h:Hide() end end
-    if page.buddy then page.buddy.frame:SetShown(split) end
   end
   local rows = FA.SellRows(v)
   local width, viewH = viewSize()
@@ -878,17 +877,12 @@ local function refresh(auto)
   page.ban.post:Say(bs.words and bs.words[1] and L.Coins(bs.words[1]) or "from your bags", (bs.n or 0) .. " ready")
   page.ban.cancel:Say("your auctions", (bu.n or 0) .. " undercut")
   drawBars(bs, bu, 2 + lw + 20, rx)
-  -- the figure: level with the row that is next, taking what is posted across and what is cancelled back
+  -- the figure, in his window over the auctioneer's portrait: he takes what is posted across and what is cancelled back
   local B = page.buddy
   if not B then return end
-  local top = TOP + BAN + HEAD_H + 3
-  local function level(at, by) return at and math.max(top + L.ROW, math.min(top + viewH, top + at[2] + at[3] - by)) or nil end
-  local ly, ry = level(lit, scroll), level(litR, R.scroll)
   local posting, cancelling = bs.aim == "pending", bu.aim == "pending"
-  B.Home(2 + lw + 22 + GUT / 2 - 3, (cancelling and ry) or ly or ry or top + L.ROW)
-  local here, there = { 16, (ly or top + L.ROW) - L.ROW / 2 }, { rx + 14, (ry or top + L.ROW) - L.ROW / 2 }
-  if posting and not state.posting and lit then B.Post(lit[4] or 134400, here, there) end
-  if cancelling and not state.cancelling and litR then B.Cancel(litR[4] or 134400, there, here) end
+  if posting and not state.posting and lit then B.Post(lit[4] or 134400) end
+  if cancelling and not state.cancelling and litR then B.Cancel(litR[4] or 134400) end
   state.posting, state.cancelling = posting, cancelling
   local left, _, running = Sell.Checking()
   local scanning = running == true or (left or 0) > 0 or (FA.PartOn("ledger") and FA.Ledger.CheckLeft() > 0) or false
@@ -1153,8 +1147,13 @@ function FA.HookSellTab()
     end
     p.ban = { post = banner("Posting", { 0.30, 1, 0.23 }), cancel = banner("Cancelling", { 1, 0.35, 0.28 }) }
     if FA.Buddy then
-      local made, buddy = pcall(FA.Buddy.New, p)
-      if made then p.buddy = buddy; buddy.frame:Hide() end
+      -- in the round hole the page's ground leaves for the auctioneer's portrait, inside the game's ring
+      local made, buddy = pcall(FA.Buddy.New, p.back or p)
+      if made then
+        p.buddy = buddy
+        local hole = p.hole or { 21, 1 }
+        buddy.frame:SetPoint("CENTER", p.back or p, "TOPLEFT", hole[1], hole[2])
+      end
     end
 
     -- the bar along the bottom: the purse, and what the page acts with

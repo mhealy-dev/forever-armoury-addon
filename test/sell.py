@@ -861,7 +861,7 @@ FA.Ledger.CheckNow(); advance(6)
 eq(of(2447), nil, "the mageroyal is the cheapest again")
 """,
 
-"the first page: the bags at the left, the auctions at the right, and the figure between them": r"""
+"the first page: the bags at the left, the auctions at the right, and the figure in the portrait's place": r"""
 give(0, 1, 2770, 20); give(0, 2, 2447, 10)
 market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }
 market[765] = { { price = 250, qty = 9 }, { price = 300, qty = 5, own = "me", auction = 7 } }
@@ -871,6 +871,8 @@ openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
 local page = ForeverArmourySellTabPage
 local B = page.buddy
 check(B ~= nil, "the figure is on the page")
+eq(B.frame.w, FA.Buddy.SIZE, "in a window the portrait's size"); eq(B.frame.points.CENTER[1], page.hole[1], "laid by its middle on the hole in the page's ground"); eq(B.frame.points.CENTER[2], page.hole[2], "as high as it")
+check(page.view.w > 320, "the bags' list has the room he stood in: " .. tostring(page.view.w))
 for i = 1, 40 do B.frame_(0.016) end
 local stage, busy = B.Doing()
 eq(stage, "sit", "nothing checked, nothing to do: he sits"); eq(busy, false, "and is not at work")
@@ -900,9 +902,9 @@ end
 B.Hint("post"); B.frame_(0.016); B.Hint("cancel"); B.frame_(0.016); B.Hint(nil)
 B.Rest(true); for i = 1, 400 do B.frame_(0.016) end
 eq((B.Doing()), "sit", "all done: a dance, then he sits")
--- the other pages have one list and no figure
+-- the other pages have one list; he stays in his window
 ForeverArmouryDB.sell.view = "lists"; FA.RefreshSell()
-eq(page.ban.post.shown, false, "no banner on Lists"); eq(page.right.view.shown, false, "nor the right half"); eq(B.frame.shown, false, "nor the figure")
+eq(page.ban.post.shown, false, "no banner on Lists"); eq(page.right.view.shown, false, "nor the right half"); check(B.frame.shown ~= false, "the figure still there")
 ForeverArmouryDB.sell.view = "undercut"; FA.RefreshSell(); eq(FA.db.sell.view, "sell", "a saved Undercut page opens the two lists")
 -- its tab: with other addons' tabs filling the row it would hang off the window's right edge, so it starts a row of its own
 local tab = ForeverArmourySellTab
