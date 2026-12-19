@@ -720,9 +720,10 @@ end
 
 --[[ The Ledger's own checks. While the auction house is open it asks the price of each item this character has up,
      one search every CHECK_GAP seconds (the game allows 100 a minute), and each item again once CHECK_EVERY seconds
-     have gone by. The answers come back as the same events a search of the player's does. Off with Ledger.SetChecks(false). ]]
+     have gone by. The answers come back as the same events a search of the player's does. Off with Ledger.SetChecks(false),
+     and in a packaged copy, where the Ledger is not released (FA.LEDGER): there only a check the player asks for is sent. ]]
 Ledger.CHECK_GAP, Ledger.CHECK_EVERY = 3, 300
-function Ledger.ChecksOn() return data().checks ~= false end
+function Ledger.ChecksOn() return FA.LEDGER ~= false and data().checks ~= false end
 --[[ A weapon or a piece of armour. The undercut scan takes them like anything else, each against its own version. ]]
 function Ledger.IsGear(id)
   local class

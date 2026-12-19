@@ -1853,12 +1853,77 @@ eq(#DB.skips, 0, "a bad rule dropped"); eq(type(DB.never), "table", "never sell 
 }
 
 
-def run(body):
+# A packaged copy, the zip CurseForge gets: the Ledger is not released, so there is no Ledger part in it.
+PACKAGED = {
+"a packaged copy has no Ledger part, tab, window or command, and Auction Buddy still lists and checks the auctions": r"""
+give(0, 1, 2770, 20)
+owned = { { auctionID = 1, itemKey = { itemID = 2447, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
+market[2447] = { { price = 180, qty = 50 } }
+market[2770] = { { price = 140, qty = 200 } }
+""" + START + r"""
+eq(FA.LEDGER, false, "the Ledger is not released")
+for _, p in ipairs(FA.PARTS) do check(p.key ~= "ledger", "no Ledger among the parts") end
+eq(FA.PartOn("ledger"), true, "its record is kept while Auction Buddy is on")
+eq(FA.Ledger.ChecksOn(), false, "and it sends no checks of its own")
+openHouse(); fire("OWNED_AUCTIONS_UPDATED"); advance(700)
+check(ForeverArmouryLedgerTab == nil and ForeverArmouryLedgerTabPage == nil, "no Ledger tab in the auction house")
+check(ForeverArmourySellTab ~= nil, "Auction Buddy's tab is there")
+eq(#ah.sent, 0, "no price is asked that the player didn't ask for")
+FA.ToggleLedger(); check(ForeverArmouryLedger == nil, "no Ledger window")
+slash("ledger"); slash("ledger on"); slash("ledger checks on")
+check(not allSaid():lower():find("ledger", 1, true), "/fa ledger is no command, and nothing said names the Ledger")
+check(allSaid():find("/fa sell on|off", 1, true), "it lists the commands there are")
+eq(FA.Ledger.ChecksOn(), false, "and no command turns its checks on")
+FA.ShowSellTab(true); advance(2)
+eq(#Sell.Undercut(), 0, "nothing is known to be undercut yet")
+FA.Ledger.CheckNow(); advance(5)
+eq(#ah.sent, 1, "Check prices asks about the auction"); eq(#Sell.Undercut(), 1, "and finds it undercut")
+slash("sell off")
+eq(FA.PartOn("ledger"), false, "Auction Buddy off: the record stops with it")
+""",
+
+"a packaged copy keeps no record until Auction Buddy is turned on": r"""
+ForeverArmouryDB = { parts = { sell = false, ledger = true } }
+""" + START + r"""
+eq(FA.PartOn("ledger"), false, "off with Auction Buddy, whatever the saved switch of an older copy says")
+openHouse(); advance(3)
+check(ForeverArmouryLedgerTab == nil and ForeverArmourySellTab == nil, "no tab of the addon's in the auction house")
+slash("sell on"); advance(0.2)
+eq(FA.PartOn("ledger"), true, "on with it")
+check(ForeverArmourySellTab ~= nil and ForeverArmouryLedgerTab == nil, "and only Auction Buddy's tab is made")
+""",
+}
+
+# A checkout has the Ledger whole.
+CHECKOUT = {
+"a checkout has the Ledger: its part, its command and its tab": START + r"""
+eq(FA.LEDGER, true, "the Ledger is there")
+local has = false
+for _, p in ipairs(FA.PARTS) do has = has or p.key == "ledger" end
+check(has, "among the parts")
+eq(FA.Ledger.ChecksOn(), true, "its own checks are on")
+openHouse(); advance(1)
+check(ForeverArmouryLedgerTab ~= nil, "its tab is in the auction house")
+slash("help"); check(allSaid():find("/fa ledger on|off", 1, true), "and /fa lists its command")
+""",
+}
+
+
+def packaged(src):
+    """A file as the packager leaves it: what is between the debug marks is a comment."""
+    return src.replace("--@debug@", "--[==[@debug@").replace("--@end-debug@", "--@end-debug@]==]")
+
+
+def run(body, pack=False):
     lua = runtime()
     lua.execute(read("test", "sell_harness.lua"))
     load = lua.eval("function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end")
     fa = lua.eval("{}")
-    load(read("ForeverArmoury.lua"), "ForeverArmoury.lua")("ForeverArmoury", fa)
+    spine = read("ForeverArmoury.lua")
+    if pack:
+        assert packaged(spine) != spine, "ForeverArmoury.lua has no debug marks for the packager"
+        spine = packaged(spine)
+    load(spine, "ForeverArmoury.lua")("ForeverArmoury", fa)
     # the spine with the Ledger and this part: the other parts' files are not loaded, and what it asks of them is a no
     lua.execute("""
       local FA = ForeverArmoury
@@ -1880,6 +1945,17 @@ def _case(body):
 
 for _n, (_name, _body) in enumerate(SCENARIOS.items()):
     setattr(SellPart, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
+
+
+
+class PackagedCopy(unittest.TestCase):
+    pass
+
+
+for _n, (_name, _body) in enumerate(PACKAGED.items()):
+    setattr(PackagedCopy, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), (lambda b: lambda self: run(b, True))(_body))
+for _n, (_name, _body) in enumerate(CHECKOUT.items()):
+    setattr(PackagedCopy, "test_checkout_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

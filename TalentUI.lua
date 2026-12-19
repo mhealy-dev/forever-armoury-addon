@@ -664,7 +664,7 @@ function FA.SetupOptions()
     if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
     if _G[name .. "Low"] then _G[name .. "Low"]:SetText(FA.SIZE.min .. "%") end
     if _G[name .. "High"] then _G[name .. "High"]:SetText(FA.SIZE.max .. "%") end
-    if _G[name .. "Text"] then _G[name .. "Text"]:SetText("Size of the Ledger window and the auction house pages") end
+    if _G[name .. "Text"] then _G[name .. "Text"]:SetText(FA.LEDGER and "Size of the Ledger window and the auction house pages" or "Size of the auction house pages") end
     local label = options:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     label:SetPoint("LEFT", slider, "RIGHT", 14, 0)
     local chosen = FA.Size()
