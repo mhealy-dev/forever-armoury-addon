@@ -16,6 +16,8 @@
        LegacyUI.lua    the strip and the panel beside the game's Legacy window listing them
        Ledger.lua      the account's gold and trades, written down as they happen and read back (FA.Ledger)
        LedgerUI.lua    the Ledger window: Overview, Gold and Trades
+       Sell.lua        the bags priced against the cheapest auction and posted a click at a time, a part that starts only when it is on (FA.Sell)
+       SellUI.lua      Auction Buddy's tab in the auction house
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
        Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
@@ -63,12 +65,13 @@ function FA.FirstLevel(build) return FA.FIRST_LEVEL - (FA.TalentedRank(build)) e
 
 --[[ The addon's parts, each with its own switch (FA.PartOn). The level plan and the leveling gear are the first;
      BIS lists, macros and the UI layout may follow. A part that is off draws nothing and hooks nothing it can avoid.
-     A part is on unless DEFAULTS.parts says otherwise: Fishing is off until it is turned on. ]]
+     A part is on unless DEFAULTS.parts says otherwise: Sell and Fishing are off until they are turned on. ]]
 FA.PARTS = {
   { key = "plan", name = "Level plan", panel = "the level plan", text = "Your builds beside the talent window, with the next talent to take" },
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
+  { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
 
@@ -76,7 +79,7 @@ FA.PARTS = {
      view after it. And the size of its icons, in pixels. ]]
 FA.STRIP_MAX = { past = 5, coming = 8 }
 FA.STRIP_SIZE = { min = 34, max = 56 }
-local DEFAULTS = { builds = {}, gear = {}, legacy = {}, nextId = 1, parts = { plan = true, gear = true, legacy = true, ledger = true, fishing = false }, shown = { plan = true, gear = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
+local DEFAULTS = { builds = {}, gear = {}, legacy = {}, nextId = 1, parts = { plan = true, gear = true, legacy = true, ledger = true, sell = false, fishing = false }, shown = { plan = true, gear = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
 
 function FA.Print(text)
   (DEFAULT_CHAT_FRAME or ChatFrame1):AddMessage("|cffffd100Forever Armoury:|r " .. tostring(text))
@@ -109,6 +112,7 @@ function FA.Init()
   FA.db, FA.char = db, ForeverArmouryCharDB
   FA.SetClass()   -- not at PLAYER_LOGIN: an import before it needs the class
   if FA.Ledger then FA.Ledger.Init() end
+  if FA.Sell then FA.Sell.Init() end
   if FA.RepairBuilds then
     local dropped, repaired = FA.RepairBuilds()
     if dropped > 0 or repaired > 0 then
@@ -147,11 +151,27 @@ function FA.PartOn(key) return FA.db and FA.db.parts[key] ~= false end
 function FA.PanelShown(key) return not (FA.db and FA.db.shown and FA.db.shown[key] == false) end
 function FA.PanelWanted(key) return FA.PartOn(key) and FA.PanelShown(key) end
 
+--[[ Size: how big the Ledger window and the addon's auction house pages (Ledger, Post) are drawn, text and all, as a
+     percent of the game's own UI scale. Kept in db.size. ]]
+FA.SIZE = { min = 80, max = 150, step = 5 }
+function FA.Size()
+  local n = FA.db and tonumber(FA.db.size) or 100
+  if n ~= n then n = 100 end
+  return math.max(FA.SIZE.min, math.min(FA.SIZE.max, math.floor(n / FA.SIZE.step + 0.5) * FA.SIZE.step))
+end
+function FA.SetSize(n)
+  if not FA.db or type(tonumber(n)) ~= "number" then return end
+  FA.db.size = tonumber(n)
+  FA.db.size = FA.Size()
+  if FA.ApplySize then FA.ApplySize() end
+end
+
 function FA.RefreshAll()
   if FA.Refresh then FA.Refresh() end
   if FA.RefreshGear then FA.RefreshGear() end
   if FA.RefreshLegacy then FA.RefreshLegacy() end
   if FA.RefreshLedger then FA.RefreshLedger() end
+  if FA.Sell then FA.Sell.Sync() end
   if FA.Fishing then FA.Fishing.Sync() end
 end
 
@@ -368,11 +388,14 @@ local HELP = {
   "/fa ledger  the Ledger: your account's gold and trades",
   "/fa ledger on|off  the Ledger part",
   "/fa ledger checks on|off  the Ledger's own price checks of your auctions",
+  "/fa sell on|off  Auction Buddy: posts your bags and cancels undercut auctions, a tab in the auction house",
+  "/fa sell help  Auction Buddy's commands",
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
   "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
+  "/fa size 80-150  how big the Ledger window and the auction house pages are drawn, in percent",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
@@ -422,6 +445,12 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("ledger", false); FA.Print("Ledger off. Nothing is written down while it is off.")
     elseif not FA.PartOn("ledger") then FA.Print("The Ledger part is off. /fa ledger on turns it on.")
     elseif FA.ToggleLedger then FA.ToggleLedger() end
+  elseif cmd == "sell" or cmd == "auction" or cmd == "buddy" then
+    local on = rest:lower()
+    if on == "on" then FA.SetPart("sell", true); FA.Print("Auction Buddy on. Its tab is in the auction house window.")
+    elseif on == "off" then FA.SetPart("sell", false); FA.Print("Auction Buddy off. Its tab does nothing while it is off.")
+    elseif not FA.PartOn("sell") then FA.Print("Auction Buddy is off. /fa sell on turns it on.")
+    elseif FA.Sell then FA.Sell.Command(rest) end
   elseif cmd == "fishing" or cmd == "fish" then
     local on = rest:lower()
     if on == "on" then FA.SetPart("fishing", true); FA.Print("Fishing Buddy on.")
@@ -431,6 +460,10 @@ SlashCmdList.FOREVERARMOURY = function(msg)
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()
     FA.Print("The panels are back beside their windows.")
+  elseif cmd == "size" then
+    local n = tonumber((rest:gsub("%%", "")))
+    if n then FA.SetSize(n) end
+    FA.Print("Size: " .. FA.Size() .. "%. /fa size 80 to 150 changes it.")
   elseif cmd == "minimap" then
     if FA.Minimap then
       FA.Minimap.Set(not FA.Minimap.Shown())
@@ -505,7 +538,9 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == ADDON then FA.Init()
-    elseif arg1 == "Blizzard_AuctionHouseUI" then if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
+    elseif arg1 == "Blizzard_AuctionHouseUI" then
+      if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
+      if FA.Sell then FA.Sell.Hook() end
     elseif FA.Talents.Loaded(arg1) and FA.HookTalentFrame then FA.HookTalentFrame()
     elseif FA.Legacy.Loaded(arg1) and FA.HookLegacyFrame then FA.HookLegacyFrame() end
   elseif event == "PLAYER_LOGIN" then
@@ -523,6 +558,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookCharacterFrame then FA.HookCharacterFrame() end
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
     if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
+    if FA.Sell and AuctionHouseFrame then FA.Sell.Hook() end
     if FA.Fishing then FA.Fishing.Login() end
     if FA.Minimap then FA.Minimap.Login() end
     if FA.SetupOptions then FA.SetupOptions() end

@@ -5340,7 +5340,9 @@ function GetTradePlayerItemInfo(slot) local x = TRADE.mine[slot]; if not x then 
 function GetTradeTargetItemInfo(slot) local x = TRADE.theirs[slot]; if not x then return nil end return x.name, "icon", x.count, 1, true, x.enchant, x.id end
 function GetPlayerTradeMoney() return TRADE.give or 0 end
 function GetTargetTradeMoney() return TRADE.get or 0 end
-function GetInboxInvoiceInfo(index) local x = INVOICE[index]; if not x then return nil end return x.kind, x.item, "Buyer", 0, 0, 0, 0 end
+function GetInboxInvoiceInfo(index) local x = INVOICE[index]; if not x then return nil end return x.kind, x.item, "Buyer", x.bid or 0, 0, x.deposit or 0, x.cut or 0 end
+function SetSendMailMoney() end
+function SendMail() end
 function RepairAllItems() end
 function TakeInboxMoney() end
 function AutoLootMailItem() end
@@ -5554,27 +5556,28 @@ class Ledger(unittest.TestCase):
         # the game sets the letter's gold, then sends it; the gold and the 30c postage go together
         L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(450000); FA.Ledger.MailSent('bongar'); PAY(-450030); EVENT('MAIL_CLOSED')")
         self.assertEqual(self.gold(-1 + self.count()), ("transfer", -450000, "Bongar-Stormforge", None))
-        self.assertEqual(self.gold(), ("mail", -30, None, None))
+        self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
         self.assertEqual(L.eval("FA.Ledger.Words(GOLD(#FA.db.ledger.gold - 1))"), "To Bongar")
         sum = L.eval("FA.Ledger.Totals(7)")
         self.assertEqual((sum.earned, sum.spent), (0, 30))   # the postage is spent; the gold is still the account's
         # to somebody else it is gold out, as before
         L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1030); EVENT('MAIL_CLOSED')")
-        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        self.assertEqual(self.gold(-1 + self.count()), ("mail", -1000, "Sent to Stranger", None))
+        self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
         # a letter with no gold on it is only postage
         L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(0); FA.Ledger.MailSent('Bongar'); PAY(-30); EVENT('MAIL_CLOSED')")
-        self.assertEqual(self.gold(), ("mail", -30, None, None))
+        self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
 
     def test_gold_taken_from_another_characters_letter_is_moved_not_earned(self):
         L.run("""FA.db.ledger.chars['Bongar-Stormforge'] = 5
           MAILS = { { 'Bongar', 450000 }, { 'Stranger', 2000 }, { 'Bongar-Stormforge', 100 } }
           function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
-        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); FA.Ledger.MailTaken(1); PAY(450000)")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); PAY(450000)")
         self.assertEqual(self.gold(), ("transfer", 450000, "Bongar-Stormforge", None))
         self.assertEqual(L.eval("FA.Ledger.Words(GOLD())"), "From Bongar")
         L.run("FA.Ledger.MailTaken(2); PAY(2000)")
-        self.assertEqual(self.gold(), ("mail", 2000, None, None))
+        self.assertEqual(self.gold(), ("mail", 2000, "From Stranger", None))
         L.run("FA.Ledger.MailTaken(3); PAY(100); EVENT('MAIL_CLOSED')")   # a name with its realm
         self.assertEqual(self.gold()[0], "transfer")
         self.assertEqual(L.eval("FA.Ledger.Totals(7).earned"), 2000)
@@ -5598,21 +5601,106 @@ class Ledger(unittest.TestCase):
 
     def test_gold_that_waits_for_the_games_accept_is_still_moved(self):
         L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
-        # the game warns first and the gold goes when Accept is clicked, long after the letter was sent
-        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(980000); FA.Ledger.MailSent('Bongar'); NOW = NOW + 20; FA.Ledger.SendAccepted(); PAY(-980030); EVENT('MAIL_CLOSED')")
+        # the game warns first and the gold goes when Accept is clicked, long after the letter was sent: no addon hears the click
+        L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(980000); SendMail('Bongar'); NOW = NOW + 40; PAY(-980030); EVENT('MAIL_CLOSED')")
         self.assertEqual(self.gold(-1 + self.count()), ("transfer", -980000, "Bongar-Stormforge", None))
-        self.assertEqual(self.gold(), ("mail", -30, None, None))
-        # an Accept with no letter of the account's waiting changes nothing
-        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); NOW = NOW + 20; FA.Ledger.SendAccepted(); PAY(-1030); EVENT('MAIL_CLOSED')")
-        self.assertEqual(self.gold(), ("mail", -1030, None, None))
-        # taken: the letter's gold comes after the warning's Accept
+        self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
+        # one that didn't go leaves the next gold alone
+        L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(980000); SendMail('Bongar'); EVENT('MAIL_FAILED'); PAY(-980030)")
+        self.assertEqual(self.gold()[0], "mail")
         L.run("""MAILS = { { 'Bongar', 980000 }, { 'Stranger', 2000 } }
           function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
-        L.run("EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(1); NOW = NOW + 20; FA.Ledger.TakeAccepted(); PAY(980000)")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); NOW = NOW + 40; PAY(980000); EVENT('MAIL_CLOSED')")
         self.assertEqual(self.gold(), ("transfer", 980000, "Bongar-Stormforge", None))
-        L.run("FA.Ledger.MailTaken(2); NOW = NOW + 20; FA.Ledger.TakeAccepted(); PAY(2000); EVENT('MAIL_CLOSED')")
-        self.assertEqual(self.gold(), ("mail", 2000, None, None))
+
+    def test_a_character_is_known_by_the_surname_the_mailbox_gives(self):
+        # the game gives no realm's name here: characters are kept as "Ugnar", and the mailbox writes "Ugnar Smashface"
+        L.run("""KEEP = GetRealmName; function GetRealmName() return '' end; WHO = 'Latoosha'
+          FA.db.ledger.chars = { Ugnar = 5, Yerth = 5 }; FA.db.ledger.sur = { Ugnar = 'Smashface' }; EVENT('PLAYER_ENTERING_WORLD')""")
+        self.addCleanup(L.run, "GetRealmName = KEEP; GetInboxHeaderInfo = nil")
+        own = L.eval("FA.Ledger.Own")
+        for name in ("Ugnar", "ugnar", "Ugnar Smashface", "Ugnar-Smashface", "ugnar smashface"): self.assertEqual(own(name), "Ugnar", name)
+        self.assertIsNone(own("Ugnar Stranger"))
+        self.assertEqual(own("Yerth Furyclaw"), "Yerth")   # its surname not learned yet
+        for name in ("", "Ugna", "Smashface", None): self.assertIsNone(own(name))
+        L.run("function GetInboxHeaderInfo(i) return 'icon', 'paper', 'Ugnar Smashface', 'gold', 2500000, 0 end")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); PAY(2500000); SetSendMailMoney(50000); SendMail('Yerth Furyclaw'); PAY(-50030)")
+        self.assertEqual(self.gold(1), ("transfer", 2500000, "Ugnar", None))
+        self.assertEqual(self.gold(2), ("transfer", -50000, "Yerth", None))
+        sum = L.eval("FA.Ledger.Totals(7)")
+        self.assertEqual((sum.earned, sum.spent), (0, 30))
+
+    def test_gold_sent_to_a_character_not_seen_yet_is_moved_once_it_is(self):
+        L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(70000); SendMail('Bankalot'); PAY(-70030)")
+        self.assertEqual(self.gold(1), ("mail", -70000, "Sent to Bankalot", None))
+        L.run("WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD')")
+        self.assertEqual(self.gold(1), ("transfer", -70000, "Bankalot-Stormforge", None))
+
+    def test_a_mailbox_whose_closing_was_never_told_is_not_open(self):
+        L.run("""Enum = Enum or {}; KEEP = Enum.PlayerInteractionType; Enum.PlayerInteractionType = { Merchant = 5, MailInfo = 17 }
+          AT = 17; C_PlayerInteractionManager = { IsInteractingWithNpcOfType = function(k) return AT == k end }""")
+        self.addCleanup(L.run, "Enum.PlayerInteractionType = KEEP; C_PlayerInteractionManager = nil")
+        L.run("EVENT('MAIL_SHOW'); PAY(-30); AT = nil; PAY(57)")
+        self.assertEqual([self.gold(1)[0], self.gold(2)[0]], ["mail", "other"])
+        L.run("AT = 17; EVENT('MAIL_SHOW'); EVENT('PLAYER_INTERACTION_MANAGER_FRAME_HIDE', 17); PAY(58)")
+        self.assertEqual(self.gold()[0], "other")
+        L.run("C_PlayerInteractionManager = nil; EVENT('MAIL_SHOW'); EVENT('PLAYER_ENTERING_WORLD'); PAY(59)")
+        self.assertEqual(self.gold()[0], "other")
+        L.run("EVENT('MAIL_SHOW'); EVENT('MERCHANT_SHOW'); EVENT('MERCHANT_CLOSED'); PAY(60)")   # one window at a time
+        self.assertEqual(self.gold()[0], "other")
+
+    def test_coins_and_rewards_told_of_after_their_money(self):
+        L.run("PAY(145); EVENT('CHAT_MSG_MONEY', 'You loot 1 Silver, 45 Copper'); PAY(30); EVENT('CHAT_MSG_MONEY', 'You loot 30 Copper')")
+        self.assertEqual((self.count(), self.gold()), (1, ("loot", 175, None, None)))
+        L.run("PAY(1000); EVENT('QUEST_TURNED_IN', 1, 0, 1000)")
+        self.assertEqual(self.gold(), ("quests", 1000, None, None))
+        # two quests at once, told before and told after
+        L.run("EVENT('QUEST_TURNED_IN', 1, 0, 1000); EVENT('QUEST_TURNED_IN', 2, 0, 750); PAY(750); PAY(1000)")
+        L.run("EVENT('QUEST_TURNED_IN', 1, 0, 1000); EVENT('QUEST_TURNED_IN', 2, 0, 750); PAY(1750)")
+        L.run("PAY(1750); EVENT('QUEST_TURNED_IN', 1, 0, 1000); EVENT('QUEST_TURNED_IN', 2, 0, 750)")
+        s = L.eval("FA.Ledger.Totals()")
+        self.assertEqual((s.inn.quests, s.inn.other, s.earned), (1000 + 3 * 1750, None, 175 + 1000 + 3 * 1750))
+        # a message that comes late never takes a vendor's gold
+        L.run("EVENT('MERCHANT_SHOW'); PAY(500); EVENT('CHAT_MSG_MONEY', 'You loot 5 Silver'); PAY(700); EVENT('MERCHANT_CLOSED')")
+        self.assertEqual(L.eval("FA.Ledger.Totals().inn.vendor"), 1200)
+
+    def test_letters_opened_all_at_once_keep_their_sales(self):
+        L.run("""INVOICE[1] = { kind = 'seller', item = 'Grilled Squid', bid = 10000, deposit = 100, cut = 500 }
+          INVOICE[2] = { kind = 'seller', item = 'Wizard Oil', bid = 20000, cut = 1000 }
+          EVENT('MAIL_SHOW'); TakeInboxMoney(1); TakeInboxMoney(2); PAY(9600); PAY(19000); TakeInboxMoney(1); TakeInboxMoney(2); PAY(28600)""")
+        self.assertEqual([self.gold(i) for i in range(1, 5)], [("auctions", 9600, "Sold", "Grilled Squid"), ("auctions", 19000, "Sold", "Wizard Oil")] * 2)
+
+    def test_a_cod_paid_names_who_it_was_to(self):
+        L.run("function GetInboxHeaderInfo(i) return 'icon', 'paper', 'Brakk', 'shards', 0, 30000 end; EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(1); PAY(-30000)")
+        self.addCleanup(L.run, "GetInboxHeaderInfo = nil")
+        self.assertEqual(self.gold(), ("mail", -30000, "C.O.D. to Brakk", None))
+
+    def test_deposits_paid_quickly_are_not_purchases(self):
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-200); PAY(-300); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 2)")
+        L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 3); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 4); PAY(-400); PAY(-500); NOW = NOW + 5; PAY(-9000)")
+        self.assertEqual([self.gold(i)[:3] for i in range(1, 6)], [("auctions", -n, "Deposit") for n in (200, 300, 400, 500)] + [("ahbuy", -9000, "Paid at the auction house")])
+
+    def test_what_earlier_builds_wrote_wrongly_is_put_right_once(self):
+        L.run("""local g = FA.db.ledger.gold
+          local function line(t, ch, cat, amt, note) g[#g + 1] = { t = NOW - 20000 + t, ch = ch, cat = cat, amt = amt, note = note } end
+          line(0, 'Ugnar', 'mail', -2500030); line(40, 'Latoosha', 'mail', 2500000)
+          line(100, 'Latoosha', 'mail', 57); line(130, 'Latoosha', 'other', 43); line(160, 'Latoosha', 'mail', -360); line(170, 'Fusili', 'mail', 330)
+          line(300, 'Latoosha', 'quests', 750); line(301, 'Latoosha', 'mail', 750)
+          line(400, 'Ugnar', 'auctions', 8000, 'Sold'); line(401, 'Ugnar', 'mail', 57762)
+          line(500, 'Ugnar', 'ahbuy', -200, 'Paid at the auction house'); line(600, 'Ugnar', 'mail', -10000)
+          FA.db.ledger.auctions[1] = { t = NOW - 20000 + 501, ch = 'Ugnar', name = 'Grilled Squid', id = 1, a = 1, qty = 1, price = 5, checks = 0, under = 0 }
+          FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.moved3 = true, true, nil; FA.Ledger.Init()""")
+        def rows(): return [(r.ch, r.cat, r.amt, r.note) for r in (self_gold(i) for i in range(1, self.count() + 1))]
+        self_gold = lambda i: L.eval("FA.db.ledger.gold[%d]" % i)
+        want = [("Ugnar", "transfer", -2500000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Latoosha", "transfer", 2500000, "Ugnar"),
+            ("Latoosha", "loot", 100, None), ("Latoosha", "mail", -360, None), ("Fusili", "loot", 330, None),
+            ("Latoosha", "quests", 750, None), ("Latoosha", "quests", 750, None), ("Ugnar", "auctions", 8000, "Sold"), ("Ugnar", "auctions", 57762, "Sold"),
+            ("Ugnar", "auctions", -200, "Deposit"), ("Ugnar", "mail", -10000, None)]
+        self.assertEqual(rows(), want)
+        self.assertEqual(L.eval("FA.db.ledger.auctions[1].dep"), 200)
+        L.run("FA.Ledger.Init()")
+        self.assertEqual(rows(), want)
 
     def test_gold_the_accept_hid_before_is_put_right_once_and_buys_kept_apart(self):
         L.run("""local g = FA.db.ledger.gold
@@ -5782,6 +5870,8 @@ class LedgerAuctions(unittest.TestCase):
         L.run("EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
         self.assertEqual((L.eval("AUC().low"), L.eval("select(2, FA.Ledger.Standing(AUC()))")), (850000, 50000))
         L.run("RESULTS[2244] = {}; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
+        self.assertEqual(L.eval("(FA.Ledger.Standing(AUC()))"), "undercut")           # nothing at all, with the character's own up: no answer
+        L.run("RESULTS[2244] = { { buyoutAmount = 900000, quantity = 1, containsOwnerItem = true, totalNumberOfOwners = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 2244 })")
         self.assertEqual(L.eval("FA.Ledger.Standing(AUC())"), "cheapest")
 
     def test_switched_off_the_windows_are_still_followed_and_the_checks_stop(self):
@@ -6127,7 +6217,9 @@ class LedgerChecks(unittest.TestCase):
 
     def setUp(self):
         L.run("AUCTION_RESET(); FLUSH(); SENT, READY = {}, true")
-        L.run("C_AuctionHouse.SendSearchQuery = function(key, sorts, separate) SENT[#SENT + 1] = key.itemID end; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end")
+        L.run("C_AuctionHouse.SendSearchQuery = function(key, sorts, separate) SENT[#SENT + 1] = key.itemID; SEPARATE = separate; ANSWER(key) end; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end")
+        # every search is answered at once, with a dearer auction of somebody else's, unless MUTE says not
+        L.run("MUTE = false; function ANSWER(key) if MUTE then return end; RESULTS[key.itemID] = { { unitPrice = 9e6, buyoutAmount = 9e6, quantity = 1 } }; if key.itemID == 12359 then EVENT('COMMODITY_SEARCH_RESULTS_UPDATED', key.itemID) else EVENT('ITEM_SEARCH_RESULTS_UPDATED', key) end end")
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); UP(4, 12359, 'Thorium Bar', 27500, 20); LIST()")
 
     def tearDown(self):
@@ -6148,16 +6240,29 @@ class LedgerChecks(unittest.TestCase):
         L.run("NOW = NOW + 300; FLUSH(); FLUSH(); FLUSH()")
         self.assertEqual(self.sent(), [12359, 12359, 12360, 12360])
 
+    def test_the_characters_own_auctions_are_asked_for_apart(self):
+        L.run("FLUSH()")
+        self.assertIs(L.eval("SEPARATE"), True)
+
+    def test_a_search_without_an_answer_is_asked_again_and_nothing_is_checked(self):
+        L.run("MUTE = true; FLUSH()")
+        first = self.sent()
+        L.run("for i = 1, 10 do FLUSH() end")
+        self.assertEqual(self.sent(), first)              # the next waits for its answer
+        self.assertFalse(L.eval("FA.Ledger.Auctions()[1].ck ~= nil or FA.Ledger.Auctions()[3].ck ~= nil"))
+        L.run("for i = 1, 200 do FLUSH() end")
+        self.assertEqual(self.sent(), [12359] * 3 + [12360] * 3)   # three times each, then left for a while
+
     def test_a_price_the_player_looked_up_counts_as_asked(self):
         L.run("RESULTS[12360] = { { buyoutAmount = 300000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 12360 }); FLUSH(); FLUSH(); FLUSH()")
         self.assertEqual(self.sent(), [12359])
 
     def test_an_item_with_versions_is_asked_as_the_sell_page_asks(self):
         L.run("UP(5, 9999, 'Sage Robe of the Eagle', 50000); OWNED[#OWNED].itemKey.itemSuffix = 5; UP(6, 9999, 'Sage Robe of the Monkey', 90000); OWNED[#OWNED].itemKey.itemSuffix = 7; LIST()")
-        L.run("SELL = {}; C_AuctionHouse.SendSellSearchQuery = function(key, sorts, separate) SELL[#SELL + 1] = { key.itemID, key.itemLevel, key.itemSuffix, separate } end")
+        L.run("SELL = {}; C_AuctionHouse.SendSellSearchQuery = function(key, sorts, separate) SELL[#SELL + 1] = { key.itemID, key.itemLevel, key.itemSuffix, separate }; ANSWER(key) end")
         L.run("FLUSH(); FLUSH(); FLUSH(); FLUSH(); FLUSH()")
         sell = L.eval("SELL")
-        self.assertEqual([tuple(sell[i].values()) for i in range(1, len(sell) + 1)], [(9999, 0, 0, False)])   # once for both versions
+        self.assertEqual([tuple(sell[i].values()) for i in range(1, len(sell) + 1)], [(9999, 0, 0, True)])   # once for both versions
         self.assertEqual(self.sent(), [12359, 12360])
         L.run("C_AuctionHouse.SendSellSearchQuery = nil")
 
@@ -6406,6 +6511,16 @@ class UILedgerTab(unittest.TestCase):
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.Tabs[1]"))
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "BOTTOMLEFT")
         L.run("UIParent.GetRight = function() return 1920 end; FA.PlaceLedgerTab()")   # room: after the last tab, as before
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
+
+    def test_the_tab_starts_a_row_of_its_own_past_the_windows_edge(self):
+        # other addons' tabs fill the row: on the screen still, but past the auction house's own right edge
+        L.run("""ForeverArmouryLedgerTab.GetRight = function() return 1010 end
+          AuctionHouseFrame.GetRight = function() return 968 end; FA.PlaceLedgerTab()""")
+        self.addCleanup(L.run, "ForeverArmouryLedgerTab.GetRight = nil; AuctionHouseFrame.GetRight = nil; FA.PlaceLedgerTab()")
+        self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.Tabs[1]"))
+        self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "BOTTOMLEFT")
+        L.run("ForeverArmouryLedgerTab.GetRight = function() return 866 end; FA.PlaceLedgerTab()")   # inside it: in the row
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.points[1][3]"), "TOPRIGHT")
 
     def test_words_are_spaced_by_their_drawn_width(self):
@@ -7271,6 +7386,8 @@ class Globals(unittest.TestCase):
 # The Fishing part has a game stub and a file of its own: test/fishing.py. Its cases run with the rest.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fishing import FishingPart   # noqa: E402,F401
+# So has the Sell part: test/sell.py.
+from sell import SellPart   # noqa: E402,F401
 
 
 if __name__ == "__main__":

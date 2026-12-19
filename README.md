@@ -2,7 +2,7 @@
 
 Your [Forever Armoury](https://foreverarmoury.app) talent builds, leveling gear route and Legacy plans in the game. Copy a build on the site (**Copy for addon**, in the calculator's build menu or the character's Talent builds picker), paste it into the addon, and the next talent of the build you follow lights up in the talent window. The leveling gear route for your class is built in, and the pieces to get at your level sit beside the character window (Copy for addon on the site is for a route it has changed since the release); copy a Legacy plan, and the perks still to buy sit beside the Legacy window.
 
-The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Fishing** is off until you turn it on.
+The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Sell** and **Fishing** are off until you turn them on.
 
 ## Install
 
@@ -79,7 +79,7 @@ FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 
 Your items is yours to arrange. **Columns** opens a short list: click a column to show or hide it (What happened, Auctions, Price trend, Undercut, Deposits, Earned, Usual price, Up now, Expired, Cancelled; up to eight beside the item), and Reset puts the first six back. Click a heading to sort by it, highest first; click it again to turn the order round. The words above the table narrow it: All, Selling well (3 in 4 or more sold), Selling slowly, Not selling (under 45 in 100), Undercut (undercut on half its checks or more).
 
-The game says that a character's money changed, not why. The Ledger names the change from what is going on: a quest handed in, a trade done, a repair, or the open window (vendor, trainer, flight map, mailbox, auction house). Gold taken from an auction's letter is written as that item sold. Looted coins are one line a day for each character. What fits nothing is "Other". Nothing is written while the part is off (`/fa ledger off`), and nothing from before the addon was installed.
+The game says that a character's money changed, not why. The Ledger names the change from what is going on: a quest handed in, a trade done, a repair, or the open window (vendor, trainer, flight map, mailbox, auction house). Gold taken from an auction's letter is written as that item sold. Looted coins are one line a day for each character. Gold mailed between the account's characters is listed but is neither earned nor spent; only its postage is. A character is known once it has logged in with the Ledger on, and gold it was sent before that is corrected then. What fits nothing is "Other". Nothing is written while the part is off (`/fa ledger off`), and nothing from before the addon was installed.
 
 Auctions are read from the game's list of your auctions, which it only gives while the auction house is open. One not seen before was posted; one the game marks sold was sold; one that has gone from the list was sold if its time wasn't up, and has run out if it was (a sale's letter corrects that). A cancel is written as the game announces it. The deposit is the gold that leaves as you post.
 
@@ -94,6 +94,50 @@ Two more things to add from Customize and Columns. The Overview's **Net gold eac
 **Rules**, beside Columns on Your items, narrows the table by rules of your own: pick a figure (share sold, auctions, price trend, undercut, deposits, earned, usual price, up now, expired, cancelled), over or under, type an amount and Add rule. Gold is typed in gold and shares in percent. An item is kept when it fits every rule (six at most); a click on a rule takes it out.
 
 On the auction house tab, a click on one of your auctions opens a few lines about it under the table: its lowest price over the last 7 days as a chart, how the item has sold over the last 30 days, what is worth knowing, and a word that opens the Ledger window on the items' pages. A second click puts them away. Not yet tried in the game.
+
+## Size
+
+**Size**, in the settings (`/fa options`) or `/fa size 120`, draws the Ledger window and the addon's auction house pages (Ledger and Auction Buddy) bigger or smaller, text and all, from 80% to 150%. The pages stay inside the auction house window: bigger, they hold fewer rows and scroll sooner.
+
+## Auction Buddy
+
+Auction Buddy is a part that is off until you turn it on: `/fa sell on` (or `/fa auction on`), or its switch in the settings. On, the auction house window has an **Auction Buddy** tab after its own and the Ledger's. It prices what is in your bags against the cheapest auction and posts it, one auction a click. The game takes a post, and a cancel, only from a click or a key press of your own, so no addon can post a whole list at once.
+
+The words along the tab's top turn its pages. The first, **Sell & Cancel**, has two lists side by side: what is in your bags to post at the left, under a green banner, and the auctions you have up at the right, under a red one, each with its own headings, scroll bar and buttons. Your gold is at the top left, by the tabs.
+
+In the round frame at the window's top left, where the auctioneer's portrait is, stands the Buddy, a stick figure with a gavel. He carries each thing you post across and knocks it down, throws back what you cancel, looks through a spyglass while prices are checked, and makes ready when the pointer is on Post or Cancel. Left alone he has habits (he flips a coin, polishes or juggles the gavel, stretches) and he dances; he looks at the pointer and waves when it comes close, and a click on him starts a dance. With nothing left to post or cancel he dances once and sits down on his ledge.
+
+**The left list** holds what your bags hold that can be sold, less what your filters leave out. No price is asked for until you click **Check prices**, under it. The one button checks both lists: first the price of every auction you have up, then it asks the house for each item's price, one search a second; till then the items show as not checked. A price is the visit's: one checked more than 15 minutes ago, or before the auction house was last shut, is not posted under or cancelled for until it is checked again. Each row shows how many go up, your price, and why (the lowest price of somebody else's and the deposit are under the pointer): "1c under lowest", "Matches yours", "Held: lowest under your floor". **Post**, under the list, says what the next click puts up. **Skip**, beside it, passes over the item Post would act on until you leave the game or reload (an item's own menu has it too, and **Stop skipping** at the top brings everything back); the Skip under the right list passes over the auction Cancel would take down. An item's price history is the base item's, whatever its version: an "of the Champion" nobody is selling goes up at what the item's other versions go for. An item nobody is selling and with no price history goes up at the price the game's own Sell page suggests, what a vendor pays and half as much again, up to the next whole silver; the price rule can hold such items instead. While Check prices runs, Post and Cancel are held and say so, and nothing is posted or cancelled by button, key or row till it is done. Cancel is the button under the right list. **Post key**, on the Keys page, puts Post on Shift + mouse wheel (up or down, a notch an auction, the wheel alone still scrolling the list), on the wheel alone (Shift then scrolls the list), or on a key you press. The key is Post's only while the page is up; it does what it always did the moment you leave. A press or a notch that can't post says why in chat (prices not checked yet, a scan running, nothing ready, the auction house busy). A macro of `/click ForeverArmourySellPost` clicks the button too. A click on an item's row posts that item, whichever Post would take next; a right-click, or a click on one that can't be posted, gives its list, Never sell and Skip. In the right list a click on an undercut auction's row cancels that one.
+
+The price rule's **Stop posting after** line gives up on what doesn't sell: an item whose auctions have run out unsold that many times since one of it last sold is held ("Held: unsold 3 times") and posted no more. An auction you cancelled is not counted, only one that ran its time; a sale starts the count again, and so does **Forget N unsold runs** in the item's menu. It is counted from the Ledger's record of the character's auctions, so the Ledger part must be on.
+
+**The right list** holds every auction you have up, from the Ledger's checks of their prices (the Ledger part must be on): the lowest price of somebody else's, your price, **Undercut** (Yes or No), and **Ahead**: how many of other sellers' items sell before yours, those under your price and those at your price put up after it. Ahead is known once the item's own search has been answered, and is a dash till then. A click on a heading sorts the list by it; Ahead puts the most first. **Cancel** takes down the next one that posting again would get a price for (another character of your account being cheaper does not count as undercut; a seller at your exact price counts as undercutting you when they posted after you, or when theirs is listed ahead of yours and so sells first); one where the lowest is under your floor is left up. **Cancel key**, on the Keys page, puts that on Ctrl + mouse wheel or a key of your choosing. A macro of `/click ForeverArmourySellCancel` clicks the button too. While the Post tab is up the Ledger's own checks wait, since the game takes no post while a search is out. Weapons and armour are scanned like anything else, each against its own version ("of Spirit" against "of Spirit"). **Check prices** checks the price of every auction you have up now, before it prices the bags, instead of waiting for the Ledger's own check every few minutes. One search answers for every stack of an item; each waits for its answer, and one the game drops is asked again, up to three times. An auction that never got an answer keeps its question mark. Cancelled items come back to your bags or mailbox as the game sends them, and then show in the left list.
+
+**Price rule** is where prices come from:
+
+- **Undercut by** 1 copper, an amount, or a share of the lowest price.
+- **Never below** a floor: a set price, the vendor's price plus a share, or a share of the item's usual price. When the lowest is under it, the item is held, or posted at the floor, or at its usual price.
+- **Nobody else is selling**: a share of its usual price, or a set price.
+- **Your other characters** are matched, or undercut like anyone else. This character's own auctions are always matched.
+- **Pass over the first** few for sale, so a single cheap auction put up as bait doesn't set your price.
+- **Duration**, how many to **keep in your bags**, and the most of an item to **have up** at once. Your auctions of it that are already up count: with the most set to 1 and one up, the rest in your bags are not posted, and their row says so.
+- **Ask first** when a price is under a share of the item's usual price (half, unless you change it): the first click on Post only says yes.
+
+An item's usual price is the middle one of the lowest prices seen each day over the last 14 days, from the Ledger's price history. Nothing is ever posted at or under what a vendor pays. Money is typed as `1g 20s 5c`; a bare number is gold.
+
+Things that stack are sold by the piece at one price each, as this auction house sells them, so there are no stack sizes to set.
+
+**Lists** are groups of items with a price rule of their own: name one at the bottom of the page, put items in it from the left list, and open its rule. What a list's rule doesn't set comes from the main rule. Once you have a list, the first page has a choice by its Item heading: **All**, each list, and **No list**. Click one and the page shows only that list: only its prices are checked, and Post and Cancel act only on it. **Sell only this list** on the Lists page does the same.
+
+**Filters** is what is left out of the Sell page: junk (poor quality items, which are sold unless you leave them out; they stand under the rest and are posted last), gear in an equipment set, whole kinds of item, your own rules ("Worth each under 50s", "How many you have under 5"), and **Never sell**, for every character or this one. Alt-click an item in your bags while the tab is open to never sell it, or to offer it again.
+
+**Share** turns your rules and lists into a Sell code, a line of text starting `FAS1`, to send to anyone with the addon. Click **Everything** (your main price rule, your lists and your own Filters rules) or one list; its code appears in the box at the bottom, picked out to copy with Ctrl+C. To take somebody's, paste their code into the same box: the page lists what it holds, and you choose to take its lists and rules and keep your main price rule, or to take all of it. A list of a name you already have goes into yours: its items join it and its rule takes the place of yours. Never sell is never in a code.
+
+| Command | |
+|---|---|
+| `/fa sell on` / `off` | the whole part |
+| `/fa sell check` | ask the price of everything in the list |
+| `/fa sell never [item]` | never offer an item, or offer it again |
 
 ## Fishing
 

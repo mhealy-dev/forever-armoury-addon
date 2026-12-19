@@ -46,6 +46,8 @@ local SCREEN_MARGIN = 20
 local function onScreen(w, h)
   local ok, sw, sh = pcall(function() return UIParent:GetWidth(), UIParent:GetHeight() end)
   if not (ok and type(sw) == "number" and type(sh) == "number" and sw > 0 and sh > 0) then return w, h end
+  local s = FA.Size() / 100   -- drawn bigger, the screen holds less of it
+  sw, sh = sw / s, sh / s
   local mw, mh = math.max(MIN_W, math.floor(sw - SCREEN_MARGIN)), math.max(MIN_H, math.floor(sh - SCREEN_MARGIN))
   return math.min(w, mw), math.min(h, mh), mw, mh
 end
@@ -634,7 +636,9 @@ local function word(parent, label, onClick)
 end
 
 local ROW_H = { stat = 70, head = 30, line = 22, note = 24, cells = 24, words = 28, chart = 74, week = 29 }
-local function rowHeight(r) return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) end
+local function rowHeight(r)   -- tall: a table row with a cell on two lines
+  return ROW_H[r.kind] + ((r.kind == "line" and r.sub) and 12 or 0) + ((r.kind ~= "stat" and r.bar) and 7 or 0) + ((r.kind == "cells" and r.tall) and (12 + 14 * math.max(0, (r.lines or 2) - 2)) or 0)
+end
 
 local function makeRow(parent)
   local f = CreateFrame("Frame", nil, parent)
@@ -649,14 +653,14 @@ local function makeRow(parent)
   paint(f.rule, C.rule); paint(f.track, C.track)
   FA.Hair(f.rule, "h"); f.track:SetHeight(3); f.fill:SetHeight(3)
   f.cells = {}
-  f:SetScript("OnMouseUp", function(self) if self.click then self.click() end end)   -- a row that does something when clicked
+  f:SetScript("OnMouseUp", function(self, button) if self.click then self.click(button) end end)   -- a row that does something when clicked
   for i = 1, CELLS do
     f.cells[i] = text(f, "GameFontHighlightSmall", C.tx)
     if f.cells[i].SetWordWrap then f.cells[i]:SetWordWrap(false) end
   end
   f.lines = {}   -- the strokes of a chart
   f.dayBg, f.dayText = {}, {}   -- a calendar week's squares and their days of the month
-  f.hits = {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
+  f.hits, f.used = {}, {}   -- buttons over the parts of a row that are clicked on their own: a heading, a filter
   f.arrow = f:CreateTexture(nil, "ARTWORK")
   f.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
   f.arrow:SetSize(8, 8)
@@ -693,25 +697,100 @@ local function drawSpark(f, trend, x, y, w, h, color, thick)
   return #points - 1
 end
 
-local function hit(f, i, x, w, h, click)
+--[[ A button's look, put on a Button that has its words in b.label: a dark face with an edge, the edge gold and the
+     face lighter under the pointer, the face darker and the words a step down and right while it is pressed, all of
+     it dim when it does nothing (b:Light(false)). ]]
+local GAME_GOLD = { 1, 0.82, 0 }   -- the yellow of the game's own headings and buttons (GameFontNormal)
+local FACE = { up = { 0.165, 0.145, 0.122 }, over = { 0.235, 0.204, 0.165 }, down = { 0.110, 0.098, 0.082 }, off = { 0.102, 0.090, 0.078 },
+  edge = { 0.380, 0.325, 0.243 }, edgeOff = { 0.169, 0.149, 0.129 } }
+local function dress(b)
+  if rawget(b, "dressed") then return b end
+  b.dressed = true
+  b.edge = b:CreateTexture(nil, "BACKGROUND"); b.edge:SetAllPoints()
+  b.face = b:CreateTexture(nil, "BORDER"); b.face:SetPoint("TOPLEFT", 1, -1); b.face:SetPoint("BOTTOMRIGHT", -1, 1)
+  if rawget(b, "line") then b.line:Hide() end
+  b.look = { on = true, over = false, down = false }
+  local function draw()
+    local s = b.look
+    paint(b.edge, not s.on and FACE.edgeOff or s.over and C.gold or FACE.edge)
+    paint(b.face, not s.on and FACE.off or s.down and FACE.down or s.over and FACE.over or FACE.up)
+    local c = s.on and GAME_GOLD or C.mut   -- the game's own gold, as on its buttons
+    b.label:SetTextColor(c[1], c[2], c[3])
+    b.label:ClearAllPoints()
+    b.label:SetPoint("CENTER", (s.on and s.down) and 1 or 0, (s.on and s.down) and -1 or 0)
+  end
+  function b.Light(self, on) self.look.on = on == true; if rawget(self, "line") then self.line:Hide() end; draw() end
+  b:HookScript("OnEnter", function() b.look.over = true; draw() end)
+  b:HookScript("OnLeave", function() b.look.over, b.look.down = false, false; draw() end)
+  b:HookScript("OnMouseDown", function() b.look.down = true; draw() end)
+  b:HookScript("OnMouseUp", function() b.look.down = false; draw() end)
+  b:HookScript("OnHide", function() b.look.over, b.look.down = false, false end)
+  draw()
+  return b
+end
+local GRID = { head = { 0.200, 0.176, 0.145 }, odd = { 0.118, 0.106, 0.092 }, even = { 0.086, 0.078, 0.068 }, line = { 0.255, 0.224, 0.184 }, pad = 6 }
+--[[ A row's mark, in a narrow column of its own at the table's left (r.marks: the table has the column; r.mark: this
+     row's): the game's own ready-check pictures and its alert sign. ]]
+local MARK_W = 24
+local MARKS = { ok = { atlas = "UI-LFG-ReadyMark" }, no = { atlas = "UI-LFG-DeclineMark" }, wait = { atlas = "UI-LFG-PendingMark" },
+  warn = { file = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" },
+  dash = { dash = true } }   -- a short grey line: looked at, and nothing to do or done
+local BUTTON_PAD = 20   -- a button is this much wider than its words
+
+--[[ Whether the game has a picture of this name in its atlas: one it lacks is never asked for. ]]
+local function hasAtlas(name)
+  if not (name and C_Texture and C_Texture.GetAtlasInfo) then return false end
+  local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+  return ok and info ~= nil
+end
+local function hit(f, i, x, w, h, click, label, icon, tip)
   local b = f.hits[i]
   if not b then b = CreateFrame("Button", nil, f); f.hits[i] = b end
+  f.used[i] = true
+  b.tip = tip
+  if tip and not rawget(b, "tipped") then   -- what a button with only a picture does, said under the pointer
+    b.tipped = true
+    b:HookScript("OnEnter", function(self)
+      local t = rawget(self, "tip")
+      if t and GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(t, 1, 1, 1); GameTooltip:Show() end
+    end)
+    b:HookScript("OnLeave", function(self) if rawget(self, "tip") and GameTooltip then GameTooltip:Hide() end end)
+  end
+  if rawget(b, "icon") then b.icon:Hide() end
   b:ClearAllPoints()
-  b:SetPoint("TOPLEFT", x, 0)
-  b:SetSize(w, h)
+  b:SetPoint("TOPLEFT", x, label and -3 or 0)
+  b:SetSize(w, label and 22 or h)
   b:SetScript("OnClick", click)
+  if label then   -- drawn as a button, with its own words
+    if not rawget(b, "label") then b.label = text(b, "GameFontHighlightSmall", C.hi); if b.label.SetWordWrap then b.label:SetWordWrap(false) end end
+    dress(b)
+    b.label:SetText(icon and "" or label); b.label:Show(); b.edge:Show(); b.face:Show()
+    b:Light(true)
+    if icon then   -- a small square button with the game's own picture on it
+      if not rawget(b, "icon") then b.icon = b:CreateTexture(nil, "OVERLAY"); b.icon:SetPoint("CENTER"); b.icon:SetSize(14, 14) end
+      pcall(b.icon.SetAtlas, b.icon, icon)
+      b.icon:Show()
+    end
+  elseif rawget(b, "dressed") then b.label:Hide(); b.edge:Hide(); b.face:Hide() end
   b:Show()
 end
 
-local function drawRow(f, r, width)
-  for _, b in pairs(f.hits) do b:Hide() end
+local function paintRow(f, r, width)
   for _, line in ipairs(f.lines) do line:Hide() end
   f.drawn = 0
   for i = 1, 7 do if f.dayBg[i] then f.dayBg[i]:Hide(); f.dayText[i]:Hide() end end
   f.arrow:Hide(); f.arrow:ClearAllPoints()
+  if rawget(f, "mark") then f.mark:Hide() end
   paint(f.rule, C.rule)
   for _, part in ipairs({ f.icon, f.left, f.right, f.sub, f.big, f.rule, f.track, f.fill }) do part:Hide(); part:ClearAllPoints() end
   for _, cell in ipairs(f.cells) do cell:Hide(); cell:ClearAllPoints() end
+  local grid = rawget(f, "grid")
+  if grid then   -- a row last drawn as part of a grid: its ground, lines and bigger letters are taken off
+    grid.ground:Hide(); grid.under:Hide(); grid.glow:Hide()
+    for _, s in ipairs(grid.seps) do s:Hide() end
+    if grid.lead then grid.lead:Hide() end
+    for _, cell in ipairs(f.cells) do if cell.SetFontObject then cell:SetFontObject("GameFontHighlightSmall") end end
+  end
   for _, fs in ipairs({ f.left, f.right, f.big }) do fs:SetWidth(0) end   -- as wide as its words, unless this kind of row says otherwise
   for _, line in pairs(f.unders) do line:Hide() end   -- pairs: only the lit words have one
   local c = r.color or C.tx
@@ -721,9 +800,15 @@ local function drawRow(f, r, width)
       local fs = f.cells[i]
       fs:SetWidth(0)
       fs:SetText(wd[1])
-      local w = textW(fs, wd[1], 6.2)
+      local w = textW(fs, wd[1], 6.2) + (wd.button and BUTTON_PAD or 0)
+      local icon = wd.button and hasAtlas(wd.icon) and wd.icon or nil   -- without the picture, its word
+      if icon then w = 22 end
       local at = wd.right and (rx - w) or x
-      if wd.right then rx = at - 18 end
+      if wd.right then rx = at - (wd.button and 8 or 18) end
+      if wd.button then   -- a word that does something, drawn as a button
+        hit(f, i, at, w, 24, wd[3], wd[1], icon, wd.tip)
+        if not wd.right then x = x + w + 8 end
+      else
       local tone = wd[2] and C.hi or C.mut
       fs:SetJustifyH("LEFT")
       fs:SetPoint("TOPLEFT", at, -6)
@@ -737,18 +822,66 @@ local function drawRow(f, r, width)
         paint(line, C.gold); line:ClearAllPoints(); line:SetPoint("TOPLEFT", at, -22); line:SetWidth(w); line:Show()
       end
       if not wd.right then x = x + w + 16 end
+      end
     end
     return
   end
   if r.kind == "cells" then   -- a row of the table: the item at the left, the other columns each against its right edge
-    local x = 0
+    local lead = r.marks and MARK_W or 0   -- the marks' column, before the item
+    local cw = width - lead
+    local x = lead
+    local g = r.grid == true
+    local m = r.marks and not r.header and MARKS[r.mark]
+    if m and (m.dash or m.file or hasAtlas(m.atlas)) then
+      if not rawget(f, "mark") then f.mark = f:CreateTexture(nil, "ARTWORK") end
+      f.mark:ClearAllPoints()
+      if m.dash then
+        f.mark:SetSize(8, 2); f.mark:SetPoint("TOPLEFT", (MARK_W - 8) / 2, g and -11 or -10)
+        f.mark:SetColorTexture(C.mut[1], C.mut[2], C.mut[3], 1)
+      else
+        f.mark:SetSize(14, 14); f.mark:SetPoint("TOPLEFT", (MARK_W - 14) / 2, g and -5 or -4)
+        if f.mark.SetTexCoord then f.mark:SetTexCoord(0, 1, 0, 1) end
+        if m.file then f.mark:SetTexture(m.file) else pcall(f.mark.SetAtlas, f.mark, m.atlas) end
+      end
+      f.mark:Show()
+    end
+    if g then
+      --[[ A table drawn as a grid (r.grid): every other row on a lighter ground (r.odd), the heading on a band of
+           its own, a line under each row and between the columns, bigger letters, and the words clear of the lines. ]]
+      if not grid then
+        grid = { seps = {} }
+        grid.ground = f:CreateTexture(nil, "BACKGROUND"); grid.ground:SetAllPoints()
+        grid.under = f:CreateTexture(nil, "BORDER"); grid.under:SetPoint("BOTTOMLEFT"); grid.under:SetPoint("BOTTOMRIGHT"); FA.Hair(grid.under, "h")
+        grid.glow = f:CreateTexture(nil, "BORDER"); grid.glow:SetAllPoints(); paint(grid.glow, C.gold, 0.10)
+        f.grid = grid
+      end
+      paint(grid.ground, r.header and GRID.head or r.odd and GRID.odd or GRID.even)
+      paint(grid.under, GRID.line)
+      grid.ground:Show(); grid.under:Show()
+      local sx = lead
+      if lead > 0 then   -- the line between the marks and the items
+        if not grid.lead then grid.lead = f:CreateTexture(nil, "BORDER"); FA.Hair(grid.lead, "w") end
+        paint(grid.lead, GRID.line)
+        grid.lead:ClearAllPoints(); grid.lead:SetPoint("TOPLEFT", lead, 0); grid.lead:SetPoint("BOTTOMLEFT", lead, 0); grid.lead:Show()
+      elseif grid.lead then grid.lead:Hide() end
+      for i = 1, #r.cells - 1 do
+        sx = sx + r.cols[i] * cw
+        local s = grid.seps[i]
+        if not s then s = f:CreateTexture(nil, "BORDER"); FA.Hair(s, "w"); grid.seps[i] = s end
+        paint(s, GRID.line)
+        s:ClearAllPoints(); s:SetPoint("TOPLEFT", sx, 0); s:SetPoint("BOTTOMLEFT", sx, 0); s:Show()
+      end
+    end
     for i, cell in ipairs(r.cells) do
-      local fs, w = f.cells[i], r.cols[i] * width
+      local fs, w = f.cells[i], r.cols[i] * cw
       local tone = r.header and C.mut or cell[2] or (i == 1 and C.tx or C.mut)
       local inset = (i == 1 and r.icon ~= nil) and 22 or 0
       fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
-      fs:SetPoint("TOPLEFT", x + inset, -5)
-      fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0))
+      if fs.SetWordWrap then fs:SetWordWrap(cell.wrap == true) end   -- a cell told to runs onto a second line of a tall row
+      if g and fs.SetFontObject then fs:SetFontObject(r.header and "GameFontNormalSmall" or "GameFontHighlight") end
+      if g and r.header then tone = GAME_GOLD end   -- a grid's headings in the game's gold, as the game writes its own
+      fs:SetPoint("TOPLEFT", x + inset + ((g and i == 1) and GRID.pad or 0), g and -6 or -5)
+      fs:SetWidth(w - inset - (i == 1 and 8 or 0) - (cell.sorted and 11 or 0) - (g and (i == 1 and GRID.pad or 8) or 0))
       if cell.spark and w >= 96 and f.drawn == 0 then   -- the trend's line in the left of its cell, its words at the right
         f.drawn = drawSpark(f, cell.spark, x + 8, 5, w - 70, 14, cell[2] or C.mut)
       end
@@ -758,12 +891,16 @@ local function drawRow(f, r, width)
         if cell.sorted == "desc" then f.arrow:SetTexCoord(0, 0.5625, 0, 1) else f.arrow:SetTexCoord(0, 0.5625, 1, 0) end
         f.arrow:Show()
       end
-      fs:SetText(r.header and cell[1]:upper() or cell[1])
+      local words = (r.header and not g) and cell[1]:upper() or cell[1]
+      if g and i > 1 and not r.header then   -- a price's g, s and c in the colours of the coins
+        words = words:gsub("(%d)g%f[%s%z]", "%1|cffffd100g|r"):gsub("(%d)s%f[%s%z]", "%1|cffc7c7cfs|r"):gsub("(%d)c%f[%s%z]", "%1|cffeda55fc|r")
+      end
+      fs:SetText(words)
       fs:SetTextColor(tone[1], tone[2], tone[3])
       fs:Show()
       x = x + w
     end
-    if r.icon then f.icon:SetPoint("TOPLEFT", 0, -3); f.icon:SetTexture(r.icon); f.icon:Show() end
+    if r.icon then f.icon:SetPoint("TOPLEFT", lead + (g and GRID.pad or 0), g and -4 or -3); f.icon:SetTexture(r.icon); f.icon:Show() end
     if r.header then f.rule:SetPoint("BOTTOMLEFT", 0, 1); f.rule:SetPoint("BOTTOMRIGHT", 0, 1); f.rule:Show() end
     if r.bar then
       f.track:SetPoint("BOTTOMLEFT", 0, 3); f.track:SetPoint("BOTTOMRIGHT", 0, 3); f.track:Show()
@@ -827,6 +964,13 @@ local function drawRow(f, r, width)
       paint(f.fill, fillC); f.fill:SetPoint("BOTTOMLEFT", 0, 3); f.fill:SetWidth(math.max(1, (width) * math.min(1, r.bar))); f.fill:Show()
     end
   end
+end
+--[[ The row's buttons stay up through a redraw, and only those it no longer has are hidden after it: the game drops a
+     click whose button is hidden between the press and the release, even when it is shown again at once. ]]
+local function drawRow(f, r, width)
+  f.used = {}
+  paintRow(f, r, width)
+  for i, b in pairs(f.hits) do if not f.used[i] then b:Hide() end end
 end
 
 --[[ The rows put on the page: a band of rows that share "of" stands in columns, and the next full row starts under the tallest. ]]
@@ -990,6 +1134,7 @@ local function build()
   local w = win()
   local f = CreateFrame("Frame", "ForeverArmouryLedger", UIParent)
   local width, height, maxW, maxH = onScreen(w.w, w.h)
+  if f.SetScale then f:SetScale(FA.Size() / 100) end
   f:SetSize(width, height)
   f:SetPoint("CENTER")
   f:SetFrameStrata("MEDIUM")
@@ -1508,6 +1653,29 @@ end
 function Tab.Quick(key) for _, q in ipairs(TQUICK) do if q[1] == key then win().tquick = key end end end
 function Tab.Reset() local w = win(); w.tcols, w.tsecs, w.tsort, w.tdesc, w.tquick = nil, nil, "left", false, "all" end
 
+--[[ The tab's auctions as its table shows them: those the filter keeps, in the order of the heading clicked. ]]
+local function listed(live)
+  local w, keep, test = win(), {}, nil
+  for _, q in ipairs(TQUICK) do if q[1] == w.tquick then test = q[3] end end
+  for _, rec in ipairs(live) do
+    TREND[rec] = TREND[rec] or Ledger.Trend(rec.id, 7)
+    if not test or test(rec) then keep[#keep + 1] = rec end
+  end
+  local value = w.tsort == "item" and function(r) return r.name end or (TCOL[w.tsort] or TCOL.left)[2]
+  table.sort(keep, function(x, y)
+    local a, b = value(x), value(y)
+    if a ~= b then if w.tdesc then return a > b end return a < b end
+    if x.name ~= y.name then return x.name < y.name end
+    return (x.a or 0) < (y.a or 0)
+  end)
+  return keep
+end
+--[[ The auctions in the order the page that is up lists them, for a scan to run down; nil with neither page up. ]]
+function FA.ScanOrder()
+  if FA.SellTabShown and FA.SellTabShown() then return FA.Sell.UpOrder() end
+  if ahPage and ahPage:IsShown() == true then return listed(Ledger.Live(Ledger.Char())) end
+end
+
 function FA.LedgerTabRows()
   local w, ch = win(), Ledger.Char()
   local sum, live = Ledger.LiveSum(ch), Ledger.Live(ch)
@@ -1541,16 +1709,7 @@ function FA.LedgerTabRows()
     local header = { kind = "cells", header = true, cols = widths, cells = { heading("item", "Item") } }
     for _, key in ipairs(cols) do header.cells[#header.cells + 1] = heading(key, TCOL[key][1]) end
     rows[#rows + 1] = header
-    local keep, test = {}, nil
-    for _, q in ipairs(TQUICK) do if q[1] == w.tquick then test = q[3] end end
-    for _, rec in ipairs(live) do if not test or test(rec) then keep[#keep + 1] = rec end end
-    local value = w.tsort == "item" and function(r) return r.name end or (TCOL[w.tsort] or TCOL.left)[2]
-    table.sort(keep, function(x, y)
-      local a, b = value(x), value(y)
-      if a ~= b then if w.tdesc then return a > b end return a < b end
-      if x.name ~= y.name then return x.name < y.name end
-      return (x.a or 0) < (y.a or 0)
-    end)
+    local keep = listed(live)
     if #keep == 0 then rows[#rows + 1] = { kind = "note", left = "None of your auctions fit this filter." } end
     local chosen
     for _, rec in ipairs(live) do if rec.a == tabState.pick then chosen = rec end end
@@ -1650,6 +1809,7 @@ local function showTab(on)
   if not ahPage then return end
   ahPage:SetShown(on)
   if on then
+    if FA.ShowSellTab then FA.ShowSellTab(false) end   -- one page of the addon's at a time
     for _, tab in ipairs(gameTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     for _, tab in ipairs(otherTabs()) do if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end end
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, ahTab) end
@@ -1672,6 +1832,21 @@ function otherTabs()
   return type(state) == "table" and type(state.Tabs) == "table" and state.Tabs or {}
 end
 function gameTabs() return type(AuctionHouseFrame.Tabs) == "table" and AuctionHouseFrame.Tabs or {} end
+--[[ With other addons' tabs the row can run past the auction house's right edge, or the screen's: a tab that does
+     starts a row of its own, under the game's first tab. ]]
+local function wrapTab(tab)
+  local ok, right, edge, s, u, screen = pcall(function()
+    return tab:GetRight(), AuctionHouseFrame:GetRight(), tab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
+  end)
+  local first = gameTabs()[1]
+  if not ok or type(right) ~= "number" or type(first) ~= "table" then return end
+  local past = type(edge) == "number" and right > edge + 2
+  if not past and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number" then past = right * s / u > screen end
+  if past then
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
+  end
+end
 local function placeTab()
   if not ahTab then return end
   local others, game = otherTabs(), gameTabs()
@@ -1679,18 +1854,83 @@ local function placeTab()
   local gap = (WOW_PROJECT_ID ~= nil and (WOW_PROJECT_ID == WOW_PROJECT_MAINLINE or WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)) and 3 or -14   -- the library's own spacing
   ahTab:ClearAllPoints()
   if after then ahTab:SetPoint("TOPLEFT", after, "TOPRIGHT", gap, 0) else ahTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 300, -28) end
-  -- with many addons' tabs the row runs past the screen's edge: then the tab starts a row of its own, under the first
-  local ok, right, s, u, screen = pcall(function()
-    return ahTab:GetRight(), ahTab:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetRight()
-  end)
-  local first = game[1]
-  if ok and type(right) == "number" and type(s) == "number" and type(u) == "number" and u > 0 and type(screen) == "number"
-      and right * s / u > screen and type(first) == "table" then
-    ahTab:ClearAllPoints()
-    ahTab:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, 2)
-  end
+  wrapTab(ahTab)
 end
 FA.PlaceLedgerTab = placeTab
+
+--[[ What the Ledger tab is drawn with, for the addon's other tab in the auction house (SellUI.lua): the colours, the
+     words that are controls, the rows and their layout, and the other tabs there are. ]]
+FA.TabKit = { GRID = GRID, MARK_W = MARK_W, dress = dress, BUTTON_PAD = BUTTON_PAD, C = C, PAD = PAD, paint = paint, text = text, textW = textW, word = word, makeRow = makeRow, drawRow = drawRow,
+  layout = layout, gameTabs = function() return gameTabs() end, otherTabs = function() return otherTabs() end,
+  ledgerTab = function() return ahTab end, wrapTab = wrapTab, viewW = TAB_VIEW_W, viewH = TAB_VIEW_H }
+
+function FA.TabKit.ground(page, lay)   -- lay(texture, x, y, w, h): what its pieces are drawn with, when not the page's plain colour; no w and h: the wide ones
+  lay = lay or function(t) paint(t, C.bg) end
+  -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
+  -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
+  -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
+  local CX, CY, R = 21, 1, 31
+  local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
+  -- The ground is a frame of its own under the page's: the page is drawn at the player's Size, the ground never, so the
+  -- hole stays round the portrait.
+  local own = page
+  page = CreateFrame("Frame", nil, own)
+  page:SetAllPoints(own)
+  if page.SetFrameLevel and own.GetFrameLevel then pcall(function() page:SetFrameLevel(own:GetFrameLevel()) end) end
+  own.back = page
+  local band = page:CreateTexture(nil, "BACKGROUND")
+  band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); lay(band, NOTCH_W, 0)
+  local bg = page:CreateTexture(nil, "BACKGROUND")
+  bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); lay(bg, 0, NOTCH_H)
+  own.band, own.ground, own.rim, own.hole = band, bg, {}, { CX, CY, R }
+  local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
+    if x2 - x1 < 1 then return end
+    local t = page:CreateTexture(nil, "BACKGROUND")
+    t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); lay(t, x1, y, x2 - x1, h)
+    own.rim[#own.rim + 1] = { x1, x2, y, h }
+  end
+  local runL, runR, runY, runH
+  for y = 0, NOTCH_H - 1 do
+    local dy = (-(y + 0.5)) - CY   -- the row's middle, from the circle's centre
+    local left, right = 0, 0       -- the ground on either side of the circle in this row
+    if math.abs(dy) < R then
+      local dx = math.sqrt(R * R - dy * dy)
+      left, right = math.max(0, math.floor(CX - dx + 0.5)), math.min(NOTCH_W, math.ceil(CX + dx - 0.5))
+    else left, right = NOTCH_W, NOTCH_W end
+    if runY and runL == left and runR == right then runH = runH + 1
+    else
+      if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+      runL, runR, runY, runH = left, right, y, 1
+    end
+  end
+  if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+end
+
+--[[ A page drawn at the player's Size: the page and all on it scaled, inside the same part of the auction house window
+     (its edges are given in its own, scaled, measure), with its ground left at the window's own scale. ]]
+function FA.TabKit.size(page)
+  if not (page and page.SetScale) then return end
+  local s = FA.Size() / 100
+  page:SetScale(s)
+  if page.back and page.back.SetScale then page.back:SetScale(1 / s) end
+  page:ClearAllPoints()
+  page:SetPoint("TOPLEFT", 3 / s, -22 / s)
+  page:SetPoint("BOTTOMRIGHT", -3 / s, 3 / s)
+end
+--[[ The Size was changed: the Ledger window and both pages are drawn anew at it. ]]
+function FA.ApplySize()
+  if window and window.SetScale then
+    window:SetScale(FA.Size() / 100)
+    local w = win()
+    local width, height = onScreen(w.w, w.h)
+    window:SetSize(width, height)
+  end
+  FA.TabKit.size(ahPage)
+  FA.TabKit.size(_G.ForeverArmourySellTabPage)
+  tabScroll = 0
+  if FA.RefreshLedger then FA.RefreshLedger() end
+  if FA.RefreshSell then FA.RefreshSell() end
+end
 
 local ahFailed
 function FA.HookAuctionHouse()
@@ -1730,37 +1970,8 @@ function FA.HookAuctionHouse()
       page.content:SetPoint("TOPLEFT", 0, tabScroll)
       page.scroll = tabScroll
     end)
-    -- The page's ground, less a round hole for the auctioneer's portrait, which hangs down over the window's top left.
-    -- Measured in the game: the ring's centre is 21 right of the page's corner and 1 above it, and its outer edge 31
-    -- from the centre. Beside and under the ring, the ground is laid in rows a pixel high, each stopping at that circle.
-    local CX, CY, R = 21, 1, 31
-    local NOTCH_W, NOTCH_H = math.ceil(CX + R), math.ceil(R - CY)
-    local band = page:CreateTexture(nil, "BACKGROUND")
-    band:SetPoint("TOPLEFT", NOTCH_W, 0); band:SetPoint("TOPRIGHT"); band:SetHeight(NOTCH_H); paint(band, C.bg)
-    local bg = page:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", 0, -NOTCH_H); bg:SetPoint("BOTTOMRIGHT"); paint(bg, C.bg)
-    page.band, page.ground, page.rim, page.hole = band, bg, {}, { CX, CY, R }
-    local function fill(x1, x2, y, h)   -- ground from x1 to x2, h rows from y down
-      if x2 - x1 < 1 then return end
-      local t = page:CreateTexture(nil, "BACKGROUND")
-      t:SetPoint("TOPLEFT", x1, -y); t:SetSize(x2 - x1, h); paint(t, C.bg)
-      page.rim[#page.rim + 1] = { x1, x2, y, h }
-    end
-    local runL, runR, runY, runH
-    for y = 0, NOTCH_H - 1 do
-      local dy = (-(y + 0.5)) - CY   -- the row's middle, from the circle's centre
-      local left, right = 0, 0       -- the ground on either side of the circle in this row
-      if math.abs(dy) < R then
-        local dx = math.sqrt(R * R - dy * dy)
-        left, right = math.max(0, math.floor(CX - dx + 0.5)), math.min(NOTCH_W, math.ceil(CX + dx - 0.5))
-      else left, right = NOTCH_W, NOTCH_W end
-      if runY and runL == left and runR == right then runH = runH + 1
-      else
-        if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
-        runL, runR, runY, runH = left, right, y, 1
-      end
-    end
-    if runY then fill(0, runL, runY, runH); fill(runR, NOTCH_W, runY, runH) end
+    FA.TabKit.ground(page)
+    FA.TabKit.size(page)
     local open = word(page, "Open the Ledger window", function() if not (window and window:IsShown()) then FA.ToggleLedger() end end)
     open:SetPoint("TOPRIGHT", -PAD, -8)
     page.view = CreateFrame("Frame", nil, page)   -- what shows of the rows: the rest is cut off, not drawn over the window's edge
