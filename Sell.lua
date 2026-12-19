@@ -666,7 +666,7 @@ function Sell.ReadBags()
               local okS, set = pcall(C.GetContainerItemEquipmentSetInfo, bag, slot)
               inSet = okS and set == true
             end
-            e = { key = key, id = id, link = link, name = name or (link and link:match("%[(.-)%]")) or ("Item " .. id),
+            e = { key = key, id = id, link = link, name = name or (link and link:match("%[(.+)%]")) or ("Item " .. id),
               icon = info.iconFileID or icon, quality = info.quality or quality or 1, count = 0, bag = bag, slot = slot,
               commodity = commodity, k = okK and type(k) == "table" and k or nil, vendor = tonumber(vendor), usual = Sell.Usual(id),
               class = class, kind = kind, ilvl = tonumber(ilvl), set = inSet }

@@ -5996,6 +5996,11 @@ class LedgerAuctions(unittest.TestCase):
         self.assertEqual(L.eval("AUC(3).name"), "Krol Blade")
         L.run("AUC(3).name = 'Item 2244'; EVENT('AUCTION_HOUSE_SHOW')")
         self.assertEqual(L.eval("AUC(3).name"), "Krol Blade")
+        # a link with nothing between its brackets (the item not loaded) is no name; one kept so is named too
+        L.run("UP(4, 6358, '', 500); LIST()")
+        self.assertEqual(L.eval("AUC(4).name"), "Item 6358")
+        L.run("NAMES[6358] = 'Oily Blackmouth'; AUC(4).name = ''; EVENT('AUCTION_HOUSE_SHOW')")
+        self.assertEqual(L.eval("AUC(4).name"), "Oily Blackmouth")
         # the older functions, where the newer one is missing
         L.run("C_Item = { GetItemInfo = function(id) return id == 7 and 'Seven' or nil end }; ITEMS[8] = { 'Eight', '' }")
         self.assertEqual((L.eval("FA.Ledger.ItemName(7)"), L.eval("FA.Ledger.ItemName(8)"), L.eval("FA.Ledger.ItemName(9)"), L.eval("FA.Ledger.ItemName(nil)")), ("Seven", "Eight", None, None))
