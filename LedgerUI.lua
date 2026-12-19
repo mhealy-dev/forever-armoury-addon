@@ -1537,6 +1537,7 @@ local function layer()
 end
 
 function FA.ToggleLedger()
+  if FA.LEDGER == false then return end   -- not released: a packaged copy has no Ledger window
   if not window then state = {}; window = build() end
   if window:IsShown() then window:Hide() else
     layer()
@@ -1934,6 +1935,7 @@ end
 
 local ahFailed
 function FA.HookAuctionHouse()
+  if FA.LEDGER == false then return end   -- not released: a packaged copy has no Ledger tab
   if ahTab or ahFailed or not AuctionHouseFrame then return end
   ahFailed = true   -- till it is made: a second try after half a tab would make its frames and hooks twice
   local ok = pcall(function()

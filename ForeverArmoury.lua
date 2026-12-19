@@ -65,7 +65,16 @@ function FA.FirstLevel(build) return FA.FIRST_LEVEL - (FA.TalentedRank(build)) e
 
 --[[ The addon's parts, each with its own switch (FA.PartOn). The level plan and the leveling gear are the first;
      BIS lists, macros and the UI layout may follow. A part that is off draws nothing and hooks nothing it can avoid.
-     A part is on unless DEFAULTS.parts says otherwise: Sell and Fishing are off until they are turned on. ]]
+     A part is on unless DEFAULTS.parts says otherwise: Sell and Fishing are off until they are turned on.
+
+     The Ledger is not released (FA.LEDGER). A packaged copy, the zip CurseForge gets, has no Ledger part: no switch, no
+     window, no tab in the auction house, no command. Auction Buddy lists your auctions from the Ledger's record, so in a
+     packaged copy that record is kept while Auction Buddy is on, and the Ledger sends no price checks of its own. A
+     checkout has the Ledger whole: the packager takes the line between the two debug marks out. ]]
+FA.LEDGER = false
+--@debug@
+FA.LEDGER = true
+--@end-debug@
 FA.PARTS = {
   { key = "plan", name = "Level plan", panel = "the level plan", text = "Your builds beside the talent window, with the next talent to take" },
   { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
@@ -74,6 +83,9 @@ FA.PARTS = {
   { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
 }
+if not FA.LEDGER then
+  for i = #FA.PARTS, 1, -1 do if FA.PARTS[i].key == "ledger" then table.remove(FA.PARTS, i) end end
+end
 
 --[[ Where the strips beside the talent window and the Legacy window start their view: the points taken above the next, and the points coming kept in
      view after it. And the size of its icons, in pixels. ]]
@@ -143,7 +155,10 @@ function FA.StripSize()
   return math.max(FA.STRIP_SIZE.min, math.min(FA.STRIP_SIZE.max, math.floor(FA.db.strip.size + 0.5)))
 end
 
-function FA.PartOn(key) return FA.db and FA.db.parts[key] ~= false end
+function FA.PartOn(key)
+  if key == "ledger" and not FA.LEDGER then key = "sell" end   -- not released: its record is kept for Auction Buddy
+  return FA.db and FA.db.parts[key] ~= false
+end
 
 --[[ Whether a part's panel is out, apart from its switch: the button on the part's window puts it away and brings it back
      (forever-armoury#1604), and the choice is the account's, kept across sessions. A panel shows when its part is on, it is
@@ -395,11 +410,14 @@ local HELP = {
   "/fa fishing help  the fishing key, lure, food and gear commands",
   "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
-  "/fa size 80-150  how big the Ledger window and the auction house pages are drawn, in percent",
+  "/fa size 80-150  how big " .. (FA.LEDGER and "the Ledger window and " or "") .. "the auction house pages are drawn, in percent",
   "/fa options  the addon's settings",
   "/fa debug  every talent by tree, row and column, as the addon reads them from the game's positions",
   "/fa debug nodes  every node of your talent trees as the game gives it, and the tree the addon put it in",
 }
+if not FA.LEDGER then
+  for i = #HELP, 1, -1 do if HELP[i]:find("^/fa ledger") then table.remove(HELP, i) end end
+end
 SLASH_FOREVERARMOURY1 = "/fa"
 SLASH_FOREVERARMOURY2 = "/armoury"
 SlashCmdList.FOREVERARMOURY = function(msg)
@@ -436,7 +454,7 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("legacy", false); FA.Print("Legacy plans off.")
     elseif not FA.PartOn("legacy") then FA.Print("The Legacy plans part is off. /fa legacy on turns it on.")
     elseif FA.ToggleLegacy then FA.ToggleLegacy() end
-  elseif cmd == "ledger" then
+  elseif cmd == "ledger" and FA.LEDGER then
     local on = rest:lower()
     if on == "checks on" or on == "checks off" then
       FA.Ledger.SetChecks(on == "checks on")
@@ -539,7 +557,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == ADDON then FA.Init()
     elseif arg1 == "Blizzard_AuctionHouseUI" then
-      if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
+      if FA.HookAuctionHouse and FA.LEDGER and FA.PartOn("ledger") then FA.HookAuctionHouse() end
       if FA.Sell then FA.Sell.Hook() end
     elseif FA.Talents.Loaded(arg1) and FA.HookTalentFrame then FA.HookTalentFrame()
     elseif FA.Legacy.Loaded(arg1) and FA.HookLegacyFrame then FA.HookLegacyFrame() end
@@ -549,7 +567,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
     if FA.Ledger then
       for _, e in ipairs(FA.Ledger.EVENTS) do
-        if not pcall(events.RegisterEvent, events, e) then FA.Print("The game has no event " .. e .. ", so the Ledger won't hear it.") end
+        if not pcall(events.RegisterEvent, events, e) then FA.Print("The game has no event " .. e .. ", so " .. (FA.LEDGER and "the Ledger" or "the addon") .. " won't hear it.") end
       end
       FA.Ledger.Hook()
     end
@@ -557,7 +575,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookTalentFrame then FA.HookTalentFrame() end
     if FA.HookCharacterFrame then FA.HookCharacterFrame() end
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
-    if FA.HookAuctionHouse and FA.PartOn("ledger") then FA.HookAuctionHouse() end
+    if FA.HookAuctionHouse and FA.LEDGER and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.Sell and AuctionHouseFrame then FA.Sell.Hook() end
     if FA.Fishing then FA.Fishing.Login() end
     if FA.Minimap then FA.Minimap.Login() end

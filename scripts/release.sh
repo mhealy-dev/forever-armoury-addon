@@ -130,7 +130,12 @@ echo "$NAMES" | grep -Eiq '(^|/)(test|scripts|tools|README|\.git|\.release|\.ven
 TOC_VERSION=$(unzip -p "$ZIP" "$ADDON/$ADDON.toc" | sed -n 's/^## Version:[[:space:]]*//p' | tr -d '\r')
 [ "$TOC_VERSION" = "$TAG" ] || fail "the zip's .toc says Version '$TOC_VERSION', not '$TAG'"
 ! unzip -p "$ZIP" | grep -q '@project-version@' || fail "'@project-version@' is still in the zip"
-echo "✓ one $ADDON/ folder, $(echo "$GOT" | wc -l | tr -d ' ') files, no test/scripts/tools/README, Version $TOC_VERSION"
+# The Ledger is not released: the packager must have made a comment of the debug line that switches it on.
+SPINE=$(unzip -p "$ZIP" "$ADDON/$ADDON.lua" | tr -d '\r')
+echo "$SPINE" | grep -q '^FA\.LEDGER = false$' || fail "the zip's $ADDON.lua has no 'FA.LEDGER = false'"
+echo "$SPINE" | grep -q '^--\[==\[@debug@$' || fail "the zip's $ADDON.lua still has its debug lines live, so the Ledger, which is not released, would be in it"
+! grep -qi 'ledger' <(unzip -p "$ZIP" "$ADDON/CHANGELOG.md") || fail "the zip's CHANGELOG.md names the Ledger, which is not released (its lines go in docs/ledger-changelog.md)"
+echo "✓ one $ADDON/ folder, $(echo "$GOT" | wc -l | tr -d ' ') files, no test/scripts/tools/README, no Ledger part, Version $TOC_VERSION"
 
 if [ "$UPLOAD" = 1 ]; then
   say "Uploaded $(basename "$ZIP") to CurseForge project $TOC_ID: check the page installs."
