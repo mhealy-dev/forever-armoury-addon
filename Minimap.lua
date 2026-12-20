@@ -1,7 +1,7 @@
 --[[ Forever Armoury: the minimap icon. Click it for a menu of the addon's tools, each opened or put away from there;
      right-click it for the tool used last, so a window closed with its own X comes back with one click. Drag it round the
      minimap. /fa minimap, or the settings page, takes it away. A tool whose part is off is grey: a click turns it on.
-     With the Cooldowns part on, the icon's tooltip lists every character's long cooldowns, and the menu's line says how
+     With the Profession Cooldowns part on, the icon's tooltip lists every character's long cooldowns, and the menu's line says how
      many are ready. ]]
 local _, FA = ...
 local M = {}
@@ -24,7 +24,7 @@ local TOOLS = {
     out = function() return FA.Fishing.Showing("fishing") end },
   { key = "cook", part = "fishing", name = "Cooking Buddy", icon = "INV_Misc_Food_15", open = function() FA.Fishing.Toggle("cook") end,
     out = function() return FA.Fishing.Showing("cook") end },
-  { key = "cooldowns", part = "cooldowns", name = "Cooldowns", icon = "INV_Misc_PocketWatch_01", open = function() if FA.ToggleCooldowns then FA.ToggleCooldowns() end end,
+  { key = "cooldowns", part = "cooldowns", name = "Profession Cooldowns", icon = "INV_Misc_PocketWatch_01", open = function() if FA.ToggleCooldowns then FA.ToggleCooldowns() end end,
     out = function() return FA.CooldownsShown ~= nil and FA.CooldownsShown() end,
     note = function() local ready = FA.Cooldowns and FA.Cooldowns.Summary() or 0; return ready > 0 and (ready .. " ready") or "" end },
 }
@@ -161,7 +161,17 @@ function M.Open()
   local r = line("Settings", "INV_Misc_Gear_01", function() if FA.OpenOptions then FA.OpenOptions() end end)
   r.state:SetText(""); r.icon:SetAlpha(1); r.name:SetTextColor(0.95, 0.92, 0.88)
   for i = n + 1, #menu.rows do menu.rows[i]:Hide() end
-  menu:SetSize(WIDE, y + 6)
+  -- as wide as its longest line: a name, and what is said at its right
+  local wide = WIDE
+  for i = 1, n do
+    local l = menu.rows[i]
+    local said = l.state:GetText()
+    wide = math.max(wide, 36 + l.name:GetStringWidth() + (said and said ~= "" and l.state:GetStringWidth() + 14 or 0) + 12)
+  end
+  wide = math.floor(wide + 0.5)
+  for i = 1, n do menu.rows[i]:SetWidth(wide) end
+  menu.rule:SetWidth(wide - 20)
+  menu:SetSize(wide, y + 6)
   menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT", M.button, "BOTTOMLEFT", 8, 8)
   menu.away:Show()
   lay()
@@ -207,7 +217,7 @@ local function cooldowns()
     if r.left == 0 then GameTooltip:AddDoubleLine(FA.Esc(r.name) .. "  " .. who, "Ready", 1, 0.82, 0.45, 0.4, 0.9, 0.4)
     else GameTooltip:AddDoubleLine(FA.Esc(r.name) .. "  " .. who, C.Span(r.left), 0.95, 0.92, 0.88, 0.85, 0.82, 0.76) end
   end
-  if #rows > TIP_MOST then GameTooltip:AddLine((#rows - TIP_MOST) .. " more in the Cooldowns window", 0.62, 0.56, 0.48) end
+  if #rows > TIP_MOST then GameTooltip:AddLine((#rows - TIP_MOST) .. " more in the Profession Cooldowns window", 0.62, 0.56, 0.48) end
 end
 
 local function tip(self)

@@ -1,4 +1,4 @@
-"""Checks the Cooldowns part (Cooldowns.lua, CooldownsUI.lua, Data/Cooldowns.lua) with the addon's spine and the minimap
+"""Checks the Profession Cooldowns part (Cooldowns.lua, CooldownsUI.lua, Data/Cooldowns.lua) with the addon's spine and the minimap
 icon, in the Fishing part's game (test/fishing_harness.lua) with cooldowns added to it: a recipe's cooldown written down
 as the moment it ends and read back on another character and after the game's clock starts again, the transmutes as
 one line, items, what is known and never used, the part's switch, the window's lines and the minimap icon's tooltip.
@@ -100,7 +100,7 @@ login()
 use(18560, 342000); fire("SPELL_UPDATE_COOLDOWN"); advance(2)
 relog("Bram", "PRIEST")
 use(17559, 82800); C.Scan()
-check(rowNames() == "Transmute: Air to Fire/Bram/23h | Mooncloth/Alda/3d 22h" or rowNames():find("Mooncloth/Alda/3d 2", 1, true), rowNames())
+check(rowNames() == "Transmute: Air to Fire/Bram/23h | Mooncloth/Alda/3d 22h", rowNames())
 check(#C.Rows() == 2 and C.Rows()[1].char == "Bram-Doomhowl", "the sooner first: " .. rowNames())
 advance(82800, 600)
 check(rowNames():find("Transmute: Air to Fire/Bram/Ready", 1, true) == 1, "ready ones lead: " .. rowNames())
@@ -150,7 +150,7 @@ login()
 check(not hears("SPELL_UPDATE_COOLDOWN"), "no event heard")
 use(18560, 342000); fire("SPELL_UPDATE_COOLDOWN"); advance(2)
 check(ForeverArmouryDB.cooldowns == nil or next(ForeverArmouryDB.cooldowns.chars) == nil, "nothing written")
-fa("cooldowns"); check(WIN() == nil and lastSaid():find("Cooldowns is off", 1, true), "no window: " .. lastSaid())
+fa("cooldowns"); check(WIN() == nil and lastSaid():find("Profession Cooldowns is off", 1, true), "no window: " .. lastSaid())
 fa("cooldowns on"); advance(2)
 check(hears("SPELL_UPDATE_COOLDOWN") and row("Mooncloth"), "on: heard and read")
 fa("cooldowns"); check(WIN():IsShown(), "the window")
@@ -174,7 +174,7 @@ local w = WIN()
 check(w:IsShown(), "open")
 check(w.rows[1].name.text == "Transmute: Air to Fire" and w.rows[1].who.text == "Alda" and w.rows[1].time.text == "Ready", "first line: " .. tostring(w.rows[1].name.text))
 check(w.rows[2].who.text == "Bram" and w.rows[2].time.text == "10m", "second: " .. tostring(w.rows[2].time.text))
-check(w.rows[3].name.text == "Mooncloth" and w.rows[3].time.text == "3d 22h" or w.rows[3].time.text == "3d 23h", "third: " .. tostring(w.rows[3].time.text))
+check(w.rows[3].name.text == "Mooncloth" and w.rows[3].time.text == "3d 23h", "third: " .. tostring(w.rows[3].time.text))
 check(w.count.text == "1 ready", "the count: " .. tostring(w.count.text))
 check(w.rows[1].icon.texture == "spellicon17559", "its icon")
 advance(601, 1)
@@ -223,13 +223,13 @@ local w = WIN()
 w.choose.scripts.OnClick(w.choose)
 check(w.title.text == "Cooldowns to show" and w.choose.label.text == "Done", "the list of them: " .. tostring(w.title.text))
 check(w.rows[1].name.text == "Mooncloth" and w.rows[1].time.text == "Shown", "by name: " .. tostring(w.rows[1].name.text))
-check(w.rows[2].name.text == "Salt Shaker" and w.rows[3].name.text == "Transmute" and w.rows[3].who.text == "2 recipes" and not w.rows[4]:IsShown(), "one line a kind")
+check(w.rows[2].name.text == "Salt Shaker" and w.rows[3].name.text == "Transmute" and w.rows[3].who.text == "shared" and not w.rows[4]:IsShown(), "one line a kind")
 w.rows[1].scripts.OnEnter(w.rows[1]); check(tipText():find("2 characters have it", 1, true) and tipText():find("Click to switch it off", 1, true), tipText())
 w.rows[1].scripts.OnClick(w.rows[1], "LeftButton")
 check(w.rows[1].time.text == "Off" and ForeverArmouryDB.cooldowns.skip.s18560, "off: " .. tostring(w.rows[1].time.text))
 w.rows[3].scripts.OnClick(w.rows[3], "LeftButton")
 w.choose.scripts.OnClick(w.choose)
-check(w.title.text == "Cooldowns" and rowNames() == "Salt Shaker/Bram/Ready", "gone for both characters: " .. rowNames())
+check(w.title.text == "Profession Cooldowns" and rowNames() == "Salt Shaker/Bram/Ready", "gone for both characters: " .. rowNames())
 check(w.foot.text:find("2 not shown: Choose", 1, true) and w.count.text == "1 ready", tostring(w.foot.text))
 -- still written down while off
 use(18560, 342000); C.Scan()
@@ -249,6 +249,88 @@ w.choose.scripts.OnClick(w.choose)
 check(#C.Rows() == 3, "Mooncloth twice and the shaker: " .. rowNames())
 fa("cooldowns showall"); check(#C.Rows() == 4 and ForeverArmouryDB.cooldowns.skip == nil, "showall brings the rest: " .. rowNames())
 ForeverArmouryDB.cooldowns.skip = 4; C.Init(); check(#C.Rows() == 4, "a bad list of them is dropped")
+''',
+
+"a hidden shared line stays hidden when another recipe of it is learned, and counts as one": r'''
+login()
+learned[17559] = true; learned[17560] = true
+fire("TRADE_SKILL_SHOW"); advance(2)
+fa("cooldowns")
+local w = WIN()
+check(w.rows[1].name.text == "Transmute", "the shared line")
+w.rows[1].scripts.OnEnter(w.rows[1]); check(tipText():find("One cooldown for every transmute", 1, true), tipText())
+w.rows[1].scripts.OnClick(w.rows[1], "RightButton")
+check(#C.Rows() == 0 and w.foot.text:find("1 not shown", 1, true), "one line hidden, not two: " .. tostring(w.foot.text))
+learned[17561] = true; fire("TRADE_SKILL_LIST_UPDATE"); advance(2)
+check(#C.Rows() == 0, "the new recipe is hidden with its group: " .. rowNames())
+for _, id in ipairs({ 17559, 17560, 17561 }) do use(id, 82800) end
+C.Scan()
+check(#C.Rows() == 0 and C.Hidden() == 1, "and cooling: " .. rowNames())
+-- hidden and switched off as well is not counted twice
+C.SetKind("gAlchemy:Transmute", false)
+check(C.Hidden() == 0 and C.Skipped() == 1 and w.foot.text:find("1 not shown", 1, true), tostring(w.foot.text))
+''',
+
+"a cooldown read from the profession window alone is not named by a guess": r'''
+login()
+local rest = {}
+C_TradeSkillUI.GetRecipeCooldown = function(id) return rest[id] end
+learned[17187] = true; learned[17560] = true
+fire("TRADE_SKILL_SHOW"); advance(2)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 17560)
+rest[17187] = 82790; rest[17560] = 82790
+advance(2)
+local r = row("Transmute: Fire to Earth")
+check(r and r.id == 17560 and r.secs == 82800, "the cast heard names it, with its own length: " .. rowNames())
+-- on another character the cast was not heard and the game told no length: no guess
+relog("Bram", "PRIEST"); learned[17187] = true; learned[17560] = true; C.Scan()
+local b = row("Transmute", "Bram-Doomhowl")
+check(b and b.secs == nil and C.Span(b.left) == "22h 59m", "plain Transmute: " .. rowNames())
+''',
+
+"a cast heard long ago does not name a later cooldown": r'''
+login()
+learned[17559] = true; learned[17560] = true
+use(17559, 82800); use(17560, 82800)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 17560); advance(2)
+check(row("Transmute: Fire to Earth"), rowNames())
+advance(90000, 600)
+-- the next one was made with the part off: nothing heard
+use(17559, 82800); use(17560, 82800); C.Scan()
+check(rowNames() == "Transmute/Alda/23h", "two that long and none heard: " .. rowNames())
+''',
+
+"an item no longer carried goes once its cooldown is over": r'''
+login()
+bags[0][1], bags[0][2] = 15846, 6532
+itemCD[15846] = { GetTime(), 255600 }
+fire("BAG_UPDATE_COOLDOWN"); advance(2)
+check(rowNames() == "Salt Shaker/Alda/2d 22h", rowNames())
+bags[0][1] = nil; C.Scan()
+check(rowNames() == "Salt Shaker/Alda/2d 22h", "put in the bank, still cooling: it stays: " .. rowNames())
+advance(255700, 600); itemCD = {}; C.Scan()
+check(#C.Rows() == 0, "over and not carried: gone: " .. rowNames())
+bags[0][1] = 15846; C.Scan()
+check(rowNames() == "Salt Shaker/Alda/Ready", "carried again: " .. rowNames())
+''',
+
+"forget: a name two realms have is asked for with its realm": r'''
+login()
+ForeverArmouryDB.cooldowns.chars = { ["Alda-Doomhowl"] = { class = "MAGE", cds = { s18560 = { ready = 0 } } }, ["Alda-Other"] = { class = "MAGE", cds = { s18560 = { ready = 0 } } } }
+fa("cooldowns forget alda")
+check(#C.Rows() == 2 and lastSaid():find("say which, Alda-Doomhowl or Alda-Other", 1, true), lastSaid())
+fa("cooldowns forget alda-other")
+check(#C.Rows() == 1 and C.Rows()[1].char == "Alda-Doomhowl", "the one named: " .. lastSaid())
+fa("cooldowns forget ALDA"); check(#C.Rows() == 0, "one left of that name: " .. lastSaid())
+''',
+
+"a game clock past its wrap still reads a cooldown": r'''
+login()
+advance(4300000, 100000)
+check(GetTime() > 4294968, "the clock is past 2^32 ms")
+spellCD[18560] = { GetTime() - 100 - 4294967.296, 342000 }; C.Scan()
+local r = row("Mooncloth")
+check(r and math.abs(r.left - 341900) < 3, "read: " .. tostring(r and r.left))
 ''',
 
 "a long list scrolls with the wheel": r'''
@@ -273,7 +355,7 @@ check(tipText():find("Mooncloth  |cff3fc6eaAlda|r: Ready", 1, true), "the toolti
 check(tipText():find("Transmute: Air to Fire", 1, true) and tipText():find(": 23h", 1, true), "and what is coming: " .. tipText())
 M.Open()
 local line
-for _, r in ipairs(ForeverArmouryMinimapMenu.rows) do if r.name.text == "Cooldowns" then line = r end end
+for _, r in ipairs(ForeverArmouryMinimapMenu.rows) do if r.name.text == "Profession Cooldowns" then line = r end end
 check(line and line.state.text == "1 ready", "the menu's line: " .. tostring(line and line.state.text))
 line.scripts.OnClick(line)
 check(WIN():IsShown(), "a click opens the window")
@@ -282,10 +364,11 @@ check(ForeverArmouryDB.minimap.last == "cooldowns", "right-click brings it back"
 ''',
 
 "saved cooldowns that aren't ones are dropped": r'''
-ForeverArmouryDB = { cooldowns = { chars = { ["Alda-Doomhowl"] = { class = "MAGE", cds = { s18560 = { ready = 5 }, bad = { ready = 1 }, s17559 = "x", i15846 = { ready = "soon" } }, off = 3 },
+ForeverArmouryDB = { cooldowns = { chars = { ["Alda-Doomhowl"] = { class = "MAGE", cds = { s18560 = { ready = 5 }, bad = { ready = 1 }, s17559 = "x", i9999 = { ready = "soon" }, s17560 = { ready = 5, secs = "x" }, i15846 = { ready = 5, name = 7 } }, off = 3, used = { ["Alchemy:Transmute"] = 17560 } },
   ["Cut-Short"] = 7, ["No-Cds"] = { class = "MAGE" } } } }
 login()
-check(rowNames() == "Mooncloth/Alda/Ready", rowNames())
+check(rowNames() == "Mooncloth/Alda/Ready | Salt Shaker/Alda/Ready", rowNames())
+check(next(ForeverArmouryDB.cooldowns.chars["Alda-Doomhowl"].used) == nil, "a cast noted the old way is dropped")
 fa("cooldowns help"); check(lastSaid():find("forget <character>", 1, true), "its help")
 ''',
 
@@ -328,6 +411,8 @@ class CooldownsPart(unittest.TestCase):
         self.assertEqual(spells[17187].group, "Transmute")
         self.assertEqual(spells[18560].group, None)
         self.assertTrue(all(s.secs >= 3600 for s in spells.values()))
+        for use in (4073, 12749, 19804):        # a Dragonling's summoning, hung on Engineering: no recipes
+            self.assertNotIn(use, spells)
         self.assertIn(15846, [i.item for i in fa.CooldownItems.values()])
 
 

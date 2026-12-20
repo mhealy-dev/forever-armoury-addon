@@ -1,4 +1,4 @@
---[[ Forever Armoury: the Cooldowns window. One line a cooldown, for every character of the account: its icon and name,
+--[[ Forever Armoury: the Profession Cooldowns window. One line a cooldown, for every character of the account: its icon and name,
      whose it is in the class's colour, and Ready or the time left; the ready ones first, then the soonest. Drag it
      anywhere; the wheel scrolls a long list; right-click a line to hide it for its character. Choose, in the head,
      turns the window into the list of every cooldown seen, each switched on or off for every character with a click.
@@ -51,7 +51,7 @@ local function tip(self)
     if r.off then GameTooltip:AddLine("Off: not shown for any character", 0.75, 0.72, 0.66)
     else GameTooltip:AddLine("Shown", 0.4, 0.9, 0.4) end
     GameTooltip:AddLine(r.chars == 1 and "1 character has it" or (r.chars .. " characters have it"), 0.75, 0.72, 0.66)
-    if r.n > 1 then GameTooltip:AddLine(r.n .. " recipes share it", 0.75, 0.72, 0.66) end
+    if r.shared then GameTooltip:AddLine("Recipes that share one cooldown", 0.75, 0.72, 0.66) end
     GameTooltip:AddLine(r.off and "Click to show it" or "Click to switch it off", 0.55, 0.52, 0.48)
     GameTooltip:Show()
     return
@@ -62,7 +62,7 @@ local function tip(self)
   if r.left == 0 then GameTooltip:AddLine("Ready", 0.4, 0.9, 0.4)
   else GameTooltip:AddLine("Ready in " .. C.Span(r.left) .. ", " .. date("%a %d %b %H:%M", time() + r.left), 1, 1, 1) end
   if r.secs then GameTooltip:AddLine("Cooldown: " .. C.Span(r.secs), 0.75, 0.72, 0.66) end
-  if r.n > 1 then GameTooltip:AddLine(r.n .. " recipes share it", 0.75, 0.72, 0.66) end
+  if r.shared then GameTooltip:AddLine("One cooldown for every " .. r.shared:lower(), 0.75, 0.72, 0.66) end
   GameTooltip:AddLine("Right-click to hide it for " .. C.ShortName(r.char), 0.55, 0.52, 0.48)
   GameTooltip:Show()
 end
@@ -110,7 +110,7 @@ local function drawChoice()
       l.who:SetText(""); l.time:SetText("Show"); l.time:SetTextColor(1, 0.82, 0.45)
     else
       l.icon:SetTexture(icon(r)); l.icon:SetAlpha(r.off and 0.35 or 1)
-      l.name:SetText(FA.Esc(r.name)); l.who:SetText(r.n > 1 and (r.n .. " recipes") or "")
+      l.name:SetText(FA.Esc(r.name)); l.who:SetText(r.shared and "shared" or "")
       l.who:SetTextColor(0.62, 0.56, 0.48)
       if r.off then
         l.time:SetText("Off"); l.time:SetTextColor(0.62, 0.56, 0.48); l.name:SetTextColor(0.55, 0.52, 0.48)
@@ -119,6 +119,7 @@ local function drawChoice()
       end
     end
     l:Show()
+    if l.hl:IsShown() then tip(l) end   -- the tooltip is of the line now under the mouse
   end
   for i = fit + 1, #window.rows do window.rows[i].row = nil; window.rows[i]:Hide() end
   local more = #rows - fit
@@ -131,7 +132,7 @@ end
 local function draw()
   if not (window and window:IsShown()) then return end
   if choosing then drawChoice() return end
-  window.title:SetText("Cooldowns"); window.choose.label:SetText("Choose")
+  window.title:SetText("Profession Cooldowns"); window.choose.label:SetText("Choose")
   local rows = C.Rows()
   local fit = math.min(MOST, #rows)
   first = math.max(0, math.min(first, #rows - fit))
@@ -152,6 +153,7 @@ local function draw()
       if r.left < 3600 then l.time:SetTextColor(1, 0.82, 0.45) else l.time:SetTextColor(0.85, 0.82, 0.76) end
     end
     l:Show()
+    if l.hl:IsShown() then tip(l) end   -- the tooltip is of the line now under the mouse
   end
   for i = fit + 1, #window.rows do window.rows[i].row = nil; window.rows[i]:Hide() end
   local away, more = C.Hidden() + C.Skipped(), #rows - fit
@@ -171,7 +173,7 @@ local function build()
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   local at = C.Saved().at
   if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at.x, at.y)
-  else f:SetPoint("CENTER", UIParent, "CENTER", 0, 120) end
+  else f:SetPoint("TOP", UIParent, "CENTER", 0, 260) end   -- by its top: its head stays put as the list grows
   f:SetScript("OnDragStart", function(self) self:StartMoving() end)
   f:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
@@ -186,7 +188,7 @@ local function build()
   edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1); edge:SetColorTexture(0.36, 0.27, 0.15, 1)
   local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
   bg:SetAllPoints(); bg:SetColorTexture(0.07, 0.06, 0.06, 0.96)
-  local title = text(f, 17, true); title:SetPoint("TOPLEFT", 12, -9); title:SetText("Cooldowns"); title:SetTextColor(1, 0.82, 0.45)
+  local title = text(f, 17, true); title:SetPoint("TOPLEFT", 12, -9); title:SetText("Profession Cooldowns"); title:SetTextColor(1, 0.82, 0.45)
   f.title = title
   f.count = text(f, 14, false, true); f.count:SetPoint("TOPRIGHT", -96, -11)
   -- Choose: plain words, brighter under the mouse; Done while the list of them is up

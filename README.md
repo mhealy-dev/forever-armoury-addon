@@ -2,7 +2,7 @@
 
 Your [Forever Armoury](https://foreverarmoury.app) talent builds, leveling gear route and Legacy plans in the game. Copy a build on the site (**Copy for addon**, in the calculator's build menu or the character's Talent builds picker), paste it into the addon, and the next talent of the build you follow lights up in the talent window. The leveling gear route for your class is built in, and the pieces to get at your level sit beside the character window (Copy for addon on the site is for a route it has changed since the release); copy a Legacy plan, and the perks still to buy sit beside the Legacy window.
 
-The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Sell** and **Fishing** are off until you turn them on. **Cooldowns** lists every character's long cooldowns in one window.
+The addon is made of parts, each with its own switch in its settings. The **level plan**, the **leveling gear** and the **Legacy plans** are the first; BIS lists, macros and the UI layout may follow. **Sell** and **Fishing** are off until you turn them on. **Profession Cooldowns** lists every character's long cooldowns in one window.
 
 ## Install
 
@@ -169,7 +169,7 @@ Every action takes a key press of your own; the part only decides what the next 
 
 **Value.** The catch is priced by your own auction house searches first (the Ledger part's prices: the middle of the last 14 days' lowest), then Auctionator's, then the vendor's. Items priced at the vendor's are counted in "no AH price".
 
-**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing Buddy, Cooking Buddy, Cooldowns and the settings. Hover it for every character's long cooldowns (see [Cooldowns](#cooldowns)). An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself. The button beside the X makes the window Mini; on Mini it is in the top left corner and brings the window back. Fishing and Cooking each keep their own size.
+**Minimap icon.** Click it for the addon's tools: talent builds, leveling gear, Legacy plan, Ledger, Fishing Buddy, Cooking Buddy, Profession Cooldowns and the settings. Hover it for every character's long cooldowns (see [Profession Cooldowns](#profession-cooldowns)). The menu is as wide as its longest line. An open Ledger, Fishing or Cooking window is marked and a click puts it away; a part that is off is grey and a click turns it on. Right-click the icon for the tool used last. Drag it round the minimap; `/fa minimap` or the settings hide it. The Fishing and Cooking windows have an X in the top right corner, brighter with the mouse on the window, and each closes by itself. The button beside the X makes the window Mini; on Mini it is in the top left corner and brings the window back. Fishing and Cooking each keep their own size.
 
 **Cooking Buddy.** Right-click the window and choose Cooking, or `/fa fishing cook`: the angler at a campfire, with the catch on skewers, a kind each, browning as it is cooked. In the sky: what the catch is worth with what pays cooked (Master Chef's extra dishes counted at its chance), how much of that the cooking adds, and the time left. A kind that sells for more raw is grey.
 
@@ -224,26 +224,26 @@ The part began as an addon of its own, ForeverArmoury Fishing. While that addon 
 
 Not yet tried in the game as a part of this addon.
 
-## Cooldowns
+## Profession Cooldowns
 
-`/fa cooldowns`, or **Cooldowns** in the minimap icon's menu, opens one window with the long cooldowns of every character of the account: a line each with its icon and name, whose it is in the class's colour, and **Ready** or the time left. The ready ones come first, then the soonest. Drag the window anywhere; the mouse wheel scrolls a list of more than 14 lines; Escape or its X closes it. Hover a line for the day and hour it is ready and how long the cooldown is. Hovering the minimap icon lists the first ten without opening anything, and the menu's Cooldowns line says how many are ready.
+`/fa cooldowns`, or **Profession Cooldowns** in the minimap icon's menu, opens one window with the long cooldowns of every character of the account: a line each with its icon and name, whose it is in the class's colour, and **Ready** or the time left. The ready ones come first, then the soonest. Drag the window anywhere; the mouse wheel scrolls a list of more than 14 lines; Escape or its X closes it. Hover a line for the day and hour it is ready and how long the cooldown is. Hovering the minimap icon lists the first ten without opening anything, and the menu's Profession Cooldowns line says how many are ready.
 
 What is listed:
 
-- **Profession recipes with a cooldown of an hour or more**, from the client's own tables (`Data/Cooldowns.lua`): the transmutes (23 hours; Arcanite and Legionite 47), Mooncloth (95 hours), Refined Scale of Onyxia and a few more. The transmutes share one cooldown in the game, so they are one line, **Transmute**.
+- **Profession recipes with a cooldown of an hour or more**, from the client's own tables (`Data/Cooldowns.lua`): the transmutes (23 hours; Arcanite and Legionite 47), Mooncloth (95 hours), Refined Scale of Onyxia and the two hour-long transmutes. Only a spell that makes an item counts as a recipe. The transmutes share one cooldown in the game, so they are one line, named by the transmute that was made: **Transmute: Arcanite**. The game doesn't say which it was, so the addon hears the cast; for a cooldown that began before it could, the line is named by the only transmute of that length the character knows, and is plain **Transmute** when two are that long or none has been made.
 - **Items**: the ones the same tables give a cooldown of three hours or more (Salt Shaker, Snowmaster 9000, Elune's Lantern, the transporters, Key to the Kingdom), and any other item you carry or wear that the game shows cooling for three hours or more.
 
-A character is read when you log in on it, and again as its cooldowns change; nothing is read in a fight. A recipe gets its line once the game says the character knows it, once its profession window has been open, or once it is used; from then on it stays, Ready or counting down. An item gets its line once it is carried. A cooldown is kept as the moment it ends by the server's clock, so it reads the same on every character and after the game is closed. The game saying nothing about a cooldown (as it does for a moment at login) takes nothing away: a line is only moved by the game showing the cooldown running.
+A character is read when you log in on it, and again as its cooldowns change; nothing is read in a fight. A recipe gets its line once the game says the character knows it, once its profession window has been open, or once it is used; from then on it stays, Ready or counting down. An item gets its line once it is carried, and loses it when it is no longer carried and its cooldown is over (one put in the bank while cooling keeps its line until then). A recipe's line stays once seen: the game has no sure word that a character lost it, so switch it off or hide it. A cooldown is kept as the moment it ends by the server's clock, so it reads the same on every character and after the game is closed. The game saying nothing about a cooldown (as it does for a moment at login) takes nothing away: a line is only moved by the game showing the cooldown running.
 
-**Right-click a line** to hide it (a recipe you never make); the window's foot says how many are hidden, and `/fa cooldowns showall` brings them back.
+**Choose**, in the window's head, turns it into the list of every cooldown any character has; click one to switch it off for every character (a recipe you never make), click it again to show it, and **Done** goes back. A cooldown that is off is still written down, so it is right when it is shown again. **Right-click a line** to hide it for that one character (the shared transmute line hides every transmute of it there, one learned later too); the Choose list's last line shows those again. The window's foot says how many are not shown, and `/fa cooldowns showall` brings everything back.
 
 | Command | |
 |---|---|
 | `/fa cooldowns` | the window (`/fa cd` too) |
 | `/fa cooldowns on` / `off` | the whole part; off, nothing is heard or written down |
 | `/fa cooldowns list` | the same list in the chat |
-| `/fa cooldowns showall` | the lines you hid, shown again |
-| `/fa cooldowns forget <character>` | a character taken out (one you deleted); it comes back if you log in on it |
+| `/fa cooldowns showall` | everything hidden or switched off, shown again |
+| `/fa cooldowns forget <character>` | a character taken out (one you deleted); it comes back if you log in on it. A name two realms have needs its realm: `Name-Realm` |
 
 The list of recipes and items is written by `tools/cooldowns.py` from the tables the site's refresh leaves in its `tools/wago/<build>/`; run it again when the game's build moves:
 
@@ -309,9 +309,9 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `Minimap.lua`: the minimap icon and its menu of the tools.
 - `Data/Cooldowns.lua`: the profession recipes and the items with a long cooldown, written by `tools/cooldowns.py` from the client's tables.
 - `tools/cooldowns.py`: writes `Data/Cooldowns.lua` (`python tools/cooldowns.py --site PATH`); not part of the release zip.
-- `Cooldowns.lua`: the Cooldowns part: every character's long cooldowns read from the game, kept for the account and read back as rows (`FA.Cooldowns`). Nothing is heard until the part is on (`FA.Cooldowns.Sync`).
-- `CooldownsUI.lua`: the Cooldowns window.
-- `test/cooldowns.py`: the Cooldowns part's checks, in the Fishing part's game stub with cooldowns added. `python test/run.py` runs them with the rest.
+- `Cooldowns.lua`: the Profession Cooldowns part: every character's long cooldowns read from the game, kept for the account and read back as rows (`FA.Cooldowns`). Nothing is heard until the part is on (`FA.Cooldowns.Sync`).
+- `CooldownsUI.lua`: the Profession Cooldowns window and its Choose list.
+- `test/cooldowns.py`: the Profession Cooldowns part's checks, in the Fishing part's game stub with cooldowns added. `python test/run.py` runs them with the rest.
 - `Campfire.lua`: Cooking Buddy, the Fishing part's Cooking window: what there is to cook, the cooking, and the campfire it is drawn as.
 - `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
 - `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.

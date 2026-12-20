@@ -7,7 +7,8 @@ It reads the tables the site's refresh leaves in PATH/tools/wago/<build>/ (the b
 a profession's spells (SkillLineAbility, of a SkillLine that is a profession) and each one's cooldown (SpellCooldowns:
 the longer of its own and its category's), and the items whose use has one (ItemEffect, ItemXItemEffect; an item
 that teaches a recipe is left out). A recipe is kept from an hour up, an item from three: the Cooldowns part lists
-them for every character. Recipes whose cooldown is their category's and whose names start alike ("Transmute: ")
+them for every character. A profession's spell that makes no item (SpellEffect: no create-item effect; the
+summoning of a Mechanical Dragonling, which the tables hang on Engineering) is no recipe and is left out. Recipes whose cooldown is their category's and whose names start alike ("Transmute: ")
 are one group: the game puts them all on cooldown together. It stops, writing nothing, when a table isn't there.
 Python 3 standard library only."""
 import argparse
@@ -19,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECIPE_MIN, ITEM_MIN = 3600, 3 * 3600            # seconds
 PROFESSIONS, SECONDARY = "11", "9"               # SkillLine.CategoryID
 OWN = {"Cooking", "First Aid", "Fishing"}        # the secondary lines that are professions (the rest are riding, racials, ...)
+CREATE = "24"                                    # SpellEffect.Effect: the spell makes an item
 LEARN = "6"                                      # ItemEffect.TriggerType: the item teaches its spell
 
 
@@ -56,10 +58,12 @@ def main():
         if cat > 0:
             shared.add(r["SpellID"])
 
+    makes = {r["SpellID"] for r in rows("SpellEffect") if r["Effect"] == CREATE and int(r["EffectItemType"] or 0) > 0}
+
     spells = []
     for spell, line in sorted(of.items(), key=lambda x: int(x[0])):
         secs = cool.get(spell, 0) // 1000
-        if secs < RECIPE_MIN or spell not in names:
+        if secs < RECIPE_MIN or spell not in names or spell not in makes:
             continue
         name = names[spell]
         group = name.split(":")[0] if spell in shared and ":" in name else None

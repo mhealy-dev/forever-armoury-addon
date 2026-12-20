@@ -3,10 +3,8 @@
 -- secs: the cooldown; skill: the profession; group: recipes the game puts on cooldown together.
 local _, FA = ...
 FA.CooldownSpells = {
-  { spell = 4073, name = "Mechanical Dragonling", secs = 3600, skill = "Engineering" },
   { spell = 11479, name = "Transmute: Iron to Gold", secs = 3600, skill = "Alchemy" },
   { spell = 11480, name = "Transmute: Mithril to Truesilver", secs = 3600, skill = "Alchemy" },
-  { spell = 12749, name = "Mithril Mechanical Dragonling", secs = 3600, skill = "Engineering" },
   { spell = 17187, name = "Transmute: Arcanite", secs = 169200, skill = "Alchemy", group = "Transmute" },
   { spell = 17559, name = "Transmute: Air to Fire", secs = 82800, skill = "Alchemy", group = "Transmute" },
   { spell = 17560, name = "Transmute: Fire to Earth", secs = 82800, skill = "Alchemy", group = "Transmute" },
@@ -17,7 +15,6 @@ FA.CooldownSpells = {
   { spell = 17565, name = "Transmute: Life to Earth", secs = 82800, skill = "Alchemy", group = "Transmute" },
   { spell = 17566, name = "Transmute: Earth to Life", secs = 82800, skill = "Alchemy", group = "Transmute" },
   { spell = 18560, name = "Mooncloth", secs = 342000, skill = "Tailoring" },
-  { spell = 19804, name = "Arcanite Dragonling", secs = 3600, skill = "Engineering" },
   { spell = 22430, name = "Refined Scale of Onyxia", secs = 7200, skill = "Alchemy" },
   { spell = 1317279, name = "Transmute: Legionite", secs = 169200, skill = "Alchemy", group = "Transmute" },
 }

@@ -21,7 +21,7 @@
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
        Data/Cooldowns.lua the recipes and items with a long cooldown, written by tools/cooldowns.py (FA.CooldownSpells, FA.CooldownItems)
        Cooldowns.lua   every character's long cooldowns, a transmute or Mooncloth, written down as each plays (FA.Cooldowns)
-       CooldownsUI.lua the Cooldowns window
+       CooldownsUI.lua the Profession Cooldowns window
        Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
      Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
@@ -85,7 +85,7 @@ FA.PARTS = {
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
   { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
-  { key = "cooldowns", name = "Cooldowns", panel = "the Cooldowns window", text = "Every character's long cooldowns in one window: transmutes, Mooncloth, a Salt Shaker, each Ready or with its time left" },
+  { key = "cooldowns", name = "Profession Cooldowns", panel = "the Profession Cooldowns window", text = "Every character's long cooldowns in one window: transmutes, Mooncloth, a Salt Shaker, each Ready or with its time left" },
 }
 if not FA.LEDGER then
   for i = #FA.PARTS, 1, -1 do if FA.PARTS[i].key == "ledger" then table.remove(FA.PARTS, i) end end
@@ -414,8 +414,8 @@ local HELP = {
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
   "/fa cooldowns  every character's long cooldowns: transmutes, Mooncloth and the like",
-  "/fa cooldowns on|off  the Cooldowns part",
-  "/fa cooldowns help  the Cooldowns commands",
+  "/fa cooldowns on|off  the Profession Cooldowns part",
+  "/fa cooldowns help  the Profession Cooldowns commands",
   "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
   "/fa size 80-150  how big " .. (FA.LEDGER and "the Ledger window and " or "") .. "the auction house pages are drawn, in percent",
@@ -485,9 +485,9 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif FA.Fishing then FA.Fishing.Command(rest) end
   elseif cmd == "cooldowns" or cmd == "cooldown" or cmd == "cd" or cmd == "cds" then
     local on = rest:lower()
-    if on == "on" then FA.SetPart("cooldowns", true); FA.Print("Cooldowns on.")
-    elseif on == "off" then FA.SetPart("cooldowns", false); FA.Print("Cooldowns off. Nothing is written down while it is off.")
-    elseif not FA.PartOn("cooldowns") then FA.Print("Cooldowns is off. /fa cooldowns on turns it on.")
+    if on == "on" then FA.SetPart("cooldowns", true); FA.Print("Profession Cooldowns on.")
+    elseif on == "off" then FA.SetPart("cooldowns", false); FA.Print("Profession Cooldowns off. Nothing is written down while it is off.")
+    elseif not FA.PartOn("cooldowns") then FA.Print("Profession Cooldowns is off. /fa cooldowns on turns it on.")
     elseif FA.Cooldowns then FA.Cooldowns.Command(rest) end
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()

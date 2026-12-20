@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.10.0
-- New: Cooldowns. One window lists the long cooldowns of every character on your account: transmutes, Mooncloth, a Salt Shaker and the like, each Ready or with its time left, the ready ones first. Open it from the minimap icon or with /fa cooldowns. Hover the minimap icon to see the same list at once. A character is read when you log in on it. Right-click a line to hide it.
+- New: Profession Cooldowns. One window lists the long cooldowns of every character on your account: transmutes, Mooncloth, a Salt Shaker and the like, each Ready or with its time left, the ready ones first. Open it from the minimap icon or with /fa cooldowns. Hover the minimap icon to see the same list at once. A character is read when you log in on it. The transmutes share one cooldown and are one line, named by the transmute you made. Choose, at the top of the window, switches off the cooldowns you never use, for every character; right-click a line to hide it for one character. An item's line goes when you no longer carry it and its cooldown is over.
 
 ## 0.9.0 (2026-12-18)
 - New: Size, in the settings or /fa size, draws Auction Buddy's page bigger or smaller, text and all.
