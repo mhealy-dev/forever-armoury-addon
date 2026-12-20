@@ -113,7 +113,7 @@ local function row(i)
   r:SetSize(WIDE, ROW)
   r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 0.82, 0.45, 0.13); r.hl:Hide()
   r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 10, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  r.name = text(r, 15); r.name:SetPoint("LEFT", 36, 0); r.name:SetWidth(WIDE - 36 - 44)   -- a width of its own, not one worked out from the words
+  r.name = text(r, 15); r.name:SetPoint("LEFT", 36, 0)
   r.state = text(r, 13, true); r.state:SetPoint("RIGHT", -10, 0); r.state:SetTextColor(0.62, 0.56, 0.48)
   r:SetScript("OnEnter", function(self) self.hl:Show() end)
   r:SetScript("OnLeave", function(self) self.hl:Hide() end)
