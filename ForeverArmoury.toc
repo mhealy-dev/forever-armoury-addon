@@ -34,4 +34,7 @@ SellUI.lua
 Waterline.lua
 Campfire.lua
 Fishing.lua
+Data/Cooldowns.lua
+Cooldowns.lua
+CooldownsUI.lua
 Minimap.lua
