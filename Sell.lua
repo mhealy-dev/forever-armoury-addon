@@ -41,6 +41,7 @@ Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately 
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.OLD = 900          -- a price checked longer ago than this is not acted on: not posted under, not cancelled for
 Sell.BUSY = 3           -- the game busy (taking no requests) for longer than this no longer holds a post or a cancel back
+Sell.HOLD = 2.5         -- a click of Post while the auctions are being checked holds that check back this long
 Sell.WAIT = 2           -- after a post or a cancel, the next click waits this long for the game's answer
 Sell.USUAL_DAYS = 14
 Sell.HOURS = { 2, 8, 24 }   -- what Forever's auction house offers; the game takes the place in this list
@@ -1085,7 +1086,7 @@ function Sell.Scanning()
   end
   return what
 end
-local SCANNING = { prices = "Checking prices...", undercuts = "Scanning undercuts..." }
+local SCANNING = { prices = "Checking prices...", undercuts = "Checking auctions..." }
 --[[ What the next click of Post does: { row, step = "ask" (say yes to a price far under the usual), "confirm" (the game
      asked again) or "post" }, or nil with nothing to post. ]]
 function Sell.Next(rows, key)   -- key: that item only (its row clicked), whatever comes before it
@@ -1101,8 +1102,8 @@ end
 --[[ The words on the Post button, and whether a click does anything. ]]
 function Sell.NextText(rows)
   rows = rows or (Sell.Plan())
-  local scanning = Sell.Scanning()
-  if scanning then return SCANNING[scanning], false end
+  -- the bags' prices are what a post waits for: with those in, it goes ahead while the auctions are still checked
+  if Sell.Scanning() == "prices" then return SCANNING.prices, false end
   local n = Sell.Next(rows)
   if not n then
     local sum = Sell.Sum(rows)
@@ -1119,9 +1120,14 @@ end
 --[[ A click of Post, or of an item's row (key: that item's). True when something was asked of the game or settled. ]]
 function Sell.Post(key)
   local AH = C_AuctionHouse
-  if not (houseOpen() and FA.PartOn("sell") and AH) or Sell.Scanning() then return false end
+  local scanning = Sell.Scanning()
+  if not (houseOpen() and FA.PartOn("sell") and AH) or scanning == "prices" then return false end
   local n = Sell.Next(nil, type(key) == "string" and key or nil)
   if not n then return false end
+  if scanning == "undercuts" then   -- the auctions' check stands back; with a search of its out, the next click posts
+    Ledger.Hold(Sell.HOLD)
+    if Ledger.Out() then return false end
+  end
   local row, e = n.row, n.row.e
   if waiting() then return false end   -- the question too: it isn't answered by a click meant for the post before it
   if n.step == "ask" then confirmed[e.key], waitTill = row.price, now() + Sell.THINK; redraw(); return true end
@@ -1440,7 +1446,8 @@ function Sell.WhyNot(cancel)
   if not houseOpen() then return nil end
   local scanning = Sell.Scanning()
   if scanning == "prices" then return "prices are still being checked." end
-  if scanning then return "undercuts are still being scanned." end
+  if scanning and cancel then return "your auctions are still being checked." end
+  if scanning then return nil end
   if sent or now() < waitTill or now() - actedAt < 5 then return nil end
   if cancel then
     if not Sell.NextCancel() then return "no auction of yours is known to be undercut. Check prices looks again." end

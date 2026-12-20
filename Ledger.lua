@@ -990,6 +990,11 @@ function Ledger.Sweep(keys, sorts)
 end
 
 local swept, began, size = false, 0, 0   -- the scan asked for by the player: its one request made; when it began; of how many items
+--[[ The player is posting: the scan sends nothing for so many seconds more, so a post can go between two searches (the
+     game takes none while a search is out). Ledger.Out(): one is out now. ]]
+local holdTill = 0
+function Ledger.Hold(secs) holdTill = math.max(holdTill, now() + (secs or 0)) end
+function Ledger.Out() return asking ~= nil or sweep ~= nil end
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
   if not (open.auction and (Ledger.ChecksOn() or forced) and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
@@ -1019,7 +1024,7 @@ function Ledger.PlanChecks()
       if forced then note("undercuts", size, 0, now() - began) end
       forced = false
     end
-    if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+    if #queue > 0 and now() >= holdTill and Ledger.Quiet() and (forced or not posting()) and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(topDown(queue), 1)
       -- a search for an item the game hasn't loaded is often dropped: asking about it loads it
       if AH.GetItemKeyInfo and loads < 20 then
