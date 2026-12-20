@@ -5999,6 +5999,8 @@ class LedgerAuctions(unittest.TestCase):
         # a link with nothing between its brackets (the item not loaded) is no name; one kept so is named too
         L.run("UP(4, 6358, '', 500); LIST()")
         self.assertEqual(L.eval("AUC(4).name"), "Item 6358")
+        L.run("AUC(4).name = ''; EVENT('AUCTION_HOUSE_SHOW')")                         # kept blank, and still not loaded: its id meanwhile
+        self.assertEqual(L.eval("AUC(4).name"), "Item 6358")
         L.run("NAMES[6358] = 'Oily Blackmouth'; AUC(4).name = ''; EVENT('AUCTION_HOUSE_SHOW')")
         self.assertEqual(L.eval("AUC(4).name"), "Oily Blackmouth")
         # the older functions, where the newer one is missing

@@ -17,7 +17,7 @@ local _, FA = ...
 local Sell = FA.Sell
 local K, L = FA.TabKit, FA.SellLook
 
-local VIEWS = { { "sell", "Sell & Cancel" },   -- at the left: the bags and the auctions side by side; the rest at the right
+local VIEWS = { { "sell", "Sell & Cancel" },   -- at the left: the bags over the auctions; the rest at the right
   { "rule", "Price rule", right = true }, { "lists", "Lists", right = true }, { "filters", "Filters", right = true }, { "share", "Share", right = true }, { "settings", "Keys", right = true } }
 local IS_VIEW = {}
 for _, v in ipairs(VIEWS) do IS_VIEW[v[1]] = true end
@@ -696,6 +696,10 @@ local function drawBars(bs, bu)
   bar.act2:Say(bu.short or "Cancel", bu.on, 104); at(bar.act2, "RIGHT", ban.cancel, "RIGHT", -4)
   bar.pass2.go = bu.skip and aimed("undercut", bu.skip)
   bar.pass2:Say("Skip", bu.skip ~= nil); at(bar.pass2, "RIGHT", bar.act2, "LEFT", -4)
+  -- each band's count ends where its Skip begins, however long the words on the button beside it
+  for band, skip in pairs({ post = bar.pass, cancel = bar.pass2 }) do
+    ban[band].count:ClearAllPoints(); ban[band].count:SetPoint("RIGHT", skip, "LEFT", -10, 0)
+  end
   bar.ask.go = bs.ask[3]; bar.ask:Say(bs.ask[1], true, 112); at(bar.ask, "RIGHT", bar, "RIGHT", -4)
   local used = 4 + (bar.ask.w or 112) + 4
   local stop = bs.stop or bu.stop
@@ -1124,7 +1128,7 @@ function FA.HookSellTab()
     p.bars:SetPoint("TOPRIGHT", -5, -TOP - HEAD_H - 2)
     p.bars:SetPoint("BOTTOMRIGHT", -5, FOOT + 2)
 
-    -- the right half of the first page: the auctions that are up
+    -- the lower list of the first page: the auctions that are up
     local R = { rows = {}, heads = {}, scroll = 0, total = 0 }
     for i = 1, #HEADS.undercut do R.heads[i] = L.Head(p); R.heads[i]:Hide() end
     R.view = CreateFrame("Frame", nil, p)
@@ -1164,7 +1168,7 @@ function FA.HookSellTab()
       f.sub = L.Words(f, "GameFontHighlightSmall", L.GREY)
       f.sub:SetPoint("LEFT", f.title, "RIGHT", 8, -1)
       f.count = L.Words(f, L.NUM)
-      f.count:SetPoint("RIGHT", -178, 0)   -- before its Skip and its Post or Cancel
+      f.count:SetPoint("RIGHT", -178, 0)   -- before its Skip and its Post or Cancel: drawBars puts it by the Skip
       function f.Say(self, sub, count, shut)
         self.sub:SetText(sub); self.count:SetText(count)
         self.shut = shut == true
@@ -1249,11 +1253,21 @@ function FA.HookSellTab()
       pressCancel(button == "KEY")
     end)
     -- the pointer on Post or on Cancel: the figure makes ready
+    local holding = false   -- the pointer rests on Post, and the hold is renewed
     for name, what in pairs({ act = "post", act2 = "cancel" }) do
       bar[name]:HookScript("OnEnter", function(self)
         if p.buddy and self.look.on then p.buddy.Hint(what) end
-        -- about to post: the auctions' check stands back, so the click finds no search of its out
-        if what == "post" and self.look.on and FA.PartOn("ledger") and FA.Ledger.CheckLeft() > 0 then FA.Ledger.Hold(Sell.HOLD) end
+        -- about to post: the auctions' check stands back, so the click finds no search of its out, and for as long
+        -- as the pointer rests there
+        if what == "post" and not holding then
+          local function hold()
+            holding = false
+            if not (p:IsShown() ~= false and self:IsShown() ~= false and self.look.on and FA.PartOn("ledger") and FA.Ledger.CheckLeft() > 0) then return end
+            FA.Ledger.Hold(Sell.HOLD)
+            if self.IsMouseOver and self:IsMouseOver() == true and C_Timer and C_Timer.After then holding = true; C_Timer.After(1, hold) end
+          end
+          hold()
+        end
       end)
       bar[name]:HookScript("OnLeave", function() if p.buddy then p.buddy.Hint(nil) end end)
     end

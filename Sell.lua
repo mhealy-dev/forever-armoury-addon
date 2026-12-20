@@ -1073,8 +1073,9 @@ local function waiting()
   return wait
 end
 --[[ A scan is under way: the prices of what is in the bags are being asked for ("prices"), or those of the character's
-     auctions at the player's asking ("undercuts"); nil with neither. Nothing is posted or cancelled till it is done:
-     the game takes no post while it answers a search, so the buttons would only flash on and off. ]]
+     auctions at the player's asking ("undercuts"); nil with neither. Nothing is posted while the bags' prices are
+     asked for, and nothing cancelled during either. A post goes ahead during the auctions' check, which stands back
+     for it (Ledger.Hold): the game takes no post while it answers a search. ]]
 function Sell.Scanning()
   local what = ((#queue > 0 or running) and "prices") or (FA.PartOn("ledger") and Ledger.CheckLeft() > 0 and "undercuts") or nil
   if what and not watching and C_Timer and C_Timer.After then   -- looked at again till it is over
@@ -1107,7 +1108,6 @@ function Sell.NextText(rows)
   local n = Sell.Next(rows)
   if not n then
     local sum = Sell.Sum(rows)
-    if #queue > 0 or running then return "Checking prices...", false end
     if sum.wait > 0 then return "Check prices first", false end
     return "Nothing to post", false
   end
@@ -1117,6 +1117,7 @@ function Sell.NextText(rows)
   if n.step == "confirm" then return "The game asks again. Confirm " .. what, not waiting() end
   return "Post " .. what, not waiting()
 end
+local lateAt = -60   -- when a press was last told it came while a search was out
 --[[ A click of Post, or of an item's row (key: that item's). True when something was asked of the game or settled. ]]
 function Sell.Post(key)
   local AH = C_AuctionHouse
@@ -1126,7 +1127,10 @@ function Sell.Post(key)
   if not n then return false end
   if scanning == "undercuts" then   -- the auctions' check stands back; with a search of its out, the next click posts
     Ledger.Hold(Sell.HOLD)
-    if Ledger.Out() then return false end
+    if Ledger.Out() then   -- said, so a press that is heard is never taken for one that isn't
+      if now() - lateAt >= 3 then lateAt = now(); FA.Print("Nothing posted: your auctions are being checked. Press again.") end
+      return false
+    end
   end
   local row, e = n.row, n.row.e
   if waiting() then return false end   -- the question too: it isn't answered by a click meant for the post before it

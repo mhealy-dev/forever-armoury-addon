@@ -605,7 +605,11 @@ function Ledger.NameAuctions(only)
   for _, rec in ipairs(data().auctions) do
     if rec.id and (not only or rec.id == only) and (rec.name == "Item " .. tostring(rec.id) or rec.name == "" or rec.name == nil) then
       local name = Ledger.ItemName(rec.id)
-      if name then rec.name, fixed = name, true; unnamed[rec.id] = nil else unnamed[rec.id] = true end
+      if name then rec.name, fixed = name, true; unnamed[rec.id] = nil
+      else
+        unnamed[rec.id] = true
+        if rec.name == "" or rec.name == nil then rec.name = "Item " .. tostring(rec.id) end   -- never a row with no words
+      end
     end
   end
   return fixed
@@ -957,6 +961,12 @@ local function heard(event, a)
   sweepFails, sweep.out = 0, nil
   sweep.go()
 end
+--[[ The player is posting: the scan sends nothing for so many seconds more, neither its request for many items nor a
+     search for one, so a post can go between two of them (the game takes none while a search is out). Ledger.Out():
+     one is out now. ]]
+local holdTill = 0
+function Ledger.Hold(secs) holdTill = math.max(holdTill, now() + (secs or 0)) end
+function Ledger.Out() return asking ~= nil or (sweep ~= nil and sweep.out ~= nil) end
 --[[ Ask about all of these items (their keys) at once. False when it can't be, and they are to be searched one by
      one: the game has no such search, it went unanswered twice, or another is out. While one is, Ledger.Sweeping(). ]]
 function Ledger.Sweep(keys, sorts)
@@ -972,6 +982,7 @@ function Ledger.Sweep(keys, sorts)
   function s.go()
     if sweep ~= s then return end
     if next > #keys then sweepDone(); return end
+    if now() < holdTill then since = now(); C_Timer.After(0.1, s.go); return end   -- held back for a post
     if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()) or not Ledger.MaySend() then
       if now() - since > Ledger.SWEEP_WAIT then sweepDone() else C_Timer.After(0.1, s.go) end
       return
@@ -990,11 +1001,6 @@ function Ledger.Sweep(keys, sorts)
 end
 
 local swept, began, size = false, 0, 0   -- the scan asked for by the player: its one request made; when it began; of how many items
---[[ The player is posting: the scan sends nothing for so many seconds more, so a post can go between two searches (the
-     game takes none while a search is out). Ledger.Out(): one is out now. ]]
-local holdTill = 0
-function Ledger.Hold(secs) holdTill = math.max(holdTill, now() + (secs or 0)) end
-function Ledger.Out() return asking ~= nil or sweep ~= nil end
 function Ledger.PlanChecks()
   local AH = C_AuctionHouse
   if not (open.auction and (Ledger.ChecksOn() or forced) and C_Timer and C_Timer.After and AH and AH.SendSearchQuery) then return end
@@ -1228,7 +1234,7 @@ function Ledger.OnEvent(event, a, b, c)
       unnamed[a] = nil
       if b ~= false and Ledger.NameAuctions(a) then
         if FA.RefreshLedger then FA.RefreshLedger() end
-        if FA.RefreshSell and FA.PartOn("sell") then FA.RefreshSell() end
+        if FA.RefreshSell and FA.PartOn("sell") then FA.RefreshSell(true) end   -- news of the game's: an open menu stays open
       end
     end
   elseif event == "OWNED_AUCTIONS_UPDATED" then

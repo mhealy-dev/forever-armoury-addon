@@ -505,7 +505,7 @@ eq(bindings.F, "ForeverArmourySellCancel:KEY", "bound"); eq(bindings["CTRL-MOUSE
 closeHouse(); eq(next(bindings), nil, "the house shut: given back")
 ''',
 
-"Check prices checks every auction's price now, then the bags, and the auctions say Yes or No of each": r'''
+"Check prices checks the bags, then every auction's price, and the auctions say Yes or No of each": r'''
 give(0, 1, 2447, 20)
 owned = {
   { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 },
@@ -859,6 +859,61 @@ eq(of(765).cancel, false, "posted before: left up")
 market[2447] = { { price = 200, qty = 20, own = "me", auction = 1 }, { price = 250, qty = 50 } }
 FA.Ledger.CheckNow(); advance(6)
 eq(of(2447), nil, "the mageroyal is the cheapest again")
+""",
+
+"a press of Post while a search of the auctions' check is out says so, and the next one posts": r"""
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 50 } }
+owned = {}
+for i, id in ipairs({ 2447, 765, 4306 }) do
+  market[id] = { { price = 300, qty = 5, own = "me", auction = i } }
+  owned[i] = { auctionID = i, itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 }
+end
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+Sell.Check(true); advance(4)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "the bags are priced")
+FA.Ledger.CheckNow()
+for _ = 1, 30 do if FA.Ledger.Out() then break end; advance(0.1) end
+check(FA.Ledger.Out(), "a search of the auctions' check is out"); eq(Sell.Scanning(), "undercuts", "the auctions being checked"); check((FA.SellBar("sell")).on, "and Post is lit")
+click("ForeverArmourySellPost")
+eq(#ah.posts, 0, "the game would take no post: none is made"); check(allSaid():find("Nothing posted: your auctions are being checked. Press again.", 1, true), "and it says so: " .. allSaid())
+local said = #chatLines()
+click("ForeverArmourySellPost"); eq(#chatLines(), said, "not said twice in a row")
+local sentMid = #ah.sent
+advance(0.5)
+check(not FA.Ledger.Out(), "the answer is in, and the check stands back"); eq(#ah.sent, sentMid, "nothing more sent"); eq(Sell.Scanning(), "undercuts", "with auctions still to check")
+click("ForeverArmourySellPost")
+eq(#ah.posts, 1, "the next press posts, in the middle of the check"); eq(ah.posts[1].id, 2770, "the copper")
+advance(12); eq(Sell.Scanning(), nil, "and the check goes on to its end"); check(#ah.sent > sentMid, "the other auctions asked about")
+""",
+
+"the auctions' check held back sends neither its request for many items nor a search for one": r"""
+give(0, 1, 2770, 20)
+market[2770] = { { price = 140, qty = 50 } }
+owned = {}
+for i, id in ipairs({ 2447, 765, 4306 }) do
+  market[id] = { { price = 300, qty = 5, own = "me", auction = i } }
+  owned[i] = { auctionID = i, itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 5, buyoutAmount = 300, timeLeftSeconds = 40000 }
+end
+""" + START + r"""
+batch()
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+Sell.Check(true); advance(4)
+eq(rowOf((Sell.Plan()), "Copper Ore").state, "post", "the bags are priced")
+local batches, sentMid = #ah.batches, #ah.sent
+FA.Ledger.CheckNow()
+local page = ForeverArmourySellTabPage
+page.bar.act.IsMouseOver = function() return true end   -- the pointer rests on Post: held for as long
+page.bar.act.scripts.OnEnter(page.bar.act)
+advance(1.5)
+eq(#ah.batches, batches, "the request for all of them is held back"); eq(#ah.sent, sentMid, "and no search for one goes"); check(not FA.Ledger.Out(), "nothing is out")
+advance(4)
+eq(#ah.batches, batches, "still held"); eq(Sell.Scanning(), "undercuts", "the check waits")
+click("ForeverArmourySellPost"); eq(#ah.posts, 1, "the first click posts")
+page.bar.act.IsMouseOver = function() return false end
+advance(12)
+eq(#ah.batches, batches + 1, "the pointer gone, the request goes"); eq(Sell.Scanning(), nil, "and the check ends")
 """,
 
 "the first page: the bags over the auctions, each the page's width, and the figure in the portrait's place": r"""
