@@ -1,13 +1,15 @@
 --[[ Forever Armoury: the Cooldowns window. One line a cooldown, for every character of the account: its icon and name,
      whose it is in the class's colour, and Ready or the time left; the ready ones first, then the soonest. Drag it
-     anywhere; the wheel scrolls a long list; right-click a line to hide it. /fa cooldowns, or the minimap icon. ]]
+     anywhere; the wheel scrolls a long list; right-click a line to hide it for its character. Choose, in the head,
+     turns the window into the list of every cooldown seen, each switched on or off for every character with a click.
+     /fa cooldowns, or the minimap icon. ]]
 local _, FA = ...
 local C = FA.Cooldowns
 
 local NAME = "ForeverArmouryCooldowns"
-local WIDE, ROW, HEAD, PAD, MOST = 330, 24, 34, 8, 14
+local WIDE, ROW, HEAD, PAD, MOST = 390, 24, 34, 8, 14
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
-local window, first = nil, 0
+local window, first, choosing = nil, 0, false
 
 local function text(f, size, heavy, right)
   if FA.Waterline and FA.Waterline.Label then
@@ -29,7 +31,7 @@ end
 
 local function icon(row)
   local ok, tex
-  if row.kind == "spell" then ok, tex = pcall(C_Spell and C_Spell.GetSpellTexture or GetSpellTexture or function() end, row.id)
+  if (row.type or row.kind) == "spell" then ok, tex = pcall(C_Spell and C_Spell.GetSpellTexture or GetSpellTexture or function() end, row.id)
   else ok, tex = pcall(C_Item and C_Item.GetItemIconByID or GetItemIcon or function() end, row.id) end
   return ok and tex or QUESTION
 end
@@ -39,6 +41,21 @@ local function tip(self)
   if not r then return end
   self.hl:Show()
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  if r.again then
+    GameTooltip:AddLine("Lines hidden by a right-click", 1, 0.82, 0)
+    GameTooltip:AddLine("Click to show them again", 0.55, 0.52, 0.48)
+    GameTooltip:Show()
+    return
+  elseif r.kind and r.chars then
+    GameTooltip:AddLine(r.name, 1, 0.82, 0)
+    if r.off then GameTooltip:AddLine("Off: not shown for any character", 0.75, 0.72, 0.66)
+    else GameTooltip:AddLine("Shown", 0.4, 0.9, 0.4) end
+    GameTooltip:AddLine(r.chars == 1 and "1 character has it" or (r.chars .. " characters have it"), 0.75, 0.72, 0.66)
+    if r.n > 1 then GameTooltip:AddLine(r.n .. " recipes share it", 0.75, 0.72, 0.66) end
+    GameTooltip:AddLine(r.off and "Click to show it" or "Click to switch it off", 0.55, 0.52, 0.48)
+    GameTooltip:Show()
+    return
+  end
   GameTooltip:AddLine(r.name, 1, 0.82, 0)
   local cr, cg, cb = classColour(r.class)
   GameTooltip:AddLine(C.ShortName(r.char), cr, cg, cb)
@@ -46,7 +63,7 @@ local function tip(self)
   else GameTooltip:AddLine("Ready in " .. C.Span(r.left) .. ", " .. date("%a %d %b %H:%M", time() + r.left), 1, 1, 1) end
   if r.secs then GameTooltip:AddLine("Cooldown: " .. C.Span(r.secs), 0.75, 0.72, 0.66) end
   if r.n > 1 then GameTooltip:AddLine(r.n .. " recipes share it", 0.75, 0.72, 0.66) end
-  GameTooltip:AddLine("Right-click to hide this line", 0.55, 0.52, 0.48)
+  GameTooltip:AddLine("Right-click to hide it for " .. C.ShortName(r.char), 0.55, 0.52, 0.48)
   GameTooltip:Show()
 end
 
@@ -55,21 +72,66 @@ local function line(i)
   if r then return r end
   r = CreateFrame("Button", nil, window)
   r:SetSize(WIDE, ROW); r:SetPoint("TOPLEFT", 0, -(HEAD + (i - 1) * ROW))
-  r:RegisterForClicks("RightButtonUp")
+  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 0.82, 0.45, 0.1); r.hl:Hide()
   r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 10, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  r.name = text(r, 15); r.name:SetPoint("LEFT", 36, 0); r.name:SetWidth(128)
-  r.who = text(r, 15); r.who:SetPoint("LEFT", 170, 0); r.who:SetWidth(86)
+  r.name = text(r, 15); r.name:SetPoint("LEFT", 36, 0); r.name:SetWidth(186)
+  r.who = text(r, 15); r.who:SetPoint("LEFT", 228, 0); r.who:SetWidth(88)
   r.time = text(r, 15, true, true); r.time:SetPoint("RIGHT", -12, 0); r.time:SetWidth(64)
   r:SetScript("OnEnter", tip)
   r:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
-  r:SetScript("OnClick", function(self) if self.row then GameTooltip:Hide(); C.Hide(self.row) end end)
+  r:SetScript("OnClick", function(self, button)
+    local row = self.row
+    if not row then return end
+    if row.again then GameTooltip:Hide(); C.ShowHidden()
+    elseif row.kind and row.chars then
+      if button ~= "RightButton" then C.SetKind(row.kind, row.off); if self.IsMouseOver and self:IsMouseOver() then tip(self) end end
+    elseif button == "RightButton" then GameTooltip:Hide(); C.Hide(row) end
+  end)
   window.rows[i] = r
   return r
 end
 
+--[[ Choose: every kind of cooldown seen, on or off for every character, and a last line for the hidden ones. ]]
+local function drawChoice()
+  local rows = C.Kinds()
+  local hidden = C.Hidden()
+  if hidden > 0 then rows[#rows + 1] = { again = true, n = hidden } end
+  local fit = math.min(MOST, #rows)
+  first = math.max(0, math.min(first, #rows - fit))
+  window.title:SetText("Cooldowns to show"); window.choose.label:SetText("Done")
+  window.count:SetText("")
+  for i = 1, fit do
+    local r, l = rows[first + i], line(i)
+    l.row = r
+    if r.again then
+      l.icon:SetTexture(nil)
+      l.name:SetText(r.n == 1 and "1 line hidden by a right-click" or (r.n .. " lines hidden by a right-click")); l.name:SetTextColor(0.75, 0.72, 0.66)
+      l.who:SetText(""); l.time:SetText("Show"); l.time:SetTextColor(1, 0.82, 0.45)
+    else
+      l.icon:SetTexture(icon(r)); l.icon:SetAlpha(r.off and 0.35 or 1)
+      l.name:SetText(FA.Esc(r.name)); l.who:SetText(r.n > 1 and (r.n .. " recipes") or "")
+      l.who:SetTextColor(0.62, 0.56, 0.48)
+      if r.off then
+        l.time:SetText("Off"); l.time:SetTextColor(0.62, 0.56, 0.48); l.name:SetTextColor(0.55, 0.52, 0.48)
+      else
+        l.time:SetText("Shown"); l.time:SetTextColor(0.4, 0.9, 0.4); l.name:SetTextColor(0.95, 0.92, 0.88)
+      end
+    end
+    l:Show()
+  end
+  for i = fit + 1, #window.rows do window.rows[i].row = nil; window.rows[i]:Hide() end
+  local more = #rows - fit
+  window.none:SetShown(#rows == 0)
+  window.foot:SetText(more > 0 and ((first + 1) .. " to " .. (first + fit) .. " of " .. #rows .. ", the wheel scrolls") or "Click a cooldown to switch it off or on.")
+  window.foot:SetShown(#rows > 0)
+  window:SetHeight(HEAD + (#rows == 0 and 62 or fit * ROW) + (#rows > 0 and 22 or 0) + PAD)
+end
+
 local function draw()
   if not (window and window:IsShown()) then return end
+  if choosing then drawChoice() return end
+  window.title:SetText("Cooldowns"); window.choose.label:SetText("Choose")
   local rows = C.Rows()
   local fit = math.min(MOST, #rows)
   first = math.max(0, math.min(first, #rows - fit))
@@ -80,7 +142,7 @@ local function draw()
   for i = 1, fit do
     local r, l = rows[first + i], line(i)
     l.row = r
-    l.icon:SetTexture(icon(r))
+    l.icon:SetTexture(icon(r)); l.icon:SetAlpha(1)
     l.name:SetText(FA.Esc(r.name)); l.who:SetText(FA.Esc(C.ShortName(r.char)))
     l.who:SetTextColor(classColour(r.class))
     if r.left == 0 then
@@ -92,10 +154,10 @@ local function draw()
     l:Show()
   end
   for i = fit + 1, #window.rows do window.rows[i].row = nil; window.rows[i]:Hide() end
-  local hidden, more = C.Hidden(), #rows - fit
+  local away, more = C.Hidden() + C.Skipped(), #rows - fit
   local foot = {}
   if more > 0 then foot[#foot + 1] = (first + 1) .. " to " .. (first + fit) .. " of " .. #rows .. ", the wheel scrolls" end
-  if hidden > 0 then foot[#foot + 1] = hidden .. " hidden: /fa cooldowns showall" end
+  if away > 0 then foot[#foot + 1] = away .. " not shown: Choose brings them back" end
   window.none:SetShown(#rows == 0)
   window.foot:SetText(table.concat(foot, "   "))
   window.foot:SetShown(#foot > 0)
@@ -125,7 +187,22 @@ local function build()
   local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
   bg:SetAllPoints(); bg:SetColorTexture(0.07, 0.06, 0.06, 0.96)
   local title = text(f, 17, true); title:SetPoint("TOPLEFT", 12, -9); title:SetText("Cooldowns"); title:SetTextColor(1, 0.82, 0.45)
-  f.count = text(f, 14, false, true); f.count:SetPoint("TOPRIGHT", -34, -11)
+  f.title = title
+  f.count = text(f, 14, false, true); f.count:SetPoint("TOPRIGHT", -96, -11)
+  -- Choose: plain words, brighter under the mouse; Done while the list of them is up
+  local choose = CreateFrame("Button", nil, f)
+  choose:SetSize(56, 22); choose:SetPoint("TOPRIGHT", -32, -6)
+  choose.label = text(choose, 14, false, true); choose.label:SetPoint("RIGHT", 0, -1); choose.label:SetText("Choose")
+  choose.label:SetTextColor(0.75, 0.72, 0.66)
+  choose:SetScript("OnEnter", function(self)
+    self.label:SetTextColor(1, 0.82, 0.45)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(choosing and "Back to the cooldowns" or "Choose the cooldowns to show", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  choose:SetScript("OnLeave", function(self) self.label:SetTextColor(0.75, 0.72, 0.66); GameTooltip:Hide() end)
+  choose:SetScript("OnClick", function() GameTooltip:Hide(); FA.ChooseCooldowns(not choosing) end)
+  f.choose = choose
   local rule = f:CreateTexture(nil, "ARTWORK"); rule:SetPoint("TOPLEFT", 10, -(HEAD - 4)); rule:SetPoint("TOPRIGHT", -10, -(HEAD - 4))
   rule:SetColorTexture(0.3, 0.24, 0.16, 1)
   if FA.Hair then FA.Hair(rule, "h") else rule:SetHeight(1) end
@@ -148,7 +225,7 @@ local function build()
     since = since + dt
     if since >= 1 then since = 0; draw() end
   end)
-  f:SetScript("OnShow", function() first = 0; C.Scan(); draw() end)
+  f:SetScript("OnShow", function() first = 0; choosing = false; C.Scan(); draw() end)
   if UISpecialFrames then tinsert(UISpecialFrames, NAME) end   -- Escape closes it
   f:Hide()
   return f
@@ -157,6 +234,14 @@ end
 function FA.RefreshCooldowns()
   if not window then return end
   if not FA.PartOn("cooldowns") then window:Hide() return end
+  draw()
+end
+
+-- the window's Choose list put up or away
+function FA.ChooseCooldowns(on)
+  if not window then return end
+  choosing = on and true or false
+  first = 0
   draw()
 end
 

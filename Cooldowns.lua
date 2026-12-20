@@ -12,9 +12,12 @@
 
      Saved for the account, FA.db.cooldowns:
        chars[<Name-Realm>] = { class = "MAGE", cds = { [<key>] = { ready = <server time it ends, 0 for never used>,
-                               secs = <its length>, name = <an item's name> } }, off = { [<key>] = true } }
+                               secs = <its length>, name = <an item's name> } }, off = { [<key>] = true },
+                               used = { [<group>] = <the spell of it cast last> } }
+       skip = { [<kind>] = true }   the cooldowns switched off for every character
        at = { x, y }          where the window was put
-     A key is "s" and a spell's id, or "i" and an item's. off: the rows of a character the player hid. ]]
+     A key is "s" and a spell's id, or "i" and an item's. off: the rows of a character the player hid. A kind is a
+     key, or "g" and the group of recipes that share one cooldown (the transmutes). ]]
 local _, FA = ...
 local C = {}
 FA.Cooldowns = C
@@ -46,10 +49,12 @@ C.Saved = saved
 --[[ The saved cooldowns, with anything that isn't one dropped (a hand edit, a file cut short). ]]
 function C.Init()
   local chars = saved().chars
+  if type(saved().skip) ~= "table" then saved().skip = nil end
   for name, rec in pairs(chars) do
     if type(name) ~= "string" or type(rec) ~= "table" or type(rec.cds) ~= "table" then chars[name] = nil
     else
       if type(rec.off) ~= "table" then rec.off = nil end
+      if type(rec.used) ~= "table" then rec.used = nil end
       for key, cd in pairs(rec.cds) do
         if type(key) ~= "string" or not key:find("^[si]%d+$") or type(cd) ~= "table" or type(cd.ready) ~= "number" then rec.cds[key] = nil end
       end
@@ -218,14 +223,44 @@ function C.ShortName(char)
   return tostring(char)
 end
 
+--[[ What a cooldown is switched off by, for every character: its key, or its group's for recipes that share one. ]]
+local function kind(key)
+  local d = BY[key]
+  return d and d.group and ("g" .. d.skill .. ":" .. d.group) or key
+end
+C.Kind = kind
+
+--[[ The recipe a group's row is named by: the one the character was heard to cast last, when it is in the row and as
+     long as the row's cooldown; else the only one of the row that long; else nil, and the row has the group's name. ]]
+local function usedOf(rec, g)
+  local function fits(id)
+    local d = BY["s" .. tostring(id)]
+    if not d then return false end
+    return g.left == 0 or not g.secs or math.abs(d.secs - g.secs) <= 5
+  end
+  local by = rec.used and rec.used[g.group]
+  for _, key in ipairs(g.keys) do
+    if key == "s" .. tostring(by) and fits(by) then return by end
+  end
+  if g.left == 0 or not g.secs then return nil end
+  local n, only = 0, nil
+  for _, key in ipairs(g.keys) do
+    local id = tonumber(key:sub(2))
+    if fits(id) then n = n + 1; only = id end
+  end
+  return n == 1 and only or nil
+end
+
 --[[ Every cooldown of every character as rows, the ready ones first and then the soonest:
        { char, class, name, id, kind = "spell" or "item", left = seconds (0: ready), ready, secs, keys, n }
-     Recipes of one group that end together (the transmutes) are one row, named by what their names share. ]]
+     Recipes of one group that end together (the transmutes) are one row, named by the recipe that was used, or by
+     what their names share when that isn't known. ]]
 function C.Rows()
   local now, rows = C.Now(), {}
+  local skip = saved().skip or {}
   for char, rec in pairs(saved().chars) do
     local keys, groups = {}, {}
-    for key in pairs(rec.cds) do if not (rec.off and rec.off[key]) then keys[#keys + 1] = key end end
+    for key in pairs(rec.cds) do if not (rec.off and rec.off[key]) and not skip[kind(key)] then keys[#keys + 1] = key end end
     table.sort(keys, function(a, b) return (tonumber(a:sub(2)) or 0) < (tonumber(b:sub(2)) or 0) end)
     for _, key in ipairs(keys) do
       local cd, d = rec.cds[key], BY[key]
@@ -248,7 +283,11 @@ function C.Rows()
       end
     end
     for _, g in ipairs(groups) do
-      if g.n > 1 then g.name = g.name:match("^(.-):") or BY[g.key].group end
+      if g.n > 1 then
+        local by = usedOf(rec, g)
+        if by then g.id = by; g.name = spellName(by) or BY["s" .. by].name
+        else g.name = BY[g.key].group end
+      end
     end
   end
   table.sort(rows, function(a, b)
@@ -279,15 +318,61 @@ function C.Hide(row)
   if FA.RefreshCooldowns then FA.RefreshCooldowns() end
 end
 
--- how many rows are hidden; and every one shown again
+-- how many of the characters' own lines are hidden; and every one shown again
 function C.Hidden()
   local n = 0
   for _, rec in pairs(saved().chars) do for key in pairs(rec.off or {}) do if rec.cds[key] then n = n + 1 end end end
   return n
 end
-function C.ShowAll()
+function C.ShowHidden()
   for _, rec in pairs(saved().chars) do rec.off = nil end
   if FA.RefreshCooldowns then FA.RefreshCooldowns() end
+end
+
+--[[ Every kind of cooldown any character has, by name, for the window's Choose list:
+       { kind, name, id, type = "spell" or "item", off = switched off, chars = how many have it, n = recipes in it } ]]
+function C.Kinds()
+  local skip, by, list = saved().skip or {}, {}, {}
+  for _, rec in pairs(saved().chars) do
+    local had = {}
+    for key, cd in pairs(rec.cds) do
+      local k, d, id = kind(key), BY[key], tonumber(key:sub(2))
+      local e = by[k]
+      if not e then
+        e = { kind = k, id = id, type = key:sub(1, 1) == "s" and "spell" or "item", off = skip[k] == true, chars = 0, n = 0, keys = {} }
+        if k ~= key then e.name = d.group
+        elseif e.type == "spell" then e.name = spellName(id) or d and d.name or ("Spell " .. id)
+        else e.name = cd.name or itemName(id) or d and d.name or ("Item " .. id) end
+        by[k] = e; list[#list + 1] = e
+      end
+      if k ~= key and id < e.id then e.id = id end
+      if not e.keys[key] then e.keys[key] = true; e.n = e.n + 1 end
+      if not had[k] then had[k] = true; e.chars = e.chars + 1 end
+    end
+  end
+  table.sort(list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.kind < b.kind end)
+  return list
+end
+
+--[[ A kind of cooldown switched off for every character, or on again. It is still written down while it is off. ]]
+function C.SetKind(k, on)
+  local s = saved()
+  s.skip = type(s.skip) == "table" and s.skip or {}
+  s.skip[k] = (not on) and true or nil
+  if next(s.skip) == nil then s.skip = nil end
+  if FA.RefreshCooldowns then FA.RefreshCooldowns() end
+end
+
+-- how many kinds are switched off
+function C.Skipped()
+  local n = 0
+  for _, e in ipairs(C.Kinds()) do if e.off then n = n + 1 end end
+  return n
+end
+
+function C.ShowAll()
+  saved().skip = nil
+  C.ShowHidden()
 end
 
 --[[ A character taken out, by its name with or without the realm, whatever the case: the name it had, or nil. ]]
@@ -309,8 +394,23 @@ end
 -- the game's events, heard only while the part is on
 ------------------------------------------------------------------------
 local EVENTS = { "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED",
-  "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }
+  "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED" }
 local ears, waiting
+
+--[[ A cast of the player's that worked: for a recipe of a group, which one it was, so the group's line can say. ]]
+local function cast(unit, spell)
+  local ok, mine = pcall(function()
+    if unit ~= "player" then return false end
+    local d = BY["s" .. spell]
+    if d and d.group then
+      local rec = me()
+      rec.used = type(rec.used) == "table" and rec.used or {}
+      rec.used[d.skill .. ":" .. d.group] = spell
+    end
+    return true
+  end)
+  return ok and mine == true
+end
 
 -- one reading a second however many events come
 function C.Soon(wait)
@@ -324,7 +424,10 @@ function C.Sync()
   local on = FA.db ~= nil and FA.PartOn("cooldowns")
   if on and not ears then
     ears = CreateFrame("Frame")
-    ears:SetScript("OnEvent", function() C.Soon() end)
+    ears:SetScript("OnEvent", function(_, event, unit, _, spell)
+      if event == "UNIT_SPELLCAST_SUCCEEDED" and not cast(unit, spell) then return end   -- somebody else's
+      C.Soon()
+    end)
   end
   if ears and ears.on ~= on then
     ears.on = on
@@ -362,12 +465,12 @@ function C.Command(rest)
       or arg == "" and "/fa cooldowns forget <character> takes a character out." or ("No character " .. FA.Esc(arg) .. " in the cooldowns."))
   elseif cmd == "showall" or cmd == "reset" then
     C.ShowAll()
-    FA.Print("Every hidden cooldown is shown again.")
+    FA.Print("Every cooldown hidden or switched off is shown again.")
   else
     FA.Print("/fa cooldowns  the window: every character's long cooldowns")
     FA.Print("/fa cooldowns on|off  the Cooldowns part")
     FA.Print("/fa cooldowns list  the same in the chat")
-    FA.Print("/fa cooldowns showall  the rows you hid (right-click), shown again")
+    FA.Print("/fa cooldowns showall  everything hidden or switched off, shown again")
     FA.Print("/fa cooldowns forget <character>  a character taken out")
   end
 end

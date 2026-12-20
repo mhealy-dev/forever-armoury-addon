@@ -91,7 +91,7 @@ for _, id in ipairs({ 17187, 17559, 17560 }) do use(id, 169200) end
 use(18560, 342000); fire("SPELL_UPDATE_COOLDOWN"); advance(2)
 local rows = C.Rows()
 check(#rows == 2, "two lines: " .. rowNames())
-check(rows[1].name == "Transmute" and rows[1].n == 3, "the transmutes share one, first as the sooner: " .. rowNames())
+check(rows[1].name == "Transmute: Arcanite" and rows[1].n == 3 and rows[1].id == 17187, "the transmutes share one, named by the only one that long: " .. rowNames())
 check(rows[2].name == "Mooncloth" and C.Span(rows[2].left) == "3d 22h", rowNames())
 ''',
 
@@ -179,16 +179,76 @@ check(w.count.text == "1 ready", "the count: " .. tostring(w.count.text))
 check(w.rows[1].icon.texture == "spellicon17559", "its icon")
 advance(601, 1)
 check(w.rows[2].time.text == "Ready" and w.count.text == "2 ready", "it counts down while up: " .. tostring(w.rows[2].time.text))
-w.rows[1].scripts.OnEnter(w.rows[1]); check(tipText():find("Right-click to hide this line", 1, true) and tipText():find("Alda", 1, true), "the line's tooltip: " .. tipText())
+w.rows[1].scripts.OnEnter(w.rows[1]); check(tipText():find("Right-click to hide it for Alda", 1, true) and tipText():find("Alda", 1, true), "the line's tooltip: " .. tipText())
 w.rows[1].scripts.OnClick(w.rows[1], "RightButton")
 check(not row("Transmute: Air to Fire", "Alda-Doomhowl") and #C.Rows() == 2, "hidden: " .. rowNames())
-check(w.foot.text:find("1 hidden", 1, true), "and said: " .. tostring(w.foot.text))
+check(w.foot.text:find("1 not shown: Choose", 1, true), "and said: " .. tostring(w.foot.text))
 relog("Alda", "MAGE"); known[17559] = true; C.Scan()
 check(#C.Rows() == 2, "it stays hidden when its character is read again")
 fa("cooldowns showall"); check(#C.Rows() == 3, "shown again")
 fa("cooldowns forget bram"); check(#C.Rows() == 2 and not ForeverArmouryDB.cooldowns.chars["Bram-Doomhowl"], "a character taken out: " .. lastSaid())
 fa("cooldowns list"); check(allSaid():find("Mooncloth, Alda: 3d 2", 1, true), "the list in chat")
 fa("cooldowns"); check(not w:IsShown(), "and away again")
+''',
+
+"the shared line is named by the transmute that was cast": r'''
+login()
+for _, id in ipairs({ 17559, 17560, 17187 }) do learned[id] = true end
+fire("TRADE_SKILL_SHOW"); advance(2)
+check(rowNames() == "Transmute/Alda/Ready", "nothing cast yet: " .. rowNames())
+fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "x", 17560); advance(2)
+check(rowNames() == "Transmute/Alda/Ready", "somebody else's cast is not hers: " .. rowNames())
+for _, id in ipairs({ 17559, 17560, 17187 }) do use(id, 82800) end
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 17560); advance(2)
+local r = row("Transmute: Fire to Earth")
+check(r and r.n == 3 and r.id == 17560 and C.Span(r.left) == "22h 59m", "named by the cast: " .. rowNames())
+advance(82800, 600)
+check(rowNames() == "Transmute: Fire to Earth/Alda/Ready", "and still once it is ready: " .. rowNames())
+-- a cooldown of another length than the one heard last: the cast was missed, the length says which
+for _, id in ipairs({ 17559, 17560, 17187 }) do use(id, 169200) end
+C.Scan()
+check(row("Transmute: Arcanite"), "the length tells it: " .. rowNames())
+ForeverArmouryDB.cooldowns.chars["Alda-Doomhowl"].used = "x"; C.Init()
+check(row("Transmute: Arcanite"), "a bad note of it is dropped")
+''',
+
+"Choose: a cooldown switched off for every character, and on again": r'''
+login()
+for _, id in ipairs({ 17559, 17560 }) do learned[id] = true end
+use(18560, 342000); fire("TRADE_SKILL_SHOW"); advance(2)
+relog("Bram", "PRIEST"); known[18560] = true; bags[0][1] = 15846; C.Scan()
+check(#C.Rows() == 4, rowNames())
+fa("cooldowns")
+local w = WIN()
+w.choose.scripts.OnClick(w.choose)
+check(w.title.text == "Cooldowns to show" and w.choose.label.text == "Done", "the list of them: " .. tostring(w.title.text))
+check(w.rows[1].name.text == "Mooncloth" and w.rows[1].time.text == "Shown", "by name: " .. tostring(w.rows[1].name.text))
+check(w.rows[2].name.text == "Salt Shaker" and w.rows[3].name.text == "Transmute" and w.rows[3].who.text == "2 recipes" and not w.rows[4]:IsShown(), "one line a kind")
+w.rows[1].scripts.OnEnter(w.rows[1]); check(tipText():find("2 characters have it", 1, true) and tipText():find("Click to switch it off", 1, true), tipText())
+w.rows[1].scripts.OnClick(w.rows[1], "LeftButton")
+check(w.rows[1].time.text == "Off" and ForeverArmouryDB.cooldowns.skip.s18560, "off: " .. tostring(w.rows[1].time.text))
+w.rows[3].scripts.OnClick(w.rows[3], "LeftButton")
+w.choose.scripts.OnClick(w.choose)
+check(w.title.text == "Cooldowns" and rowNames() == "Salt Shaker/Bram/Ready", "gone for both characters: " .. rowNames())
+check(w.foot.text:find("2 not shown: Choose", 1, true) and w.count.text == "1 ready", tostring(w.foot.text))
+-- still written down while off
+use(18560, 342000); C.Scan()
+check(ForeverArmouryDB.cooldowns.chars["Bram-Doomhowl"].cds.s18560.ready > time(), "kept while off")
+local M = ForeverArmoury.Minimap
+M.button.scripts.OnEnter(M.button); check(not tipText():find("Mooncloth", 1, true), "not in the icon's tooltip either: " .. tipText())
+-- a line hidden by a right-click has its own line in the list
+w.rows[1].scripts.OnClick(w.rows[1], "RightButton")
+check(#C.Rows() == 0, "hidden")
+w.choose.scripts.OnClick(w.choose)
+check(w.rows[4].name.text == "1 line hidden by a right-click" and w.rows[4].time.text == "Show", tostring(w.rows[4] and w.rows[4].name.text))
+w.rows[1].scripts.OnClick(w.rows[1], "LeftButton")
+check(w.rows[1].time.text == "Shown" and ForeverArmouryDB.cooldowns.skip.s18560 == nil, "on again")
+w.rows[4].scripts.OnClick(w.rows[4], "LeftButton")
+check(not w.rows[4]:IsShown(), "the hidden line is back and its line gone")
+w.choose.scripts.OnClick(w.choose)
+check(#C.Rows() == 3, "Mooncloth twice and the shaker: " .. rowNames())
+fa("cooldowns showall"); check(#C.Rows() == 4 and ForeverArmouryDB.cooldowns.skip == nil, "showall brings the rest: " .. rowNames())
+ForeverArmouryDB.cooldowns.skip = 4; C.Init(); check(#C.Rows() == 4, "a bad list of them is dropped")
 ''',
 
 "a long list scrolls with the wheel": r'''
