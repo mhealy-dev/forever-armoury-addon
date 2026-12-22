@@ -583,6 +583,11 @@ end
      auctions carries no link to read it from; an item not loaded yet is asked for (GET_ITEM_INFO_RECEIVED says when it
      has come) and nil is returned. ]]
 local unnamed = {}   -- item ids whose auctions wait for a name
+-- The name in a link. The link of an item not loaded yet has nothing between its brackets: that is no name.
+local function linkName(link)
+  local name = type(link) == "string" and link:match("%[(.-)%]") or nil
+  return name ~= nil and name ~= "" and name or nil
+end
 function Ledger.ItemName(id)
   if not id then return nil end
   local name
@@ -593,14 +598,18 @@ function Ledger.ItemName(id)
   if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
   return nil
 end
---[[ The auctions written as "Item 13933" for want of a name, given theirs: all of them, or those of one item. True
+--[[ The auctions written as "Item 13933" for want of a name, or with none, given theirs: all of them, or those of one item. True
      when any was. ]]
 function Ledger.NameAuctions(only)
   local fixed = false
   for _, rec in ipairs(data().auctions) do
-    if rec.id and (not only or rec.id == only) and rec.name == "Item " .. tostring(rec.id) then
+    if rec.id and (not only or rec.id == only) and (rec.name == "Item " .. tostring(rec.id) or rec.name == "" or rec.name == nil) then
       local name = Ledger.ItemName(rec.id)
-      if name then rec.name, fixed = name, true; unnamed[rec.id] = nil else unnamed[rec.id] = true end
+      if name then rec.name, fixed = name, true; unnamed[rec.id] = nil
+      else
+        unnamed[rec.id] = true
+        if rec.name == "" or rec.name == nil then rec.name = "Item " .. tostring(rec.id) end   -- never a row with no words
+      end
     end
   end
   return fixed
@@ -628,7 +637,7 @@ function Ledger.ReadOwned()
       -- Part of a stack sold is a row of its own, the rest of the stack staying up; only a stack none of which is up
       -- any more is sold as a whole. A sale is never taken for an auction posted.
       local id = o.itemKey and o.itemKey.itemID
-      local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id) or ("Item " .. tostring(id))
+      local name = linkName(o.itemLink) or Ledger.ItemName(id) or ("Item " .. tostring(id))
       local rec = auctionById(o.auctionID, ch)
       -- the sale's share of its stack's deposit, which its letter gives back
       local dep = rec and rec.dep and rec.qty and rec.qty > 0 and math.floor(rec.dep * math.min(1, (o.quantity or 1) / rec.qty) + 0.5) or 0
@@ -638,7 +647,7 @@ function Ledger.ReadOwned()
       local rec = auctionById(o.auctionID, ch)
       if not rec then
         local id = o.itemKey and o.itemKey.itemID
-        local name = (o.itemLink and o.itemLink:match("%[(.-)%]")) or Ledger.ItemName(id)
+        local name = linkName(o.itemLink) or Ledger.ItemName(id)
         if not name then name = "Item " .. tostring(id); if id then unnamed[id] = true end end   -- until the game has loaded the item
         rec = { t = t, ch = ch, a = o.auctionID, id = id, k = o.itemKey and { o.itemKey.itemID, o.itemKey.itemLevel or 0, o.itemKey.itemSuffix or 0, o.itemKey.battlePetSpeciesID or 0 }, name = name, qty = o.quantity or 1, price = tonumber(o.buyoutAmount) or tonumber(o.bidAmount) or 0, checks = 0, under = 0 }
         rec.dep = depositOf(o.auctionID)
@@ -952,6 +961,12 @@ local function heard(event, a)
   sweepFails, sweep.out = 0, nil
   sweep.go()
 end
+--[[ The player is posting: the scan sends nothing for so many seconds more, neither its request for many items nor a
+     search for one, so a post can go between two of them (the game takes none while a search is out). Ledger.Out():
+     one is out now. ]]
+local holdTill = 0
+function Ledger.Hold(secs) holdTill = math.max(holdTill, now() + (secs or 0)) end
+function Ledger.Out() return asking ~= nil or (sweep ~= nil and sweep.out ~= nil) end
 --[[ Ask about all of these items (their keys) at once. False when it can't be, and they are to be searched one by
      one: the game has no such search, it went unanswered twice, or another is out. While one is, Ledger.Sweeping(). ]]
 function Ledger.Sweep(keys, sorts)
@@ -967,6 +982,7 @@ function Ledger.Sweep(keys, sorts)
   function s.go()
     if sweep ~= s then return end
     if next > #keys then sweepDone(); return end
+    if now() < holdTill then since = now(); C_Timer.After(0.1, s.go); return end   -- held back for a post
     if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()) or not Ledger.MaySend() then
       if now() - since > Ledger.SWEEP_WAIT then sweepDone() else C_Timer.After(0.1, s.go) end
       return
@@ -1014,7 +1030,7 @@ function Ledger.PlanChecks()
       if forced then note("undercuts", size, 0, now() - began) end
       forced = false
     end
-    if #queue > 0 and Ledger.Quiet() and (forced or not posting()) and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
+    if #queue > 0 and now() >= holdTill and Ledger.Quiet() and (forced or not posting()) and Ledger.MaySend() and (not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()) then
       local key = table.remove(topDown(queue), 1)
       -- a search for an item the game hasn't loaded is often dropped: asking about it loads it
       if AH.GetItemKeyInfo and loads < 20 then
@@ -1216,7 +1232,10 @@ function Ledger.OnEvent(event, a, b, c)
   elseif event == "GET_ITEM_INFO_RECEIVED" then   -- sent for every item the game loads: only one that is waited for is looked at
     if a and unnamed[a] then
       unnamed[a] = nil
-      if b ~= false and Ledger.NameAuctions(a) and FA.RefreshLedger then FA.RefreshLedger() end
+      if b ~= false and Ledger.NameAuctions(a) then
+        if FA.RefreshLedger then FA.RefreshLedger() end
+        if FA.RefreshSell and FA.PartOn("sell") then FA.RefreshSell(true) end   -- news of the game's: an open menu stays open
+      end
     end
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     Ledger.ReadOwned()
