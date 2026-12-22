@@ -916,6 +916,88 @@ advance(12)
 eq(#ah.batches, batches + 1, "the pointer gone, the request goes"); eq(Sell.Scanning(), nil, "and the check ends")
 """,
 
+"the cancel rule: an undercut auction is offered for cancelling only as the rule says, a list by its own": r"""
+owned = {}
+for i, o in ipairs({ { 2447, 200, 20 }, { 765, 300, 5 }, { 2770, 140, 5 }, { 4306, 400, 10 }, { 1210, 500, 5 } }) do
+  owned[i] = { auctionID = i, itemKey = { itemID = o[1], itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = o[3], buyoutAmount = o[2], timeLeftSeconds = 40000 }
+end
+market[2447] = { { price = 190, qty = 3 }, { price = 200, qty = 20, own = "me", auction = 1 } }      -- 5% under, three ahead
+market[765] = { { price = 299, qty = 50 }, { price = 300, qty = 5, own = "me", auction = 2 } }       -- a copper under, fifty ahead
+market[2770] = { { price = 140, qty = 5, own = "me", auction = 3 }, { price = 200, qty = 50 } }      -- the cheapest by far
+market[4306] = { { price = 300, qty = 10 }, { price = 400, qty = 10, own = "me", auction = 4 } }     -- a silver under
+market[1210] = { { price = 500, qty = 5 }, { price = 500, qty = 5, own = "me", auction = 5 } }       -- matched
+""" + START + r"""
+openHouse(); FA.ShowSellTab(true); fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+Sell.SetLead(5)   -- the gem went up under everybody: whoever is at its price came later
+FA.Ledger.CheckNow(); advance(10)
+local function of(id) for _, r in ipairs(Sell.Undercut()) do if r.rec.id == id then return r end end end
+local function set(f, v) check(Sell.Set(nil, f, v), "set " .. f) end
+local function down() local n = 0; for _, r in ipairs(Sell.Undercut()) do if r.cancel then n = n + 1 end end return n end
+-- as it comes: every undercut one is offered, and the cheapest is left be
+eq(down(), 4, "the rule as it comes cancels whatever is undercut"); eq(of(2770), nil, "and not the cheapest one")
+eq(of(2447).rec.ahead, 3, "three ahead of the peacebloom"); eq(of(765).rec.ahead, 50, "fifty ahead of the silverleaf")
+-- only with more than so many ahead
+set("cAhead", "more"); set("cAheadN", 10)
+eq(of(2447).cancel, false, "three ahead: left up"); eq(of(2447).why, "Left up: only 3 ahead", "and it says why"); eq(of(2447).kept, true, "by the rule")
+eq(of(765).cancel, true, "fifty ahead: to come down")
+local said
+for _, r in ipairs(FA.SellRows("undercut")) do if r.auction == 1 then said = r.cells[4][1] end end
+eq(said, "Left up", "the list says Left up of it")
+set("cAhead", "any")
+-- only when undercut by more than a share, or an amount
+set("cGap", "pct"); set("cGapPct", 2)
+eq(of(765).cancel, false, "a copper under 3s: under 2%"); eq(of(765).why, "Left up: undercut by 2% or less", "said so"); eq(of(2447).cancel, true, "5% under: to come down")
+eq(of(1210).cancel, true, "a later seller at its price still counts")
+set("cGap", "amount"); set("cGapAmount", 50)
+eq(of(2447).cancel, false, "10c under: left"); eq(of(765).cancel, false, "1c under: left"); eq(of(4306).cancel, true, "a silver under: to come down")
+set("cGap", "any")
+-- a seller at the same price left alone
+set("cSame", false)
+eq(of(1210).cancel, false, "the gem's match is left alone"); eq(of(1210).why, "Left up: same price", "said so")
+set("cSame", true); eq(of(1210).cancel, true, "and counts again")
+-- never when: the price is small, the time is short, the deposit is dear
+set("cLeast", 250)
+eq(of(2447).cancel, false, "priced under 2s 50c: left"); check(of(2447).why:find("^Left up: priced under"), of(2447).why); eq(of(765).cancel, true, "3s: not")
+set("cLeast", 0)
+of(765).rec.ends = time() + 600
+set("cLeft", "short"); eq(of(765).cancel, false, "ten minutes left: left up"); eq(of(765).why, "Left up: under 30 minutes left", "said so"); eq(of(2447).cancel, true, "hours left: not")
+of(765).rec.ends = time() + 3600
+eq(of(765).cancel, true, "an hour left is over 30 minutes"); set("cLeft", "medium"); eq(of(765).cancel, false, "and under 2 hours")
+set("cLeft", "any")
+of(4306).rec.dep = 400   -- a tenth of its 40s
+set("cDep", "cap"); set("cDepPct", 5); eq(of(4306).cancel, false, "a deposit of 10% of its price: left up"); eq(of(4306).why, "Left up: deposit over 5% of its price", "said so")
+set("cDepPct", 10); eq(of(4306).cancel, true, "not over 10%"); set("cDep", "any")
+-- the last one up of an item
+set("cOne", true); eq(down(), 0, "one of each up: none comes down"); eq(of(2447).why, "Left up: your last one up", "said so"); set("cOne", false)
+-- the lowest under the floor
+set("floor", "fixed"); set("floorFixed", 100000)
+eq(of(2447).cancel, false, "under the floor: left up"); eq(of(2447).why, "Left up: lowest under floor", "as before")
+set("cFloor", false); eq(of(2447).cancel, true, "or cancelled all the same"); eq(of(2447).price, nil, "with no price to go up at")
+set("cFloor", true); set("floor", "none")
+-- the cheapest one, to go up higher
+set("cUp", true)
+local ore = of(2770)
+check(ore and ore.cancel and ore.raise, "the ore could get more: offered"); eq(ore.price, 199, "a copper under the next seller"); eq(ore.why, "Could go up to " .. Sell.Money(199), "said so")
+for _, r in ipairs(Sell.Fine()) do check(r.rec.id ~= 2770, "and it is no longer among those left be") end
+local rows = 0
+for _, r in ipairs(Sell.Up()) do if r.rec.id == 2770 then rows = rows + 1; eq(r.under, false, "not undercut, all the same") end end
+eq(rows, 1, "listed once")
+set("cUpBy", 60); eq(of(2770), nil, "42% more is under a gain of 60%")
+set("cUpBy", 5); set("cLeast", 150); eq(of(2770).cancel, false, "and the never-whens hold for it too"); set("cLeast", 0); set("cUp", false)
+-- a list by its own rule
+local i = Sell.AddList("Herbs"); Sell.SetList(2447, i)
+check(Sell.Set(i, "cGap", "amount"), "the list's own"); check(Sell.Set(i, "cGapAmount", 50), "amount")
+eq(of(2447).cancel, false, "the list's rule leaves its peacebloom up"); eq(of(765).cancel, true, "the main rule still cancels the rest")
+eq((Sell.Get(i, "cGap")), "amount", "the list's"); eq((Sell.Get(nil, "cGap")), "any", "the main rule's")
+-- a code carries it
+local got = Sell.Read(Sell.Export())
+check(got ~= nil, "the code reads back")
+Sell.ClearRule(i); eq(of(2447).cancel, true, "Same as the main rule: the list's own is gone")
+-- what can't be is not kept
+eq(Sell.Set(nil, "cLeft", "soon"), false, "no such choice"); eq(Sell.Set(nil, "cSame", 1), false, "yes or no only")
+check(Sell.Set(nil, "cGapPct", 500), "too much"); eq((Sell.Get(nil, "cGapPct")), 100, "is held to 100")
+""",
+
 "the first page: the bags over the auctions, each the page's width, and the figure in the portrait's place": r"""
 give(0, 1, 2770, 20); give(0, 2, 2447, 10)
 market[2770] = { { price = 140, qty = 50 } }; market[2447] = { { price = 200, qty = 50 } }
@@ -1144,7 +1226,10 @@ eq(lines[1].parts[1].label, "Everything not in a list", "the main rule"); eq(lin
 eq(lines[2].parts[1].on, true, "1 copper is on")
 lines[2].parts[3].commit("2s 50c")
 eq(Sell.Rule(1).cut, "amount", "typing an amount chooses it"); eq(Sell.Rule(1).cutAmount, 250, "and sets it")
-eq(lines[#lines].label, "Ask first", "asking first is the main rule's")
+local ask, heads = nil, 0
+for i, l in ipairs(lines) do if l.label == "Ask first" then ask = i end; if l.head then heads = heads + 1 end end
+check(ask and lines[ask + 1].head == "Cancel an undercut auction only when", "asking first is the main rule's, and after it the cancel rule"); eq(heads, 3, "in three parts")
+eq(lines[#lines].label, "Only for a gain of", "down to what a higher price must gain")
 -- every page draws without an error
 for _, v in ipairs({ "sell", "undercut", "rule", "lists", "filters", "share", "settings" }) do ForeverArmouryDB.sell.view = v; FA.RefreshSell() end
 alt = true; HandleModifiedItemClick("|Hitem:3299|h[Fractured Canine]|h"); alt = false
