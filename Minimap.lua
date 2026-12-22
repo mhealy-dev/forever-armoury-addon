@@ -136,7 +136,9 @@ function M.Open()
   local function line(name, icon, act)
     n = n + 1
     local r = row(n)
-    r.name:SetText(name); r.icon:SetTexture(ICONS .. icon); r.act = act
+    -- written afresh at each opening: the game skips words it thinks are there already, and a line it once drew
+    -- empty would stay so
+    r.name:SetText(""); r.name:SetText(name); r.icon:SetTexture(ICONS .. icon); r.act = act
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:Show()
     y = y + ROW
     return r
