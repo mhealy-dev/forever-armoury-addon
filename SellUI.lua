@@ -205,7 +205,7 @@ function PAGE.undercut(rows)
   for _, row in ipairs(list) do
     local rec = row.rec
     local _, icon, quality = itemName(rec.id)
-    local said = DONE[row.state] or (row.under == true and "Yes") or (row.under == false and "No") or "-"
+    local said = DONE[row.state] or (row.kept and row.under == true and "Left up") or (row.under == true and "Yes") or (row.under == false and "No") or "-"
     local why
     if row.state == "refused" then why = "The game won't cancel it: it may have a bid, or be sold already."
     elseif row.state == nil then why = row.why or (row.standing == nil and "Not checked: Check prices") or (row.old and "Stale price: Check prices") or nil end
@@ -356,7 +356,10 @@ function PAGE.rule(rows)
       break
     end
   end
-  for _, line in ipairs(lines) do rows[#rows + 1] = { kind = "opt", left = line.label, parts = line.parts } end
+  for _, line in ipairs(lines) do
+    if line.head then rows[#rows + 1] = { kind = "head", left = line.head }
+    else rows[#rows + 1] = { kind = "opt", left = line.label, parts = line.parts } end
+  end
 end
 
 --[[ The keys that click Post and Cancel. ]]
@@ -414,6 +417,24 @@ function FA.SellRuleLines()
   if not L then
     lines[#lines + 1] = { label = "Ask first", parts = { T("when a price is under"), E("ask"), T("% of its usual price (0: never)") } }
   end
+  -- the cancel rule: when an auction that is undercut is offered for cancelling
+  for _, line in ipairs({
+    { head = "Cancel an undercut auction only when" },
+    { label = "Items ahead of yours", parts = { W("Any", "cAhead", "any"), W("More than", "cAhead", "more"), E("cAheadN", false, { "cAhead", "more" }), T("of other sellers' items") } },
+    { label = "Lowest is under yours by", parts = { W("Anything", "cGap", "any"), W("More than a share", "cGap", "pct"), E("cGapPct", false, { "cGap", "pct" }), T("%"),
+      W("More than an amount", "cGap", "amount"), E("cGapAmount", true, { "cGap", "amount" }) } },
+    { label = "Same price, posted after you", parts = { W("Counts as undercut", "cSame", true), W("Left alone", "cSame", false) } },
+    { head = "But never when" },
+    { label = "Its deposit is over", parts = { W("No limit", "cDep", "any"), W("A share of its price", "cDep", "cap"), E("cDepPct", false, { "cDep", "cap" }), T("%") } },
+    { label = "Its time left is under", parts = { W("No limit", "cLeft", "any"), W("30 minutes", "cLeft", "short"), W("2 hours", "cLeft", "medium") } },
+    { label = "Lowest is under your floor", parts = { W("Leave it up", "cFloor", true), W("Cancel it", "cFloor", false) } },
+    { label = "Your other character sells it", parts = { W("Leave it up", "cOwn", true), W("Cancel it", "cOwn", false) } },
+    { label = "It is your last one up", parts = { W("Leave it up", "cOne", true), W("Cancel it", "cOne", false) } },
+    { label = "Its price is under", parts = { E("cLeast", true), T("(0: no limit)") } },
+    { head = "And to post it higher" },
+    { label = "Cheaper sellers are gone", parts = { W("Offer a cancel", "cUp", true), W("Leave it up", "cUp", false) } },
+    { label = "Only for a gain of", parts = { E("cUpBy"), T("% or more over your price") } },
+  }) do lines[#lines + 1] = line end
   return lines
 end
 

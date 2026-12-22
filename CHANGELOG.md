@@ -4,6 +4,7 @@
 - Auction Buddy's first page has its two lists one over the other, each the window's whole width, so every column fits: the lowest price and the deposit are back beside what is in your bags. Skip and Post are on the green band, Skip and Cancel on the red one, and a click on a band folds its list away so the other has the whole height.
 - Check prices prices your bags first, then checks your auctions, and Post works while the auctions are still being checked. The check waits while the pointer is on Post, and a press it can't take yet says so in chat.
 - An auction whose item the game had not loaded yet no longer shows with no name.
+- New: a cancel rule, under the price rule on the Price rule page and settable for each list. An undercut auction is offered for cancelling only with more than so many items ahead of it, or when undercut by more than a share or an amount, and never when its deposit is too dear, its time is nearly up, it is your last one up or its price is small. One that is the cheapest can be offered too, to go up at a higher price. As it comes, the rule cancels whatever is undercut, as before.
 
 ## 0.9.0 (2026-12-18)
 - New: Size, in the settings or /fa size, draws Auction Buddy's page bigger or smaller, text and all.

@@ -57,20 +57,35 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      most: no more than this many are up at once, counting the character's auctions of it that are up already (0: no limit). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
   under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, suggest = true, own = true, bait = 1, hours = 3, keep = 0, most = 0,
-  tries = 0 }   -- tries: an item whose auctions have run out unsold this many times since it last sold is posted no more (0: no limit)
+  tries = 0,    -- tries: an item whose auctions have run out unsold this many times since it last sold is posted no more (0: no limit)
+  --[[ The cancel rule, of the same rule: when an auction that is undercut is offered for cancelling. cAhead: "any",
+       or "more" (only with more than cAheadN of other sellers' items ahead of it). cGap: "any", "pct" (only when the
+       lowest is more than cGapPct hundredths under its price) or "amount" (more than cGapAmount copper under).
+       cSame: a seller at its price who posted after it counts as undercutting. Never when: cDep "cap", its deposit
+       is over cDepPct hundredths of its price; cLeft "short" or "medium", it has under 30 minutes or 2 hours left;
+       cFloor, the lowest is under the floor; cOwn, another character of the account sells the item; cOne, it is the
+       character's last auction of the item; its price is under cLeast copper (0: no limit). cUp: one that is the
+       cheapest is offered too when posted again it would get cUpBy hundredths more, or better. ]]
+  cAhead = "any", cAheadN = 10, cGap = "any", cGapPct = 2, cGapAmount = 100, cSame = true, cDep = "any", cDepPct = 5, cLeft = "any",
+  cFloor = true, cOwn = true, cOne = false, cLeast = 0, cUp = false, cUpBy = 5 }
+local BOOL = { own = true, suggest = true, cSame = true, cFloor = true, cOwn = true, cOne = true, cUp = true }
 local CHOICE = {
   cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
+  cAhead = { any = true, more = true }, cGap = { any = true, pct = true, amount = true }, cDep = { any = true, cap = true },
+  cLeft = { any = true, short = true, medium = true },
 }
 local LIMIT = { cutAmount = { 1, 1e9 }, cutPct = { 0, 90 }, floorFixed = { 0, 1e10 }, floorVendor = { 0, 10000 }, floorUsual = { 0, 1000 },
-  aloneUsual = { 1, 10000 }, aloneFixed = { 0, 1e10 }, bait = { 1, 100000 }, hours = { 1, 3 }, keep = { 0, 100000 }, most = { 0, 100000 }, tries = { 0, 1000 } }
-local WHOLE = { cutAmount = true, floorFixed = true, aloneFixed = true, bait = true, hours = true, keep = true, most = true, tries = true }
+  aloneUsual = { 1, 10000 }, aloneFixed = { 0, 1e10 }, bait = { 1, 100000 }, hours = { 1, 3 }, keep = { 0, 100000 }, most = { 0, 100000 }, tries = { 0, 1000 },
+  cAheadN = { 0, 1e6 }, cGapPct = { 0, 100 }, cGapAmount = { 1, 1e10 }, cDepPct = { 0, 1000 }, cLeast = { 0, 1e10 }, cUpBy = { 0, 10000 } }
+local WHOLE = { cutAmount = true, floorFixed = true, aloneFixed = true, bait = true, hours = true, keep = true, most = true, tries = true,
+  cAheadN = true, cGapAmount = true, cLeast = true }
 
 --[[ A value a rule's field can have, or nil: one of its choices, a number within its limits (whole where it counts
      things or copper), true or false. ]]
 local function fit(field, value)
   if CHOICE[field] then return CHOICE[field][value] and value or nil end
-  if field == "own" or field == "suggest" then if type(value) == "boolean" then return value end return nil end
+  if BOOL[field] then if type(value) == "boolean" then return value end return nil end
   local lim = LIMIT[field]
   if not lim or type(value) ~= "number" or value ~= value then return nil end
   if WHOLE[field] then value = math.floor(value + 0.5) end
@@ -335,7 +350,7 @@ local function readRule(text)
   for field, v in text:gmatch("(%a+)=([^,]*)") do
     if Sell.DEFAULT[field] ~= nil then
       local value
-      if field == "own" or field == "suggest" then if v == "1" then value = true elseif v == "0" then value = false end
+      if BOOL[field] then if v == "1" then value = true elseif v == "0" then value = false end
       elseif CHOICE[field] then value = v
       else value = tonumber(v) end
       if value ~= nil then value = fit(field, value) end
@@ -1204,15 +1219,47 @@ local function seatUps()   -- a place for each auction up that has none yet: by 
   for _, rec in ipairs(new) do upOrder[#upOrder + 1] = rec.a; upSeat[rec.a] = #upOrder end
 end
 local function inPlace(x, y) return (upSeat[x.rec.a] or 0) < (upSeat[y.rec.a] or 0) end
+--[[ Why the cancel rule leaves an auction up whatever is ahead of it, in words; nil when it doesn't. ]]
+local function keptUp(rec, rule)
+  if rule.cLeast > 0 and rec.price < rule.cLeast then return "Left up: priced under " .. Sell.Money(rule.cLeast) end
+  local left = rec.ends and rec.ends - time()
+  if left and rule.cLeft == "short" and left < 1800 then return "Left up: under 30 minutes left" end
+  if left and rule.cLeft == "medium" and left < 7200 then return "Left up: under 2 hours left" end
+  local whole = rec.price * (rec.qty or 1)
+  if rule.cDep == "cap" and rec.dep and rec.dep > 0 and whole > 0 and rec.dep * 100 > whole * rule.cDepPct then return "Left up: deposit over " .. pct(rule.cDepPct) .. " of its price" end
+  if rule.cOwn and Ledger.AltHas(rec.id) then return "Left up: your other character sells it" end
+end
+--[[ An auction that is the cheapest, and would get enough more posted again (the rule's cUp and cUpBy): its row,
+     { rec, standing = "cheapest", raise = true, cancel, why, price }; nil for any other. ]]
+local function raiseOf(rec, standing)
+  if standing ~= "cheapest" or not rec.ck or time() - rec.ck > Sell.OLD or Sell.Never(rec.id) then return nil end
+  local rule = Sell.Rule(rec.id)
+  if not rule.cUp then return nil end
+  local vendor = vendorOf(rec.id)
+  if vendor == nil then return nil end
+  local p = Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
+  if p.hold or not p.price or p.price <= rec.price or p.price * 100 < rec.price * (100 + rule.cUpBy) then return nil end
+  local row = { rec = rec, standing = standing, raise = true, cancel = true, why = "Could go up to " .. Sell.Money(p.price), price = p.price }
+  local kept = keptUp(rec, rule)
+  if kept then row.cancel, row.kept, row.why = false, true, kept end
+  return row
+end
 function Sell.Undercut()
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
   seatUps()
   local only = Sell.Only()
+  local ups = {}   -- item id -> how many of the character's auctions of it are up
+  for _, rec in ipairs(Ledger.Live(char())) do if not cancelled[rec.a] then ups[rec.id] = (ups[rec.id] or 0) + 1 end end
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing, by = Ledger.Standing(rec)
-    if (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
+    local raise = not cancelled[rec.a] and shownIn(rec.id, only) and raiseOf(rec, standing) or nil
+    if raise then
+      if raise.cancel and passedUp[rec.a] then raise.cancel, raise.skip, raise.why = false, true, "Skipped" end
+      rows[#rows + 1] = raise
+    elseif (standing == "undercut" or standing == "matched") and not cancelled[rec.a] and shownIn(rec.id, only) then
       local row = { rec = rec, standing = standing, by = by, cancel = false }
+      local rule = Sell.Rule(rec.id)
       -- A seller at the same price who came after counts as undercutting, wherever the search lists them (the
       -- player's rule, 2026-12-15 and 16): rec.later, by the auctions' ids. So does one listed ahead, who sells first
       -- (rec.ahead). Where the answer didn't hold the auction, two signs stand in: it went up under everybody's
@@ -1220,22 +1267,46 @@ function Sell.Undercut()
       local later
       if rec.later or rec.ahead ~= nil then later = standing == "matched" and (rec.later == true or rec.ahead > 0)
       else later = standing == "matched" and (rec.clr == true or Sell.Lead(rec.a)) end
+      if later and not rule.cSame then later, row.same = false, true end   -- the rule leaves a seller at its price alone
       if later then row.standing, row.matched = "undercut", true end
-      if standing == "matched" and not later then row.why = rec.ahead == 0 and "Matched: they posted before you" or "Matched by another seller"
+      if standing == "matched" and not later then row.why = row.same and "Left up: same price" or rec.ahead == 0 and "Matched: they posted before you" or "Matched by another seller"
       elseif not rec.ck or time() - rec.ck > Sell.OLD then row.old, row.why = true, "Stale price: Check prices"
       elseif Sell.Never(rec.id) then row.why = "Left up: Never sell"
       else
-        local rule = Sell.Rule(rec.id)
         local vendor = vendorOf(rec.id)
         local p = vendor == nil and { loading = true, hold = "" } or Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
-        if p.hold then row.why = p.loading and "Left up: item still loading" or "Left up: lowest under floor"
-        else row.cancel, row.why, row.price = true, later and "Matched by a later seller" or ("Undercut by " .. Sell.Money(by)), p.price end
+        local kept
+        if p.loading then row.why = "Left up: item still loading"
+        elseif p.hold and rule.cFloor then row.why = "Left up: lowest under floor"
+        elseif rule.cAhead == "more" and rec.ahead ~= nil and rec.ahead <= rule.cAheadN then kept = "Left up: only " .. rec.ahead .. " ahead"
+        elseif not later and rule.cGap == "pct" and by * 100 <= rec.price * rule.cGapPct then kept = "Left up: undercut by " .. pct(rule.cGapPct) .. " or less"
+        elseif not later and rule.cGap == "amount" and by <= rule.cGapAmount then kept = "Left up: undercut by " .. Sell.Money(rule.cGapAmount) .. " or less"
+        else
+          kept = keptUp(rec, rule)
+          if not kept then
+            row.cancel, row.why = true, later and "Matched by a later seller" or ("Undercut by " .. Sell.Money(by))
+            if not p.hold then row.price = p.price end
+          end
+        end
+        if kept then row.kept, row.why = true, kept end
       end
       if row.cancel and passedUp[rec.a] then row.cancel, row.skip, row.why = false, true, "Skipped" end
       rows[#rows + 1] = row
     end
   end
   table.sort(rows, inPlace)
+  -- the last one up of an item stays up where the rule says so: with every auction of it to come down, the last in
+  -- the list is kept, and comes down once another is up again
+  local down = {}
+  for _, row in ipairs(rows) do if row.cancel then down[row.rec.id] = (down[row.rec.id] or 0) + 1 end end
+  for i = #rows, 1, -1 do
+    local row = rows[i]
+    local id = row.rec.id
+    if row.cancel and down[id] and down[id] >= (ups[id] or 0) and Sell.Rule(id).cOne then
+      row.cancel, row.kept, row.why, row.price = false, true, "Left up: your last one up", nil
+      down[id] = nil
+    end
+  end
   return rows
 end
 --[[ The character's auctions that are up and not in Sell.Undercut's list: { { rec, standing = "cheapest", "version" or
@@ -1249,7 +1320,7 @@ function Sell.Fine()
   local only = Sell.Only()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing = Ledger.Standing(rec)
-    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) then
+    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) and not raiseOf(rec, standing) then
       rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
     end
   end
