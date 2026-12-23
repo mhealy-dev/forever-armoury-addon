@@ -879,6 +879,14 @@ function Ledger.AltHas(id)
   end
   return false
 end
+--[[ The items the account's other characters have auctions of up, in one reading of the record: { [item id] = true }. ]]
+function Ledger.AltItems()
+  local ch, t, ids = Ledger.Char(), time(), {}
+  for _, rec in ipairs(data().auctions) do
+    if not rec.out and rec.ch ~= ch and rec.id and (not rec.ends or rec.ends > t) then ids[rec.id] = true end
+  end
+  return ids
+end
 --[[ The character's auctions of an item and version that are up, how many they hold, and the cheapest one's price. ]]
 function Ledger.Mine(one)
   local list, qty, low, ch = {}, 0, nil, Ledger.Char()

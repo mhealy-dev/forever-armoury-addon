@@ -802,7 +802,14 @@ end
 local show
 --[[ auto: drawn again for news of the game's, not for the player's act: a menu the player has open stays open. ]]
 local heldBack = false
+local drawNow
 local function refresh(auto)
+  Sell.Still(true)   -- nothing changes while the page is drawn: the list of auctions is worked out once for all of it
+  local ok, err = pcall(drawNow, auto)
+  Sell.Still(false)
+  if not ok then error(err, 0) end
+end
+drawNow = function(auto)
   checkUps()
   if not page or page:IsShown() == false then return end
   -- news of the game's never redraws the page under a press of the mouse: the click would be lost, or land on a row

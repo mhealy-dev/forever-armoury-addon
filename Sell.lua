@@ -784,7 +784,8 @@ function Sell.Again(id) data().again[id] = time(); redraw() end
      checked yet), "sent" (put up this visit), "gone" (out of the bags some other way) or "full" (as many up already as
      its rule allows) }, each in the place it has had since it was first listed this visit; how many
      entries the filters left out; and how many are in other lists than the one the page is narrowed to. ]]
-function Sell.Plan()
+local still, stillRows, stillPlan = 0, nil, nil   -- see Sell.Still
+local function planNow()
   local rows, out, only, shown, other = {}, 0, Sell.Only(), {}, 0
   if Sell.rulesChanged then rulesNow, Sell.rulesChanged = rulesNow + 1, nil end
   for _, e in ipairs(have) do
@@ -841,6 +842,12 @@ function Sell.Plan()
       rows[#rows + 1] = row
     end
   end
+  return rows, out, other
+end
+function Sell.Plan()
+  if still > 0 and stillPlan then return stillPlan[1], stillPlan[2], stillPlan[3] end
+  local rows, out, other = planNow()
+  if still > 0 then stillPlan = { rows, out, other } end
   return rows, out, other
 end
 --[[ The item the page lights (its key): the one whose post the game has yet to answer, else the one Post acts on next. ]]
@@ -1220,18 +1227,18 @@ local function seatUps()   -- a place for each auction up that has none yet: by 
 end
 local function inPlace(x, y) return (upSeat[x.rec.a] or 0) < (upSeat[y.rec.a] or 0) end
 --[[ Why the cancel rule leaves an auction up whatever is ahead of it, in words; nil when it doesn't. ]]
-local function keptUp(rec, rule)
+local function keptUp(rec, rule, alts)   -- alts: the items other characters sell, read once for the whole list
   if rule.cLeast > 0 and rec.price < rule.cLeast then return "Left up: priced under " .. Sell.Money(rule.cLeast) end
   local left = rec.ends and rec.ends - time()
   if left and rule.cLeft == "short" and left < 1800 then return "Left up: under 30 minutes left" end
   if left and rule.cLeft == "medium" and left < 7200 then return "Left up: under 2 hours left" end
   local whole = rec.price * (rec.qty or 1)
   if rule.cDep == "cap" and rec.dep and rec.dep > 0 and whole > 0 and rec.dep * 100 > whole * rule.cDepPct then return "Left up: deposit over " .. pct(rule.cDepPct) .. " of its price" end
-  if rule.cOwn and Ledger.AltHas(rec.id) then return "Left up: your other character sells it" end
+  if rule.cOwn and alts()[rec.id] then return "Left up: your other character sells it" end
 end
 --[[ An auction that is the cheapest, and would get enough more posted again (the rule's cUp and cUpBy): its row,
      { rec, standing = "cheapest", raise = true, cancel, why, price }; nil for any other. ]]
-local function raiseOf(rec, standing)
+local function raiseOf(rec, standing, alts)
   if standing ~= "cheapest" or not rec.ck or time() - rec.ck > Sell.OLD or Sell.Never(rec.id) then return nil end
   local rule = Sell.Rule(rec.id)
   if not rule.cUp then return nil end
@@ -1240,20 +1247,32 @@ local function raiseOf(rec, standing)
   local p = Sell.Price(rule, { low = rec.low, vendor = vendor, usual = Sell.Usual(rec.id) })
   if p.hold or not p.price or p.price <= rec.price or p.price * 100 < rec.price * (100 + rule.cUpBy) then return nil end
   local row = { rec = rec, standing = standing, raise = true, cancel = true, why = "Could go up to " .. Sell.Money(p.price), price = p.price }
-  local kept = keptUp(rec, rule)
+  local kept = keptUp(rec, rule, alts)
   if kept then row.cancel, row.kept, row.why = false, true, kept end
   return row
 end
+local function altsOnce()   -- the Ledger's record is long: read once, and only when a rule asks
+  local ids
+  return function() ids = ids or Ledger.AltItems(); return ids end
+end
+--[[ While a page is drawn (Sell.Still(true) ... Sell.Still(false)) nothing changes, and the list of auctions and the
+     plan for the bags are each worked out once however many parts of the page ask for them. ]]
+function Sell.Still(on)
+  still = math.max(0, still + (on and 1 or -1))
+  stillRows, stillPlan = nil, nil
+end
 function Sell.Undercut()
+  if still > 0 and stillRows then return stillRows end
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
   seatUps()
   local only = Sell.Only()
+  local alts, live = altsOnce(), Ledger.Live(char())
   local ups = {}   -- item id -> how many of the character's auctions of it are up
-  for _, rec in ipairs(Ledger.Live(char())) do if not cancelled[rec.a] then ups[rec.id] = (ups[rec.id] or 0) + 1 end end
-  for _, rec in ipairs(Ledger.Live(char())) do
+  for _, rec in ipairs(live) do if not cancelled[rec.a] then ups[rec.id] = (ups[rec.id] or 0) + 1 end end
+  for _, rec in ipairs(live) do
     local standing, by = Ledger.Standing(rec)
-    local raise = not cancelled[rec.a] and shownIn(rec.id, only) and raiseOf(rec, standing) or nil
+    local raise = not cancelled[rec.a] and shownIn(rec.id, only) and raiseOf(rec, standing, alts) or nil
     if raise then
       if raise.cancel and passedUp[rec.a] then raise.cancel, raise.skip, raise.why = false, true, "Skipped" end
       rows[#rows + 1] = raise
@@ -1282,7 +1301,7 @@ function Sell.Undercut()
         elseif not later and rule.cGap == "pct" and by * 100 <= rec.price * rule.cGapPct then kept = "Left up: undercut by " .. pct(rule.cGapPct) .. " or less"
         elseif not later and rule.cGap == "amount" and by <= rule.cGapAmount then kept = "Left up: undercut by " .. Sell.Money(rule.cGapAmount) .. " or less"
         else
-          kept = keptUp(rec, rule)
+          kept = keptUp(rec, rule, alts)
           if not kept then
             row.cancel, row.why = true, later and "Matched by a later seller" or ("Undercut by " .. Sell.Money(by))
             if not p.hold then row.price = p.price end
@@ -1307,6 +1326,7 @@ function Sell.Undercut()
       down[id] = nil
     end
   end
+  if still > 0 then stillRows = rows end
   return rows
 end
 --[[ The character's auctions that are up and not in Sell.Undercut's list: { { rec, standing = "cheapest", "version" or
@@ -1317,10 +1337,10 @@ function Sell.SetLead(a) if a then data().lead[a] = time() end end
 function Sell.Fine()
   local rows = {}
   if not FA.PartOn("ledger") then return rows end
-  local only = Sell.Only()
+  local only, alts = Sell.Only(), altsOnce()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing = Ledger.Standing(rec)
-    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) and not raiseOf(rec, standing) then
+    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) and not raiseOf(rec, standing, alts) then
       rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
     end
   end
