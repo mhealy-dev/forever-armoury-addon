@@ -993,6 +993,18 @@ eq((Sell.Get(i, "cGap")), "amount", "the list's"); eq((Sell.Get(nil, "cGap")), "
 local got = Sell.Read(Sell.Export())
 check(got ~= nil, "the code reads back")
 Sell.ClearRule(i); eq(of(2447).cancel, true, "Same as the main rule: the list's own is gone")
+-- another character of the account sells the silverleaf too
+local recs = ForeverArmouryDB.ledger.auctions
+recs[#recs + 1] = { a = 900, id = 765, name = "Silverleaf", ch = "Other-Realm", t = time(), qty = 5, price = 300 }
+eq(of(765).cancel, false, "left up for the other character's sake"); eq(of(765).why, "Left up: your other character sells it", "said so"); eq(of(2447).cancel, true, "the rest as before")
+set("cOwn", false); eq(of(765).cancel, true, "or cancelled all the same"); set("cOwn", true)
+-- a long record is not read over and over: one drawing of the page works the list out once
+for i = 1, 500 do recs[#recs + 1] = { a = 1000 + i, id = 765, name = "Silverleaf", ch = recs[1].ch, t = time() - 86400, qty = 5, price = 300, out = "sold", done = time() - 3600 } end
+local reads, all = 0, FA.Ledger.Auctions
+FA.Ledger.Auctions = function(...) reads = reads + 1; return all(...) end
+FA.RefreshSell(true)
+FA.Ledger.Auctions = all
+check(reads > 0 and reads <= 6, "the record read a few times for a drawing, not once a row: " .. reads)
 -- what can't be is not kept
 eq(Sell.Set(nil, "cLeft", "soon"), false, "no such choice"); eq(Sell.Set(nil, "cSame", 1), false, "yes or no only")
 check(Sell.Set(nil, "cGapPct", 500), "too much"); eq((Sell.Get(nil, "cGapPct")), 100, "is held to 100")
