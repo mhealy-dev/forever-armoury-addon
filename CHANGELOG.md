@@ -2,10 +2,12 @@
 
 ## Unreleased
 - New in the price rule: Undercut by can be "Nothing: match the lowest", which posts at the lowest price itself.
+- Fixed: a Legacy plan copied from the site today was shown in red as from another client build, and Apply refused it. The perks are the same as before; the addon now knows the game's newer builds.
+- Removed: the leveling gear part. Its panel covered the character window's tabs. `/fa gear` and gear route codes are gone with it.
 - Auction Buddy's first page has its two lists one over the other, each the window's whole width, so every column fits: the lowest price and the deposit are back beside what is in your bags. Skip and Post are on the green band, Skip and Cancel on the red one, and a click on a band folds its list away so the other has the whole height.
 - Check prices prices your bags first, then checks your auctions, and Post works while the auctions are still being checked. The check waits while the pointer is on Post, and a press it can't take yet says so in chat.
 - An auction whose item the game had not loaded yet no longer shows with no name.
-- Auction Buddy no longer stalls the game for a moment at a cancel when the Ledger's record is long: the list of your auctions is worked out once for a drawing of the page, where it was worked out several times over.
+- Auction Buddy no longer stalls the game for a moment at a cancel when the record of your auctions is long: the list of your auctions is worked out once for a drawing of the page, where it was worked out several times over.
 - New: a cancel rule, under the price rule on the Price rule page and settable for each list. An undercut auction is offered for cancelling only with more than so many items ahead of it, or when undercut by more than a share or an amount, and never when its deposit is too dear, its time is nearly up, it is your last one up or its price is small. One that is the cheapest can be offered too, to go up at a higher price. As it comes, the rule cancels whatever is undercut, as before.
 - New in the cancel rule: an auction with under 30 minutes or 2 hours left can be offered for cancelling, undercut or not, to go up afresh. Off until you choose it, and settable for each list.
 

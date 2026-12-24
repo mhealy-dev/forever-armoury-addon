@@ -1,8 +1,7 @@
-"""Checks the addon's pure parts, BuildCode.lua, Talents.lua, Builds.lua, GearCode.lua, Gear.lua, LegacyCode.lua and
-Legacy.lua, in a Lua runtime with the game's talent, Legacy, item and bag APIs stubbed: a build code, a gear route code and
-a Legacy plan code read and written, the game's trait nodes turned into trees of cells, the next-talent walk over a made-up
-talent tree, the next pieces of a gear route against what the character wears and carries, and a Legacy plan bought across
-the three Legacy trees' configs. Run with `python test/run.py` (needs `pip install lupa`). The game's Lua
+"""Checks the addon's pure parts, BuildCode.lua, Talents.lua, Builds.lua, LegacyCode.lua and Legacy.lua, in a Lua
+runtime with the game's talent, Legacy, item and bag APIs stubbed: a build code and a Legacy plan code read and
+written, the game's trait nodes turned into trees of cells, the next-talent walk over a made-up talent tree, and a
+Legacy plan bought across the three Legacy trees' configs. Run with `python test/run.py` (needs `pip install lupa`). The game's Lua
 is 5.1; LuaJIT's is used when lupa has it, else lupa's default."""
 import glob
 import importlib.util
@@ -289,10 +288,6 @@ file("ForeverArmoury.lua")
 file("BuildCode.lua")
 file("Talents.lua")
 file("Builds.lua")
-file("GearCode.lua")
-file("Data/Routes.lua")
-SHIPPED = FA.RouteData   -- the shipped routes; a test that swaps them has RESET put them back
-file("Gear.lua")
 file("LegacyCode.lua")
 file("Legacy.lua")
 file("Ledger.lua")
@@ -310,7 +305,6 @@ function RESET(api)
   SPEC.active, SPEC.groups, COMBAT, FAIL_COMMIT, NO_ACTIVE, NO_CHANGE, TALENTED, BONUS = 1, 1, false, false, false, false, 0, 0
   REGISTERED, BAD_EVENTS = {}, {}
   FACTION, EQUIPPED, BAGS, ITEMS = "Alliance", {}, {}, {}
-  FA.RouteData = SHIPPED
   LEGACY_ON, LEG, LSTAGED, LPOINTS, LCAP, LREFUSE, LFAIL_COMMIT = false, {}, {}, 16, 16, nil, false
   LDEFS, LDEF = false, {}
 end
@@ -1531,331 +1525,6 @@ class Swap(unittest.TestCase):
         self.assertEqual(L.eval("FA.Talents.Spent()"), 0)
 
 
-# The first six pieces of the site's Arms warrior route for the Alliance (public/content/route/warrior.json), and the
-# whole route as the code the design note's encoder writes for it (docs/gear-route.md): four drops from The Hall of Thanes
-# (dungeon 3065), a quest two-hander, then a Deadmines drop.
-ROUTE = [(271097, 13, "back", ("drop", 3065, 3493)), (270231, 13, "hands", ("drop", 3065, 3495)), (270260, 13, "legs", ("drop", 3065, 3496)),
-         (270229, 13, "feet", ("drop", 3065, 3494)), (279895, 14, "mainhand", ("quest", 96393)), (273088, 17, "neck", ("drop", 43, 585))]
-ROUTE_CODE = "FAG1-warrior-0-alliance-18wxddd0Nr0Ul18izdgd0Nr0Un18j2did0Nr0Uo18ixdjd0Nr0Um1aOreoqp4J192Ehbd00H09r"
-WARRIOR_ARMS = ("FAG1-warrior-0-alliance-18wxddd0Nr0Ul18izdgd0Nr0Un18j2did0Nr0Uo18ixdjd0Nr0Um1aOreoqp4J192Ehbd00H09r02HJhed00A0Ij01Gchhd00H09s"
-                "1c4bhkd00A0Ih00iEhld00A0If01SCiod00A0Ih01paicd00H09r02HUjid00H09s01DQmdd00x0Iq01OXmfq0kz19bEmjd00x0Ip01DXnld00x0Im19ecocd00y0Is"
-                "01Noogd00M0Iz18fmsfq0jm01JRtod00L0IM01JQtad00L0IM19istbd01s0IH00o0ted00L0IO00Auvkd0330IP020vBad03307e02NMBcd0250IU054EBfd03307f"
-                "01MaCoq0gZ02GCDid03307e02sQJcd03n09G04CCJgq1Pz02tLJlq0IE04BINfd05D06V04BHNkd05D06V0338Qed03I03I033rQgd03I03R033dQjd03I03I037yRoq14y"
-                "03taWdd05j07O03u8Wfd05j07E03pYWhd03H0Nv04lSWid05j07O")
-
-
-def lua_route(pieces, cls="warrior", spec=0, side="alliance"):
-    """A route as a Lua table literal, pieces as ROUTE's tuples."""
-    out = []
-    for id_, level, slot, src in pieces:
-        out.append("{ id = %d, level = %d, slot = '%s', from = { %s } }" % (id_, level, slot, ", ".join("'%s'" % x if isinstance(x, str) else str(x) for x in src)))
-    return "{ cls = '%s', spec = %d, side = '%s', pieces = { %s } }" % (cls, spec, side, ", ".join(out))
-
-
-class GearCode(unittest.TestCase):
-    def read(self, text):
-        return L.eval("function(t) local r, e, n = FA.GearCode.Read(t); return r, e, n end")(text)
-
-    def routes(self, text):
-        r, e, n = self.read(text)
-        self.assertIsNone(e, text)
-        out = []
-        for route in r.values():
-            pieces = [(p.id, p.level, p.slot, tuple(p["from"].values())) for p in route.pieces.values()]
-            out.append((route.cls, route.spec, route.side, pieces))
-        return out, list(n.values())
-
-    def test_writes_and_reads_back(self):
-        code = L.eval("function(r) return FA.GearCode.Write(r) end")(L.eval(lua_route(ROUTE)))
-        self.assertEqual(code, ROUTE_CODE)
-        routes, notes = self.routes(code)
-        self.assertEqual(routes, [("warrior", 0, "alliance", ROUTE)])
-        self.assertEqual(notes, [])
-
-    def test_the_site_route_round_trips(self):
-        routes, _ = self.routes(WARRIOR_ARMS)
-        cls, spec, side, pieces = routes[0]
-        self.assertEqual((cls, spec, side, len(pieces)), ("warrior", 0, "alliance", 43))
-        self.assertEqual(pieces[:6], ROUTE)
-        self.assertEqual(pieces[-1], (16732, 58, "legs", ("drop", 329, 484)))   # Stratholme; Forever's own ids, above 270000 and 2900, are in ROUTE
-        self.assertEqual(L.eval("function(t) return FA.GearCode.Write((FA.GearCode.Read(t))[1]) end")(WARRIOR_ARMS), WARRIOR_ARMS)
-        self.assertLess(len(WARRIOR_ARMS), 700)
-
-    def test_every_slot_and_the_fields_edges(self):
-        slots = list(L.eval("FA.GearCode.SLOTS").values())
-        self.assertEqual(len(slots), 17)
-        pieces = [(14776335, 60, slot, ("quest", 238327)) for slot in slots] + [(1, 1, "head", ("drop", 1, 238327))]
-        code = L.eval("function(r) return FA.GearCode.Write(r) end")(L.eval(lua_route(pieces, "druid", 2, "horde")))
-        self.assertRegex(code, r"^FAG1-druid-2-horde-[0-9A-Za-z]+$")
-        self.assertEqual(code[len("FAG1-druid-2-horde-"):][:10], "ZZZZYaqZZZ")   # the biggest id, level 60, head, a quest
-        self.assertEqual(self.routes(code)[0], [("druid", 2, "horde", pieces)])
-
-    def test_several_codes_in_a_text(self):
-        two = ROUTE_CODE + " and FAG1-warrior-1-horde-18wxddd0Nr0Ul"
-        self.assertEqual([r[:3] for r in self.routes(two)[0]], [("warrior", 0, "alliance"), ("warrior", 1, "horde")])
-        for pasted in [two, "  " + two + "\n", "`" + two + "`", "here: " + two + ". Enjoy!", "<" + two + ">", "\"" + two + "\"", "**" + two + "**", two + "-"]:
-            self.assertEqual(len(self.routes(pasted)[0]), 2, pasted)
-        both = "FAT2-70170-warrior-A-0a " + ROUTE_CODE   # a build code beside it is left to the build reader
-        self.assertEqual(len(self.routes(both)[0]), 1)
-        self.assertTrue(L.eval("function(t) return FA.GearCode.Find(t) end")(both))
-        self.assertFalse(L.eval("function(t) return FA.GearCode.Find(t) end")("FAT2-70170-warrior-A-0a"))
-
-    def test_write_refuses_what_the_code_cant_carry(self):
-        write = L.eval("function(r) return FA.GearCode.Write(r) end")
-        for pieces, why in [([(14776336, 13, "back", ("drop", 1, 1))], "item id"), ([(5, 0, "back", ("drop", 1, 1))], "no level"),
-                            ([(5, 61, "back", ("drop", 1, 1))], "no level"), ([(5, 13, "tabard", ("drop", 1, 1))], "slot"),
-                            ([(5, 13, "back", ("vendor", 1))], "somewhere"), ([(5, 13, "back", ("drop", 238328, 1))], "source id")]:
-            code, err = write(L.eval(lua_route(pieces)))
-            self.assertIsNone(code, pieces)
-            self.assertIn(why, err)
-        self.assertIn("no class", write(L.eval("{ cls = 'knight', spec = 0, side = 'alliance', pieces = {} }"))[1])
-        self.assertIn("no spec", write(L.eval("{ cls = 'warrior', spec = 3, side = 'alliance', pieces = {} }"))[1])
-
-    def test_too_many_pieces_are_cut(self):
-        pieces = [(100 + i, 1 + i % 60, "back", ("quest", 7)) for i in range(125)]
-        code = L.eval("function(r) return FA.GearCode.Write(r) end")(L.eval(lua_route(pieces)))
-        routes, notes = self.routes(code)
-        self.assertEqual(len(routes[0][3]), 120)
-        self.assertEqual(notes, ["A route has 120 pieces at most, so the last 5 of route 1 were left out."])
-
-    def test_errors(self):
-        def say(text):
-            r, e, _ = self.read(text)
-            self.assertIsNone(r, text)
-            return e
-        self.assertIn("Paste a gear code", say(""))
-        self.assertIn("isn't a gear code", say("hello"))
-        self.assertIn("isn't a gear code", say("FAT2-70170-warrior-A-0a"))
-        self.assertIn("isn't a gear code", say("FAG0-warrior-0-alliance-18wxddd0Nr0Ul"))
-        self.assertIn("newer version", say("FAG2-warrior-0-alliance-18wxddd0Nr0Ul"))
-        for bad in ["FAG1-", "FAG1-warrior", "FAG1-warrior-0", "FAG1-knight-0-alliance-18wxddd0Nr0Ul", "FAG1-warrior-3-alliance-18wxddd0Nr0Ul",
-                    "FAG1-warrior-0-neutral-18wxddd0Nr0Ul", "FAG1-warrior-0-alliance-18wx.ddd"]:
-            self.assertRegex(say(bad), r"Route 1 .* doesn't read", bad)
-        self.assertEqual(say("FAG1-warrior-0-alliance-"), "Route 1 of that code has no pieces.")
-        for cut in ["FAG1-warrior-0-alliance-18wxddd0Nr0U", "FAG1-warrior-0-alliance-18wxd", "FAG1-warrior-0-alliance-18wxddd0Nr0Ul1aOreoqp4"]:
-            self.assertRegex(say(cut), r"Piece \d of route 1 .* cut off", cut)
-        self.assertRegex(say("FAG1-warrior-0-alliance-18wxddd0Nr0Ul1aOreoqp4J192Ehbd00H09"), r"Piece 3 of route 1 .* cut off")
-        for bad in ["FAG1-warrior-0-alliance-18wxdzd0Nr0Ul", "FAG1-warrior-0-alliance-18wxdxd0Nr0Ul", "FAG1-warrior-0-alliance-0000ddd0Nr0Ul", "FAG1-warrior-0-alliance-18wx0dd0Nr0Ul"]:
-            self.assertRegex(say(bad), r"Piece 1 of route 1 .* doesn't read", bad)   # a slot past q, a level past 60, item 0, level 0
-
-
-class Gear(unittest.TestCase):
-    def setUp(self):
-        L.run("RESET('traits')")
-
-    def add(self, text):
-        return L.eval("function(t) return FA.Gear.Add((assert(FA.GearCode.Read(t)))) end")(text)
-
-    def test_add_find_and_forget(self):
-        self.assertEqual(self.add(ROUTE_CODE + " FAG1-warrior-1-horde-18wxddd0Nr0Ul FAG1-mage-0-alliance-18wxddd0Nr0Ul"), (2, 1))
-        kept = L.eval("function() local out = {} for _, r in ipairs(FA.Gear.RoutesFor('warrior')) do out[#out + 1] = r.spec .. '/' .. r.side .. ':' .. #r.pieces end return table.concat(out, ' ') end")
-        self.assertEqual(kept(), "0/alliance:6 1/horde:1")
-        self.assertEqual(self.add("FAG1-warrior-0-alliance-18wxddd0Nr0Ul"), (1, 0))   # the same spec and side again replaces it
-        self.assertEqual(kept(), "0/alliance:1 1/horde:1")
-        self.assertTrue(L.eval("FA.Gear.Forget('warrior', 1, 'horde')"))
-        self.assertFalse(L.eval("FA.Gear.Forget('warrior', 1, 'horde')"))
-        self.assertEqual(kept(), "0/alliance:1")
-        self.assertEqual(L.eval("#FA.Gear.RoutesFor('mage')"), 1)
-
-    def test_the_spec_is_the_builds_heaviest_tree(self):
-        spec = L.eval("function(picks) return FA.Gear.BuildSpec({ picks = picks }) end")
-        self.assertEqual(spec("010101" + "1212"), 0)
-        self.assertEqual(spec("0101" + "121212" + "2b"), 1)
-        self.assertEqual(spec("2b2b2b"), 2)
-        self.assertIsNone(spec("0101" + "1212"))   # a tie
-        self.assertIsNone(spec(""))
-        self.assertIsNone(spec("zz"))
-        self.assertIsNone(L.eval("FA.Gear.BuildSpec(nil)"))
-        # the character's: the build it follows, or the one it chose
-        self.assertEqual(L.eval("function() return FA.Gear.Spec() end")(), (None, None))
-        L.run("FA.AddBuilds(assert(FA.Code.Read('FAT1-warrior-Fury-1212120101'))); FA.SetActive(1)")
-        self.assertEqual(L.eval("function() return FA.Gear.Spec() end")(), (1, "build"))
-        L.run("FA.Gear.SetSpec(2)")
-        self.assertEqual(L.eval("function() return FA.Gear.Spec() end")(), (2, "chosen"))
-        L.run("FA.Gear.SetSpec(nil)")
-        self.assertEqual(L.eval("function() return FA.Gear.Spec() end")(), (1, "build"))
-        self.assertEqual(L.eval("FA.Gear.SpecName(1)"), "Fury")
-        L.run("API = 'none'; FA.Talents.Forget()")
-        self.assertEqual(L.eval("FA.Gear.SpecName(1)"), "spec 2")
-        L.run("API = 'traits'; FA.Talents.Forget()")
-
-    def test_the_characters_route(self):
-        why = L.eval("function() local r, why = FA.Gear.Route(); return r and 'route' or why end")
-        L.run("FA.RouteData = { routes = {} }")   # a build with no shipped routes: only what's pasted
-        self.assertIn("No gear route for this class yet", why())
-        self.add(ROUTE_CODE)
-        self.assertIn("Pick a spec", why())
-        L.run("FA.Gear.SetSpec(1)")
-        self.assertIn("No Fury route for Alliance here yet", why())
-        L.run("FA.Gear.SetSpec(0)")
-        self.assertEqual(why(), "route")
-        L.run("FACTION = 'Horde'")
-        self.assertIn("No Arms route for Horde", why())
-        L.run("FACTION = nil")
-        self.assertIn("hasn't said which side", why())
-        self.assertEqual(L.eval("FA.Gear.Side()"), None)
-        L.run("FACTION = 'Horde'")
-        self.assertEqual(L.eval("FA.Gear.Side()"), "horde")
-
-    # ---- the routes the addon ships (Data/Routes.lua, written by tools/routes.py)
-    CLASSES = ("druid", "hunter", "mage", "paladin", "priest", "rogue", "shaman", "warlock", "warrior")
-
-    def test_the_shipped_table_has_every_route(self):
-        shipped = L.eval("function(cls, spec, side) local r = FA.Gear.Shipped(cls, spec, side); return r and #r.pieces or 0 end")
-        counts = [shipped(c, spec, side) for c in self.CLASSES for spec in range(3) for side in ("alliance", "horde")]
-        self.assertEqual(len(counts), 54)
-        self.assertTrue(all(1 <= n <= 80 for n in counts), counts)   # a route is 1 to 80 pieces, as the site's test has it
-        # a route with nothing else in the table: no fourth spec, no other side, no other class
-        for args in (("warrior", 3, "alliance"), ("warrior", 0, "neutral"), ("deathknight", 0, "horde")):
-            self.assertEqual(shipped(*args), 0)
-
-    def test_every_shipped_piece_is_in_the_shape_a_pasted_one_is(self):
-        bad = L.eval("""function(classes)
-          local bad, slots = {}, {}
-          for i, s in ipairs(FA.GearCode.SLOTS) do slots[s] = i end
-          for _, cls in ipairs(classes) do for spec = 0, 2 do for _, side in ipairs({ 'alliance', 'horde' }) do
-            local r = FA.Gear.Shipped(cls, spec, side)
-            local last = 0
-            if not (r.cls == cls and r.spec == spec and r.side == side) then bad[#bad + 1] = cls .. spec .. side end
-            for i, p in ipairs(r.pieces) do
-              local from, name = p.from, cls .. spec .. side .. '#' .. i
-              local ok = type(p.id) == 'number' and p.id > 0 and p.id == math.floor(p.id)
-                and type(p.level) == 'number' and p.level >= 1 and p.level <= 60 and p.level >= last
-                and slots[p.slot] ~= nil
-                and ((from[1] == 'drop' and #from == 3 and type(from[2]) == 'number' and type(from[3]) == 'number')
-                  or (from[1] == 'quest' and #from == 2 and type(from[2]) == 'number'))
-              if not ok then bad[#bad + 1] = name end
-              last = p.level
-            end
-          end end end
-          return table.concat(bad, ' ')
-        end""")(L.lua.table(*self.CLASSES))
-        self.assertEqual(bad, "")
-
-    def test_the_toc_loads_the_routes_before_gear(self):
-        with open(os.path.join(ROOT, "ForeverArmoury.toc")) as f:
-            files = [line.strip() for line in f if line.strip() and not line.startswith("#")]
-        self.assertIn("Data/Routes.lua", files)
-        self.assertLess(files.index("Data/Routes.lua"), files.index("Gear.lua"))
-        for name in files:
-            self.assertTrue(os.path.exists(os.path.join(ROOT, name)), name)
-
-    def test_the_shipped_slots_are_the_codes_slots(self):
-        # tools/routes.py numbers the slots as this list does, and Data/Routes.lua keeps the numbers
-        spec = importlib.util.spec_from_file_location("routes_tool", os.path.join(ROOT, "tools", "routes.py"))
-        tool = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tool)
-        self.assertEqual(list(tool.SLOTS), list(L.eval("FA.GearCode.SLOTS").values()))
-        self.assertEqual(list(tool.CLASSES), sorted(self.CLASSES))
-
-    def test_a_piece_is_expanded_as_the_site_has_it(self):
-        L.run("FA.RouteData = { routes = { warrior = { [0] = { alliance = { {271097,13,4,1,3065,3493}, {279895,14,15,2,96393}, {1,2,99,1,3,4}, {1,2,3,9,3} } } } } }")
-        got = L.eval("""function() local r = FA.Gear.Shipped('warrior', 0, 'alliance'); local out = {}
-          for _, p in ipairs(r.pieces) do out[#out + 1] = p.id .. ' ' .. p.level .. ' ' .. p.slot .. ' ' .. table.concat(p.from, ',') end
-          return table.concat(out, ' / ') end""")()
-        self.assertEqual(got, "271097 13 back drop,3065,3493 / 279895 14 mainhand quest,96393")   # a slot or a kind it doesn't know is left out
-        self.assertEqual(L.eval("FA.Gear.Shipped('warrior', 0, 'alliance') == FA.Gear.Shipped('warrior', 0, 'alliance')"), True)   # made once
-
-    def test_a_fresh_character_sees_the_shipped_route(self):
-        why = L.eval("function() local r, from = FA.Gear.Route(); return r and (#r.pieces .. ' ' .. from) or from end")
-        self.assertIn("Pick a spec", why())
-        L.run("FA.Gear.SetSpec(2)")
-        self.assertTrue(L.eval("FA.db.gear.warrior == nil or #FA.db.gear.warrior == 0"))   # nothing pasted
-        self.assertRegex(why(), r"^\d+ shipped$")
-        L.run("FACTION = 'Horde'")
-        self.assertRegex(why(), r"^\d+ shipped$")
-        # the spec a followed build points to
-        L.run("FA.Gear.SetSpec(nil); FA.AddBuilds(assert(FA.Code.Read('FAT1-warrior-Fury-1212120101'))); FA.SetActive(1)")
-        self.assertEqual(L.eval("function() local r = FA.Gear.Route(); return r.spec .. r.side end")(), "1horde")
-        # a class the addon ships none for, and none pasted, says so
-        L.run("FA.class = 'deathknight'")
-        self.assertIn("No gear route for this class yet", why())
-        L.run("FA.class = 'warrior'")
-
-    def test_a_pasted_route_wins_over_the_shipped_one(self):
-        lookup = L.eval("function(spec) local r, from = FA.Gear.Lookup('warrior', spec, 'alliance'); return from, r and #r.pieces end")
-        shipped = lookup(0)
-        self.assertEqual(shipped[0], "shipped")
-        n = shipped[1]
-        self.add(ROUTE_CODE)   # Arms, Alliance, six pieces
-        self.assertEqual(tuple(lookup(0)), ("pasted", 6))
-        self.assertEqual(lookup(1)[0], "shipped")   # other specs and sides stay the shipped ones
-        L.run("FA.Gear.SetSpec(0)")
-        self.assertEqual(L.eval("function() local r, from = FA.Gear.Route(); return from, #r.pieces end")(), ("pasted", 6))
-        L.run("FACTION = 'Horde'")
-        self.assertEqual(L.eval("function() local r, from = FA.Gear.Route(); return from end")(), "shipped")
-        # forgetting the pasted one brings the shipped one back
-        L.run("FACTION = 'Alliance'")
-        self.assertTrue(L.eval("FA.Gear.Forget('warrior', 0, 'alliance')"))
-        self.assertEqual(tuple(lookup(0)), ("shipped", n))
-
-    def test_owned_is_what_is_worn_and_carried(self):
-        L.run("EQUIPPED = { [1] = 6686, [16] = 6687 }; BAGS = { [0] = { 1156, nil, 7003 }, [3] = { [16] = 2262 } }")
-        owned = L.eval("function() local out = {} for id in pairs(FA.Gear.Owned()) do out[#out + 1] = id end table.sort(out) return table.concat(out, ' ') end")
-        self.assertEqual(owned(), "1156 2262 6686 6687 7003")
-        L.run("EQUIPPED, BAGS = {}, {}")
-        self.assertEqual(owned(), "")
-
-    # A made-up route: two one-handers and a shield, then a two-hander at 20 that puts the shield away, a second shield at
-    # 23, and a head piece at 30
-    PLAN = [(11, 10, "mainhand", ("quest", 1)), (12, 12, "offhand", ("drop", 36, 2747)), (13, 15, "mainhand", ("drop", 36, 2745)),
-            (14, 20, "mainhand", ("quest", 2)), (15, 23, "offhand", ("quest", 3)), (16, 30, "head", ("drop", 43, 585))]
-
-    def plan(self, level):
-        return L.eval("function(route, level) local p = FA.Gear.Plan(route, level); local out = { worn = p.worn, had = p.had, get = {}, coming = {}, slots = {} } "
-                      "for i, x in ipairs(p.get) do out.get[i] = x.id end for i, x in ipairs(p.coming) do out.coming[i] = x.id end "
-                      "for slot, s in pairs(p.slots) do if s.now or s.next then out.slots[slot] = (s.now and s.now.id or '-') .. '/' .. (s.next and s.next.id or '-') .. (s.had and ' had' or '') end end return out end")(
-            L.eval(lua_route(self.PLAN)), level)
-
-    def slots(self, p):
-        return dict(p.slots.items())
-
-    def test_next_pieces_at_a_level(self):
-        L.run("ITEMS = { [14] = { 'Big Axe', 'INVTYPE_2HWEAPON' }, [11] = { 'Sword', 'INVTYPE_WEAPON' } }")
-        p = self.plan(9)
-        self.assertEqual((p.worn, p.had, list(p.get.values()), list(p.coming.values())), (0, 0, [], [11, 12, 13, 14, 15, 16]))
-        self.assertEqual(self.slots(p), {"mainhand": "-/11", "offhand": "-/12", "head": "-/16"})
-        p = self.plan(12)
-        self.assertEqual(self.slots(p), {"mainhand": "11/13", "offhand": "12/15", "head": "-/16"})
-        self.assertEqual((list(p.get.values()), list(p.coming.values()), p.worn), ([11, 12], [13, 14, 15, 16], 2))
-        p = self.plan(15)
-        self.assertEqual(self.slots(p)["mainhand"], "13/14")
-        # the two-hander at 20 puts the shield away, until the next shield at 23
-        p = self.plan(21)
-        self.assertEqual(self.slots(p), {"mainhand": "14/-", "offhand": "-/15", "head": "-/16"})
-        self.assertEqual((list(p.get.values()), p.worn), ([14], 1))
-        p = self.plan(23)
-        self.assertEqual(self.slots(p), {"mainhand": "14/-", "offhand": "15/-", "head": "-/16"})
-        p = self.plan(60)
-        self.assertEqual(self.slots(p), {"mainhand": "14/-", "offhand": "15/-", "head": "16/-"})
-        self.assertEqual((list(p.get.values()), list(p.coming.values())), ([14, 15, 16], []))
-        # a main hand the game hasn't loaded yet counts as one-handed, so the shield shows
-        L.run("ITEMS = {}")
-        self.assertEqual(self.slots(self.plan(21))["offhand"], "12/15")
-
-    def test_had_is_worn_or_carried(self):
-        L.run("ITEMS = { [14] = { 'Big Axe', 'INVTYPE_2HWEAPON' } }; EQUIPPED = { [16] = 14 }; BAGS = { [0] = { 16 } }")
-        p = self.plan(60)
-        self.assertEqual(self.slots(p), {"mainhand": "14/- had", "offhand": "15/-", "head": "16/- had"})
-        self.assertEqual((p.worn, p.had, list(p.get.values())), (3, 2, [15]))
-        # the sets can be given, as the panel's tests do
-        given = L.eval("function(route) local p = FA.Gear.Plan(route, 60, { [15] = true }, function() return false end); return p.had, p.slots.offhand.had, p.slots.mainhand.had end")(L.eval(lua_route(self.PLAN)))
-        self.assertEqual(given, (1, True, False))
-
-    def test_where_a_piece_comes_from(self):
-        text = L.eval("function(p, names) return FA.Gear.SourceText(p, names) end")
-        drop = L.eval("{ from = { 'drop', 36, 2747 } }")
-        quest = L.eval("{ from = { 'quest', 1275 } }")
-        names = L.eval("{ dungeon = function(id) return id == 36 and 'Deadmines' or nil end, npc = function(id) return id == 2747 and 'Edwin VanCleef' or nil end, quest = function(id) return 'The Defias Brotherhood' end }")
-        self.assertEqual(text(drop, names), "Deadmines: Edwin VanCleef")
-        self.assertEqual(text(quest, names), "Quest: The Defias Brotherhood")
-        self.assertEqual(text(L.eval("{ from = { 'drop', 3065, 3493 } }"), names), "dungeon 3065: NPC 3493")
-        # without the game's names (none of its lookups here), the ids
-        self.assertEqual(text(drop, None), "dungeon 36: NPC 2747")
-        self.assertEqual(text(quest, None), "Quest: #1275")
-        self.assertEqual(text(L.eval("{ from = { 'vendor', 1 } }"), None), "?")
-
-
 UI_STUB = r"""
 -- Any frame: every method answers a new frame, except the few whose answers get used as numbers, text or flags. What the
 -- addon sets is kept for the tests to read: text, shown, size, alpha, vertex colour, texture, anchors, scripts, and the
@@ -1993,9 +1662,9 @@ def lua_table(d):
     return "{ " + ", ".join('["%s"] = %d' % (k, v) for k, v in d.items()) + " }"
 
 
-SAMPLE = "FAL1-70425-Gatherer%27s%20Path-150000000051000000030001000"   # forever-armoury PR 1585, byte for byte
+SAMPLE = "FAL1-71427-Gatherer%27s%20Path-150000000051000000030001000"   # forever-armoury PR 1585, byte for byte
 SAMPLE_RANKS = "150000000051000000030001000"
-SAMPLE_2 = "FAL1-70425-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
+SAMPLE_2 = "FAL1-71427-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
 GATHERER = {"Master Chef": 1, "Working Overtime": 5, "Well Rested": 5, "Talented": 1, "Gourmand": 3, "The Quick and the Dead": 1}
 
 
@@ -2028,7 +1697,7 @@ class LegacyCode(unittest.TestCase):
         return L.eval("function(name, ranks, build) return FA.LegacyCode.Write({ { name = name, ranks = ranks } }, build) end")(name, ranks, build)
 
     def test_the_sites_sample_reads_and_writes_byte_for_byte(self):
-        self.assertEqual(self.plans(SAMPLE), (["Gatherer's Path|" + SAMPLE_RANKS + "|70425"], ""))
+        self.assertEqual(self.plans(SAMPLE), (["Gatherer's Path|" + SAMPLE_RANKS + "|71427"], ""))
         self.assertEqual(self.write("Gatherer's Path"), SAMPLE)
         write = L.eval("function(t) return FA.LegacyCode.Write(assert(FA.LegacyCode.Read(t))) end")
         self.assertEqual(write(SAMPLE), SAMPLE)
@@ -2036,20 +1705,20 @@ class LegacyCode(unittest.TestCase):
     def test_round_trips_names_and_an_empty_plan(self):
         for name in ["Gatherer's Path", "", "Mage's build, 31/0/20!", "Ünïcödé 🙂 名前", "a" * 40, "50% crit", "-leading-dashes-", "dots.in.name", "  Two   words "]:
             code = self.write(name)
-            self.assertRegex(code, r"^FAL1-70425-[A-Za-z0-9%]*-[0-9a-z]{27}$", name)
-            self.assertEqual(self.plans(code), (["%s|%s|70425" % (" ".join(name.split()), SAMPLE_RANKS)], ""), name)
+            self.assertRegex(code, r"^FAL1-71427-[A-Za-z0-9%]*-[0-9a-z]{27}$", name)
+            self.assertEqual(self.plans(code), (["%s|%s|71427" % (" ".join(name.split()), SAMPLE_RANKS)], ""), name)
         empty = "0" * 27
-        self.assertEqual(self.write("", empty), "FAL1-70425--" + empty)
-        self.assertEqual(self.plans("FAL1-70425--" + empty), (["|" + empty + "|70425"], ""))
+        self.assertEqual(self.write("", empty), "FAL1-71427--" + empty)
+        self.assertEqual(self.plans("FAL1-71427--" + empty), (["|" + empty + "|71427"], ""))
         # every character a chat would format comes out as %XX, and a name with spaces keeps one
         code = self.write("*bold* _it_ ||spoil|| `c` [a](b) https://a.b/c é 🙂")
-        self.assertRegex(code, r"^FAL1-70425-[A-Za-z0-9%]*-[0-9a-z]{27}$")
+        self.assertRegex(code, r"^FAL1-71427-[A-Za-z0-9%]*-[0-9a-z]{27}$")
 
     def test_write_with_a_build(self):
         self.assertEqual(self.write("A", SAMPLE_RANKS, 70001), "FAL1-70001-A-" + SAMPLE_RANKS)
         self.assertEqual(self.plans("FAL1-70001-A-" + SAMPLE_RANKS)[0], ["A|" + SAMPLE_RANKS + "|70001"])
         write = L.eval("function(a, b) return FA.LegacyCode.Write({ { name = 'A', ranks = a }, { name = 'B', ranks = b } }) end")
-        self.assertEqual(write(SAMPLE_RANKS, "0" * 27), "FAL1-70425-A-" + SAMPLE_RANKS + ".B-" + "0" * 27)
+        self.assertEqual(write(SAMPLE_RANKS, "0" * 27), "FAL1-71427-A-" + SAMPLE_RANKS + ".B-" + "0" * 27)
 
     def test_the_writer_refuses_ranks_without_the_shape(self):
         for bad in ["", "0" * 26, "0" * 28, "A" * 27, "0" * 26 + "-", "0" * 26 + "%"]:
@@ -2058,24 +1727,24 @@ class LegacyCode(unittest.TestCase):
             self.assertIn("doesn't have 27 ranks", why)
 
     def test_a_long_name_is_cut_to_40_characters_with_a_note(self):
-        got, notes = self.plans("FAL1-70425-" + "a" * 50 + "-" + SAMPLE_RANKS)
-        self.assertEqual(got, ["a" * 40 + "|" + SAMPLE_RANKS + "|70425"])
+        got, notes = self.plans("FAL1-71427-" + "a" * 50 + "-" + SAMPLE_RANKS)
+        self.assertEqual(got, ["a" * 40 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(notes, "The name of plan 1 was cut to 40 characters.")
-        self.assertEqual(self.plans("FAL1-70425-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|70425"])
-        self.assertEqual(self.plans("FAL1-70425-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
-        self.assertEqual(self.write("a" * 60), "FAL1-70425-" + "a" * 40 + "-" + SAMPLE_RANKS)
+        self.assertEqual(self.plans("FAL1-71427-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|71427"])
+        self.assertEqual(self.plans("FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
+        self.assertEqual(self.write("a" * 60), "FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)
 
     def test_a_paste_around_the_code(self):
         for pasted in [SAMPLE, "  " + SAMPLE + "\n", "`" + SAMPLE + "`", "here: " + SAMPLE + ". Enjoy!", "<" + SAMPLE + ">", "\"" + SAMPLE + "\"",
                        "Plan\n" + SAMPLE + "\nthanks", "**" + SAMPLE + "**", "here it is - " + SAMPLE + "-", SAMPLE + ".-.-"]:
-            self.assertEqual(self.plans(pasted)[0], ["Gatherer's Path|" + SAMPLE_RANKS + "|70425"], pasted)
+            self.assertEqual(self.plans(pasted)[0], ["Gatherer's Path|" + SAMPLE_RANKS + "|71427"], pasted)
 
     def test_several_plans_in_one_code_or_in_a_paste(self):
         fisher = "0000" + "5" + "0" * 22
-        one = "FAL1-70425-Gatherer%27s%20Path-" + SAMPLE_RANKS + ".Fisher-" + fisher + "." + "-" + "0" * 27
-        self.assertEqual(self.plans(one)[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS, "Fisher|%s|70425" % fisher, "|%s|70425" % ("0" * 27)])
+        one = "FAL1-71427-Gatherer%27s%20Path-" + SAMPLE_RANKS + ".Fisher-" + fisher + "." + "-" + "0" * 27
+        self.assertEqual(self.plans(one)[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS, "Fisher|%s|71427" % fisher, "|%s|71427" % ("0" * 27)])
         two = SAMPLE + " and\n" + "FAL1-70001-Fisher-" + fisher
-        self.assertEqual(self.plans(two)[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS, "Fisher|%s|70001" % fisher])
+        self.assertEqual(self.plans(two)[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS, "Fisher|%s|70001" % fisher])
 
     def test_a_code_from_another_build_reads_and_carries_its_build(self):
         # the ranks of another build can't be checked against this one's perks
@@ -2084,12 +1753,12 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(self.plans("FAL1-12345678-Old-" + SAMPLE_RANKS)[0], ["Old|%s|12345678" % SAMPLE_RANKS])
 
     def test_a_rank_past_what_its_perk_takes_is_refused_for_the_build_the_addon_knows(self):
-        err = self.error("FAL1-70425-Over-" + "6" + "0" * 26)
+        err = self.error("FAL1-71427-Over-" + "6" + "0" * 26)
         self.assertEqual(err, "Plan 1 of that code has more ranks of Master Chef than the perk takes (5). Copy the whole code again.")
         # Bartering (the third) takes 2; the most of every perk is fine
-        self.assertIn("Bartering", self.error("FAL1-70425-Over-00" + "3" + "0" * 24))
+        self.assertIn("Bartering", self.error("FAL1-71427-Over-00" + "3" + "0" * 24))
         full = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = string.format('%d', p.max) end return table.concat(out) end")()
-        self.assertEqual(self.plans("FAL1-70425-Full-" + full)[0], ["Full|%s|70425" % full])
+        self.assertEqual(self.plans("FAL1-71427-Full-" + full)[0], ["Full|%s|71427" % full])
 
     def test_errors_say_why(self):
         say = self.error
@@ -2099,23 +1768,23 @@ class LegacyCode(unittest.TestCase):
         self.assertIn("isn't a Legacy plan code", say("https://foreverarmoury.app/legacy/" + SAMPLE_RANKS))
         self.assertIn("isn't a Legacy plan code", say("FAT3-70170-warrior-Arms-0a-0"))
         self.assertIn("isn't a Legacy plan code", say("FAL-Gatherer-" + SAMPLE_RANKS))
-        self.assertIn("isn't a Legacy plan code", say("FAL0-70425--" + SAMPLE_RANKS))
-        self.assertIn("newer version", say("FAL2-70425--" + SAMPLE_RANKS))
-        self.assertIn("newer version", say("FAL999-70425--" + SAMPLE_RANKS))
-        for bad in ["FAL1-", "FAL1-70425", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
-                    "FAL1-70425-Gatherer", "FAL1-70425-" + SAMPLE_RANKS]:
+        self.assertIn("isn't a Legacy plan code", say("FAL0-71427--" + SAMPLE_RANKS))
+        self.assertIn("newer version", say("FAL2-71427--" + SAMPLE_RANKS))
+        self.assertIn("newer version", say("FAL999-71427--" + SAMPLE_RANKS))
+        for bad in ["FAL1-", "FAL1-71427", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
+                    "FAL1-71427-Gatherer", "FAL1-71427-" + SAMPLE_RANKS]:
             self.assertRegex(say(bad), r"doesn't read.*cut off", bad)
         whole = SAMPLE
         self.assertRegex(say(whole[:-1]), r"Plan 1 .* doesn't read.*cut off")          # one rank short
         self.assertRegex(say(whole[:-12]), r"Plan 1 .* doesn't read")                  # cut off in the ranks
         self.assertRegex(say(whole[:whole.index("-", 6) + 4]), r"doesn't read")        # cut off in the name
         self.assertRegex(say(whole + "0"), r"Plan 1 .* doesn't read")                  # one rank too many
-        self.assertRegex(say("FAL1-70425-Gatherer-" + SAMPLE_RANKS.upper().replace("0", "Z")), r"Plan 1 .* doesn't read")
+        self.assertRegex(say("FAL1-71427-Gatherer-" + SAMPLE_RANKS.upper().replace("0", "Z")), r"Plan 1 .* doesn't read")
         self.assertRegex(say(whole + ".Fisher"), r"Plan 2 .* doesn't read")
         self.assertRegex(say(whole + ".Fisher-" + SAMPLE_RANKS + "0"), r"Plan 2 .* doesn't read")
         self.assertRegex(say(whole + "..Fisher-" + SAMPLE_RANKS), r"Plan 2 .* doesn't read")
         for bad in ["Gath%2", "Ga%ZZth", "%FF%FE", "%C3"]:
-            self.assertRegex(say("FAL1-70425-" + bad + "-" + SAMPLE_RANKS), r"name of plan 1 .* cut off", bad)
+            self.assertRegex(say("FAL1-71427-" + bad + "-" + SAMPLE_RANKS), r"name of plan 1 .* cut off", bad)
         # a good plan after a bad one in a paste doesn't hide it
         self.assertRegex(say(whole[:-1] + " " + whole), r"Plan 1 .* doesn't read")
 
@@ -2146,8 +1815,8 @@ class LegacyCode(unittest.TestCase):
                 except locale.Error:
                     continue
                 tried.append(name)
-                self.assertEqual(self.write("Ünï 名"), "FAL1-70425-%C3%9Cn%C3%AF%20%E5%90%8D-" + SAMPLE_RANKS, name)
-                self.assertEqual(self.plans(SAMPLE + "—and more")[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS], name)
+                self.assertEqual(self.write("Ünï 名"), "FAL1-71427-%C3%9Cn%C3%AF%20%E5%90%8D-" + SAMPLE_RANKS, name)
+                self.assertEqual(self.plans(SAMPLE + "—and more")[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS], name)
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
@@ -2159,7 +1828,7 @@ class Legacy(unittest.TestCase):
     def setUp(self):
         L.run("RESET('traits'); LEGACY_ON = true")
 
-    def steps(self, byName, build=70425):
+    def steps(self, byName, build=71427):
         """The steps Progress lists for a plan, a line each: tree, perk and the rank it makes."""
         return L.eval("""function(build)
           local p, why = FA.Legacy.Progress({ name = 'P', ranks = LPLAN(%s), build = build })
@@ -2169,7 +1838,7 @@ class Legacy(unittest.TestCase):
           return table.concat(out, '\\n'), p.over, #p.blocked
         end""" % lua_table(byName))(build)
 
-    def apply(self, byName, build=70425):
+    def apply(self, byName, build=71427):
         return L.eval("function(build) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = build }) end" % lua_table(byName))(build)
 
     def log(self):
@@ -2181,8 +1850,8 @@ class Legacy(unittest.TestCase):
 
     # ---- the perks
     def test_the_table_is_of_the_sites_build_and_order(self):
-        self.assertEqual(L.eval("FA.Legacy.BUILD"), 70425)
-        self.assertEqual(L.eval("FA.Legacy.CLIENT"), "1.60.1.70425")
+        self.assertEqual(L.eval("FA.Legacy.BUILD"), 71427)
+        self.assertEqual(L.eval("FA.Legacy.CLIENT"), "1.60.1.71427")
         self.assertEqual(L.eval("#FA.Legacy.PERKS"), 27)
         names = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = p.name end return out end")()
         at = lambda i: names[i]
@@ -2209,7 +1878,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual((icons[1], icons[2], icons[12], icons[27]), ("achievement_profession_chefhat", "inv_misc_pocketwatch_03", "ability_marksmanship", "inv_scroll_03"))
         self.assertEqual([t.short for t in L.eval("FA.Legacy.TREES").values()], ["Prof", "Adv", "Res"])
 
-    def order(self, byName, build=70425):
+    def order(self, byName, build=71427):
         return L.eval("""function(build)
           local out = {}
           for i, s in ipairs(FA.Legacy.Order({ name = 'P', ranks = LPLAN(%s), build = build })) do out[i] = s.tree.name:sub(1, 3) .. ' ' .. s.name .. ' ' .. s.rank end
@@ -2241,7 +1910,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual(self.account(), GATHERER)
 
     def apply_limit(self, byName, limit):
-        return L.eval("function(limit) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = 70425 }, limit) end" % lua_table(byName))(limit)
+        return L.eval("function(limit) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = 71427 }, limit) end" % lua_table(byName))(limit)
 
     def test_a_refused_single_rank_rolls_back_its_tree(self):
         L.run("LREFUSE = 110290")
@@ -2268,16 +1937,16 @@ class Legacy(unittest.TestCase):
 
     # ---- the plans kept for the account
     def test_plans_are_kept_for_the_account_and_one_is_followed(self):
-        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ ['Working Overtime'] = 5 }), build = 70425 }, { name = 'B', ranks = LPLAN({}), build = 70001 } })")
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ ['Working Overtime'] = 5 }), build = 71427 }, { name = 'B', ranks = LPLAN({}), build = 70001 } })")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 2)
         self.assertEqual(L.eval("FA.Legacy.Plans()[1].id"), 1)
         L.run("FA.Legacy.SetActive(2)")
         self.assertEqual(L.eval("FA.Legacy.Active().name"), "B")
         # pasting a plan again as the site has it now updates its build and keeps its id, and the follow
-        L.run("FA.Legacy.Add({ { name = 'B', ranks = LPLAN({}), build = 70425 } })")
-        self.assertEqual((L.eval("#FA.Legacy.Plans()"), L.eval("FA.Legacy.Active().build"), L.eval("FA.Legacy.Active().id")), (2, 70425, 2))
+        L.run("FA.Legacy.Add({ { name = 'B', ranks = LPLAN({}), build = 71427 } })")
+        self.assertEqual((L.eval("#FA.Legacy.Plans()"), L.eval("FA.Legacy.Active().build"), L.eval("FA.Legacy.Active().id")), (2, 71427, 2))
         # the same ranks under another name is another plan
-        L.run("FA.Legacy.Add({ { name = 'C', ranks = LPLAN({}), build = 70425 } })")
+        L.run("FA.Legacy.Add({ { name = 'C', ranks = LPLAN({}), build = 71427 } })")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 3)
         self.assertTrue(L.eval("FA.Legacy.Forget(2)"))
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
@@ -2285,20 +1954,20 @@ class Legacy(unittest.TestCase):
         self.assertEqual(L.eval("FA.Legacy.Plans()[2].name"), "C")
 
     def test_plans_are_account_wide_not_a_classes(self):
-        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 70425 } }); FA.class = 'mage'")
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 71427 } }); FA.class = 'mage'")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 1)
         L.run("FA.class = 'warrior'")
 
     def test_saved_plans_that_are_damaged_are_dropped_or_repaired_at_load(self):
         ranks = SAMPLE_RANKS
         L.run("""FA.db.legacy = {
-          'junk', { name = 'Short', ranks = '0101', build = 70425 }, { name = 'Caps', ranks = '%s', build = 70425 },
-          { name = 5, ranks = '%s', build = 'x', id = 4 }, { name = 'Dup', ranks = '%s', build = 70001, id = 4 }, { name = 'Fine', ranks = '%s', build = 70425, id = 9 } }
+          'junk', { name = 'Short', ranks = '0101', build = 71427 }, { name = 'Caps', ranks = '%s', build = 71427 },
+          { name = 5, ranks = '%s', build = 'x', id = 4 }, { name = 'Dup', ranks = '%s', build = 70001, id = 4 }, { name = 'Fine', ranks = '%s', build = 71427, id = 9 } }
           FA.db.legacyFollow = 9; FA.db.nextId = 2""" % ("A" * 27, ranks, ranks, ranks))
         dropped, repaired = L.eval("function() return FA.Legacy.Repair() end")()
         self.assertEqual((dropped, repaired), (3, 2))
         names = [(p.name, p.build) for p in L.eval("FA.db.legacy").values()]
-        self.assertEqual(names, [("", 0), ("Dup", 70001), ("Fine", 70425)])
+        self.assertEqual(names, [("", 0), ("Dup", 70001), ("Fine", 71427)])
         ids = [p.id for p in L.eval("FA.db.legacy").values()]
         self.assertEqual(len(set(ids)), 3)
         self.assertGreater(L.eval("FA.db.nextId"), max(ids))
@@ -2306,15 +1975,15 @@ class Legacy(unittest.TestCase):
         L.run("FA.db.legacyFollow = 777; FA.Legacy.Repair()")
         self.assertIsNone(L.eval("FA.db.legacyFollow"))
         # at load, FA.Init says so
-        L.run("PRINTED = ''; ForeverArmouryDB = { legacy = { 'junk', { name = 'A', ranks = '%s', build = 70425 } } }; FA.Init()" % ranks)
+        L.run("PRINTED = ''; ForeverArmouryDB = { legacy = { 'junk', { name = 'A', ranks = '%s', build = 71427 } } }; FA.Init()" % ranks)
         self.assertIn("Your saved Legacy plans were damaged: dropped 1 saved Legacy plan it couldn't read, and repaired 1 saved Legacy plan with a missing name, build or id.", L.eval("PRINTED"))
         L.run("ForeverArmouryDB = { legacy = 5 }; FA.Init()")
         self.assertEqual(L.eval("#FA.db.legacy"), 0)
 
     def test_export_gives_a_code_a_build(self):
         self.assertIsNone(L.eval("FA.Legacy.Export()"))
-        L.run("""FA.Legacy.Add({ { name = "Gatherer's Path", ranks = '%s', build = 70425 }, { name = 'Old', ranks = LPLAN({}), build = 70001 },
-          { name = 'Second', ranks = LPLAN({ Gourmand = 1 }), build = 70425 } })""" % SAMPLE_RANKS)
+        L.run("""FA.Legacy.Add({ { name = "Gatherer's Path", ranks = '%s', build = 71427 }, { name = 'Old', ranks = LPLAN({}), build = 70001 },
+          { name = 'Second', ranks = LPLAN({ Gourmand = 1 }), build = 71427 } })""" % SAMPLE_RANKS)
         lines = L.eval("FA.Legacy.Export()").split("\n")
         self.assertEqual(lines, [SAMPLE + ".Second-" + "0" * 19 + "1" + "0" * 7, "FAL1-70001-Old-" + "0" * 27])
         # and it reads back as the plans that were kept
@@ -2330,7 +1999,7 @@ class Legacy(unittest.TestCase):
                           "Adv Well Rested 1", "Adv Well Rested 2", "Adv Well Rested 3", "Adv Well Rested 4", "Adv Well Rested 5", "Adv Talented 1",                            # and Talented a full Well Rested
                           "Res Gourmand 1", "Res Gourmand 2", "Res Gourmand 3", "Res The Quick and the Dead 1"])
         self.assertEqual((over, blocked), (0, 0))
-        p = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Working Overtime'] = 5 }), build = 70425 })
+        p = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Working Overtime'] = 5 }), build = 71427 })
           return p.wanted, p.had, p.spent, p.perks[1].want, p.perks[2].want, p.perks[2].have end""")()
         self.assertEqual(p, (6, 0, 0, 1, 5, 0))
 
@@ -2365,24 +2034,32 @@ class Legacy(unittest.TestCase):
 
     def test_a_plan_that_cant_be_bought_as_it_stands_says_so(self):
         # Master Chef wants 5 points on the tree first, which the plan doesn't give; Talented wants a full Well Rested
-        blocked = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Talented'] = 1, ['Well Rested'] = 2 }), build = 70425 })
+        blocked = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Talented'] = 1, ['Well Rested'] = 2 }), build = 71427 })
           local out = {} for i, b in ipairs(p.blocked) do out[i] = FA.Legacy.PERKS[b.perk].name .. ': ' .. b.why end
           return table.concat(out, '|'), #p.steps end""")()
         self.assertEqual(blocked, ("Master Chef: the plan has too few points in Professions before it|Talented: the plan doesn't fill Well Rested first", 2))
         # a perk the game doesn't sell yet (one of the Unknown ones)
         ranks = "0" * 6 + "1" + "0" * 20
-        blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 70425 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
+        blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 71427 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
         self.assertEqual(blocked, (113508, "the game doesn't sell it yet", 0))
 
     def test_a_plan_from_another_build_is_shown_and_never_followed(self):
         steps, why = self.steps(GATHERER, 70001)
         self.assertIsNone(steps)
         self.assertIn("client build 70001", why)
-        self.assertIn("70425", why)
+        self.assertIn("71427", why)
         _, why = self.steps(GATHERER, 0)
         self.assertIn("client build unknown", why)
         self.assertTrue(L.eval("FA.Legacy.Differs({ build = 70001 })"))
         self.assertFalse(L.eval("FA.Legacy.Differs({ build = 70425 })"))
+        # the site's build moves with every refresh of the game's data, and the perks stayed as they were: a plan from
+        # any build that had this table is the same plan (a new code from the site said it was another's)
+        self.assertFalse(L.eval("FA.Legacy.Differs({ build = 71427 })"))
+        self.assertFalse(L.eval("FA.Legacy.Differs({ build = 70755 })"))
+        self.assertTrue(L.eval("FA.Legacy.Differs({ build = 71428 })"))   # one the addon hasn't seen is not taken on trust
+        self.assertTrue(L.eval("FA.Legacy.SAME[FA.Legacy.BUILD]"))
+        for build in (70425, 70755, 71427):
+            self.assertIsNotNone(self.steps(GATHERER, build)[0], build)   # and Apply has steps for it, not a refusal
         ok, said = self.apply(GATHERER, 70001)
         self.assertFalse(ok)
         self.assertIn("70001", said)
@@ -2410,7 +2087,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual(L.eval("function() local a, c = FA.Legacy.Points(); return a == nil and c == nil end")(), True)
 
     def plan_size(self, byName=GATHERER):
-        return L.eval("function() local list, p, held = FA.Legacy.Plan({ ranks = LPLAN(%s), build = 70425 }); return list and #list, list and held, (not list) and p or nil end" % lua_table(byName))()
+        return L.eval("function() local list, p, held = FA.Legacy.Plan({ ranks = LPLAN(%s), build = 71427 }); return list and #list, list and held, (not list) and p or nil end" % lua_table(byName))()
 
     def test_the_points_available_stop_the_list(self):
         self.assertEqual(self.plan_size(), (16, 0, None))
@@ -2583,25 +2260,25 @@ class Legacy(unittest.TestCase):
 
 
 class UI(unittest.TestCase):
-    """TalentUI.lua and GearUI.lua run against a mock of the frame API: every path draws without a Lua error."""
+    """TalentUI.lua and LegacyUI.lua run against a mock of the frame API: every path draws without a Lua error."""
 
     @classmethod
     def setUpClass(cls):
         L.run("RESET('traits')")
         L.run(UI_STUB)
-        for name in ("Strip.lua", "TalentUI.lua", "GearUI.lua", "LegacyUI.lua"):
+        for name in ("Strip.lua", "TalentUI.lua", "LegacyUI.lua"):
             L.run("""
               local f = assert(io.open(ROOT .. '/%s', 'rb')); local src = f:read('*a'); f:close()
               assert((loadstring or load)(src, '@%s'))('ForeverArmoury', FA)
             """ % (name, name))
-        L.run("FA.HookTalentFrame(); FA.HookCharacterFrame(); FA.HookLegacyFrame(); FA.SetupOptions()")
+        L.run("FA.HookTalentFrame(); FA.HookLegacyFrame(); FA.SetupOptions()")
 
     TALL = 76 + 63 * 16   # a strip of 16 slots at 44 px: header and footer, then 16 times the pitch
 
     def setUp(self):
         L.run("TALL = %d" % self.TALL)
         L.run("RESET('traits'); POPUPS = {}; LIT = nil; LSHOWN_TREE = 1187; LegacySystemFrame:Show(); ForeverArmouryTalentStrip.GetHeight = function() return TALL end; ForeverArmouryLegacyStrip.GetHeight = function() return TALL end; FA.Refresh(); FA.RefreshLegacy()")   # TALL: a window that holds the small builds and the 16-rank plan whole; the refresh puts out what a test left lit
-        L.run("for _, t in ipairs({ ShoppingTooltip1, ShoppingTooltip2 }) do t:Hide(); t:ClearAllPoints(); t.GetLeft = nil end; ForeverArmouryGearPanel.GetRight = nil; SIDE = 'left'")
+        L.run("for _, t in ipairs({ ShoppingTooltip1, ShoppingTooltip2 }) do t:Hide(); t:ClearAllPoints(); t.GetLeft = nil end; SIDE = 'left'")
 
     def panel(self, key):
         return L.eval("function(k) local p = ForeverArmouryTalentPanel; if k == 'status' then return p.status.text end "
@@ -3739,15 +3416,13 @@ class UI(unittest.TestCase):
         self.assertTrue(L.eval("ForeverArmouryTalentPanel.shown"))
 
     def test_slash_commands_run(self):
-        for cmd in ["", "help", "list", "export", "import", "apply", "plan off", "plan on", "gear", "gear off", "gear", "gear on", "options", "debug"]:
+        for cmd in ["", "help", "list", "export", "import", "apply", "plan off", "plan on", "legacy off", "legacy", "legacy on", "options", "debug"]:
             L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")(cmd)
-        self.assertIn("Leveling gear off.", L.eval("PRINTED"))
-        self.assertIn("The leveling gear part is off.", L.eval("PRINTED"))
-        self.assertEqual(L.eval("TOGGLED"), 1)   # the second /fa gear found the part off
+        self.assertIn("Legacy plans off.", L.eval("PRINTED"))
+        self.assertIn("The Legacy plans part is off.", L.eval("PRINTED"))
 
     # ---- the button on each window (forever-armoury#1604)
     BUTTONS_OF = {"plan": ("ForeverArmouryPlanButton", "ForeverArmouryTalentPanel", "PlayerSpellsFrame"),
-                  "gear": ("ForeverArmouryGearButton", "ForeverArmouryGearPanel", "CharacterFrame"),
                   "legacy": ("ForeverArmouryLegacyButton", "ForeverArmouryLegacyPanel", "LegacySystemFrame")}
 
     def press(self, key):
@@ -3765,8 +3440,6 @@ class UI(unittest.TestCase):
         # left of the window's own close button, from its field or from its global, else at the window's top right
         self.assertEqual(L.eval("PlayerSpellsFrame.CloseButton == ForeverArmouryPlanButton.points[1][2] and ForeverArmouryPlanButton.points[1][3]"), "LEFT")
         self.assertEqual(L.eval("ForeverArmouryPlanButton.points[1][1]"), "RIGHT")
-        self.assertEqual(L.eval("CharacterFrameCloseButton == ForeverArmouryGearButton.points[1][2] and ForeverArmouryGearButton.points[1][3]"), "LEFT")
-        self.assertEqual(L.eval("ForeverArmouryGearButton.points[1][1]"), "RIGHT")
         self.assertEqual(L.eval("ForeverArmouryLegacyButton.points[1][1]"), "TOPRIGHT")
         self.assertEqual(L.eval("ForeverArmouryLegacyButton.points[1][2] == LegacySystemFrame"), True)
         # drawn at the close button's frame level, the window's plus a margin without one
@@ -3774,9 +3447,9 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("ForeverArmouryLegacyButton.level"), 11)
 
     def test_a_button_is_made_once_per_window(self):
-        before = L.eval("ForeverArmouryGearButton")
-        L.run("FA.WindowButton('gear', CharacterFrame)")
-        self.assertTrue(L.eval("function(b) return ForeverArmouryGearButton == b end")(before))
+        before = L.eval("ForeverArmouryPlanButton")
+        L.run("FA.WindowButton('plan', PlayerSpellsFrame)")
+        self.assertTrue(L.eval("function(b) return ForeverArmouryPlanButton == b end")(before))
 
     def test_a_click_puts_the_panel_away_and_brings_it_back(self):
         for key in self.BUTTONS_OF:
@@ -3790,14 +3463,14 @@ class UI(unittest.TestCase):
             self.assertEqual(self.out(key), (True, True), key)
 
     def test_each_part_has_its_own_flag(self):
-        self.press("gear")
-        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "gear", "legacy")], [True, False, True])
-        self.assertEqual([self.out(k)[0] for k in ("plan", "gear", "legacy")], [True, False, True])
+        self.press("legacy")
+        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "legacy")], [True, False])
+        self.assertEqual([self.out(k)[0] for k in ("plan", "legacy")], [True, False])
 
     def test_a_panel_put_away_stays_away_on_a_refresh_and_a_window_that_shows_again(self):
         for key in self.BUTTONS_OF:
             self.press(key)
-        L.run("FA.Refresh(); FA.RefreshGear(); FA.RefreshLegacy(); FA.RefreshSoon(); FLUSH()")
+        L.run("FA.Refresh(); FA.RefreshLegacy(); FA.RefreshSoon(); FLUSH()")
         for key in self.BUTTONS_OF:
             self.assertEqual(self.out(key), (False, False), key)
         self.assertFalse(L.eval("ForeverArmouryTalentStrip.shown"))
@@ -3806,14 +3479,14 @@ class UI(unittest.TestCase):
         for key in self.BUTTONS_OF:
             self.assertEqual(self.out(key), (False, False), key)
         # and the buttons stay, whatever the panels do
-        self.assertTrue(L.eval("ForeverArmouryPlanButton.shown ~= false and ForeverArmouryGearButton.shown ~= false and ForeverArmouryLegacyButton.shown ~= false"))
+        self.assertTrue(L.eval("ForeverArmouryPlanButton.shown ~= false and ForeverArmouryLegacyButton.shown ~= false"))
 
     def test_the_panel_comes_back_with_its_strip(self):
         L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")("")   # no build: no strip to show; only the panel is checked
         self.press("plan")
         self.press("plan")
         self.assertEqual(self.out("plan"), (True, True))
-        L.run("FA.ImportText('FAL1-70425-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
+        L.run("FA.ImportText('FAL1-71427-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
         self.press("legacy")
         self.assertFalse(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
@@ -3823,14 +3496,14 @@ class UI(unittest.TestCase):
         for key in self.BUTTONS_OF:
             L.run("FA.SetPart('%s', false)" % key)
             self.assertEqual(self.out(key), (False, False), key)
-            self.assertTrue(L.eval("ForeverArmouryPlanButton.shown ~= false and ForeverArmouryGearButton.shown ~= false and ForeverArmouryLegacyButton.shown ~= false"))
+            self.assertTrue(L.eval("ForeverArmouryPlanButton.shown ~= false and ForeverArmouryLegacyButton.shown ~= false"))
             self.press(key)
             self.assertTrue(L.eval("FA.PartOn('%s')" % key), key)
             self.assertEqual(self.out(key), (True, True), key)
         # a part off and its panel put away: one click brings the panel
-        L.run("FA.SetPanelShown('gear', false); FA.db.parts.gear = false; FA.RefreshAll()")
-        self.press("gear")
-        self.assertEqual((L.eval("FA.PartOn('gear')"), self.out("gear")), (True, (True, True)))
+        L.run("FA.SetPanelShown('legacy', false); FA.db.parts.legacy = false; FA.RefreshAll()")
+        self.press("legacy")
+        self.assertEqual((L.eval("FA.PartOn('legacy')"), self.out("legacy")), (True, (True, True)))
 
     def test_the_part_switches_still_work_and_bring_a_panel_back(self):
         self.press("plan")
@@ -3843,7 +3516,7 @@ class UI(unittest.TestCase):
         self.assertEqual(self.out("legacy"), (True, True))
 
     def test_the_tooltip_names_the_addon_and_what_a_click_does(self):
-        names = {"plan": "the level plan", "gear": "the leveling gear", "legacy": "the Legacy plan"}
+        names = {"plan": "the level plan", "legacy": "the Legacy plan"}
         L.run("GameTooltip.IsOwned = function(_, f) return TIP.owner == f end")   # an earlier test leaves it false
         for key, (button, _, _) in self.BUTTONS_OF.items():
             L.run("local b = %s; b.scripts.OnEnter(b)" % button)
@@ -3857,15 +3530,9 @@ class UI(unittest.TestCase):
             L.run("local b = %s; b.scripts.OnLeave(b)" % button)
             self.assertFalse(L.eval("TIP.shown"))
 
-    def test_slash_gear_and_legacy_bring_a_panel_back(self):
+    def test_slash_legacy_brings_a_panel_back(self):
         say = L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")
         # the window open, the panel put away: the command brings it back and leaves the window
-        self.press("gear")
-        L.run("TOGGLED = 0")
-        say("gear")
-        self.assertEqual((L.eval("TOGGLED"), self.out("gear")), (0, (True, True)))
-        say("gear")   # out: the command is the window's toggle, as it was
-        self.assertEqual(L.eval("TOGGLED"), 1)
         self.press("legacy")
         L.run("LTOGGLED = 0; LegacySystemFrame:Show()")
         say("legacy")
@@ -3885,19 +3552,19 @@ class UI(unittest.TestCase):
         self.assertEqual((L.eval("TOGGLED_TALENTS"), L.eval("FA.PanelShown('plan')")), (0, True))
         self.assertIn("Open your talents", L.eval("PRINTED"))
         L.run("if WAS_SHOWN then FA.Talents.Frame():Show() end; PlayerSpellsUtil = nil")
-        # in a fight the other two commands leave the game's windows alone
-        L.run("COMBAT = true; TOGGLED = 0; LTOGGLED = 0; PRINTED = ''; WAS_C, WAS_L = CharacterFrame:IsShown(), LegacySystemFrame:IsShown(); CharacterFrame:Hide(); LegacySystemFrame:Hide()")
-        say("gear"); say("legacy")
-        self.assertEqual((L.eval("TOGGLED"), L.eval("LTOGGLED"), L.eval("PRINTED").count("Not in combat")), (0, 0, 2))
-        L.run("COMBAT = false; if WAS_C then CharacterFrame:Show() end; if WAS_L then LegacySystemFrame:Show() end; FA.RefreshGear()")
+        # in a fight the other command leaves the game's window alone
+        L.run("COMBAT = true; LTOGGLED = 0; PRINTED = ''; WAS_L = LegacySystemFrame:IsShown(); LegacySystemFrame:Hide()")
+        say("legacy")
+        self.assertEqual((L.eval("LTOGGLED"), L.eval("PRINTED").count("Not in combat")), (0, 1))
+        L.run("COMBAT = false; if WAS_L then LegacySystemFrame:Show() end")
 
     def test_the_flag_is_saved_and_filled_in_for_an_older_save(self):
         self.press("plan")
         self.assertEqual(L.eval("ForeverArmouryDB.shown.plan"), False)
         L.run("FA.Init()")   # a reload: the saved variables are read again
-        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "gear", "legacy")], [False, True, True])
+        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "legacy")], [False, True])
         L.run("ForeverArmouryDB.shown = nil; FA.Init()")   # saved by a version without the flag
-        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "gear", "legacy")], [True, True, True])
+        self.assertEqual([L.eval("FA.PanelShown('%s')" % k) for k in ("plan", "legacy")], [True, True])
         L.run("ForeverArmouryDB.shown = 'x'; FA.Init()")
         self.assertEqual(L.eval("FA.db.shown.legacy"), True)
 
@@ -3913,546 +3580,39 @@ class UI(unittest.TestCase):
         self.assertEqual(other.eval("#ForeverArmouryPlanButton.points"), 1)
 
     def hooked_with(self, before):
-        """The three windows hooked in a runtime of their own, `before` (Lua) having run first; the window hooks it installs are run as the game would."""
+        """The two windows hooked in a runtime of their own, `before` (Lua) having run first; the window hooks it installs are run as the game would."""
         other = Lua()
         other.run("RESET('traits')")
         other.run(UI_STUB)
-        for name in ("Strip.lua", "TalentUI.lua", "GearUI.lua", "LegacyUI.lua"):
+        for name in ("Strip.lua", "TalentUI.lua", "LegacyUI.lua"):
             other.run("""
               local f = assert(io.open(ROOT .. '/%s', 'rb')); local src = f:read('*a'); f:close()
               assert((loadstring or load)(src, '@%s'))('ForeverArmoury', FA)
             """ % (name, name))
         other.run(before)
-        other.run("FA.HookTalentFrame(); FA.HookCharacterFrame(); FA.HookLegacyFrame(); for _, fn in ipairs(HOOKS) do pcall(fn) end")
+        other.run("FA.HookTalentFrame(); FA.HookLegacyFrame(); for _, fn in ipairs(HOOKS) do pcall(fn) end")
         return other
 
     def check_panels_without_buttons(self, other):
-        self.assertTrue(other.eval("ForeverArmouryTalentPanel.shown and ForeverArmouryGearPanel.shown and ForeverArmouryLegacyPanel.shown"))
-        other.run("CharacterFrame.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")   # the window's OnHide hooks are installed too
-        self.assertFalse(other.eval("ForeverArmouryGearPanel.shown"))
+        self.assertTrue(other.eval("ForeverArmouryTalentPanel.shown and ForeverArmouryLegacyPanel.shown"))
+        other.run("LegacySystemFrame.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")   # the window's OnHide hooks are installed too
+        self.assertFalse(other.eval("ForeverArmouryLegacyPanel.shown"))
 
     def test_a_window_whose_name_cant_be_read_still_gets_its_panel_and_a_button(self):
-        other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, CharacterFrame, LegacySystemFrame }) do w.GetName = function() error('no name') end end")
+        other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetName = function() error('no name') end end")
         self.check_panels_without_buttons(other)
-        self.assertTrue(other.eval("ForeverArmouryGearButton ~= nil and ForeverArmouryGearButton.points[1][1] == 'TOPRIGHT'"))   # no name, no global: the corner
+        self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
 
     def test_a_window_whose_frame_level_cant_be_read_still_gets_its_panel_and_a_button(self):
-        other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, CharacterFrame, LegacySystemFrame }) do w.GetFrameLevel = function() error('no level') end end; "
+        other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetFrameLevel = function() error('no level') end end; "
                                  "PlayerSpellsFrame.CloseButton.GetFrameLevel = function() error('no level') end; CharacterFrameCloseButton.GetFrameLevel = function() error('no level') end")
         self.check_panels_without_buttons(other)
         self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
 
     def test_a_button_the_client_cant_make_leaves_the_panels_alone(self):
         other = self.hooked_with("local make = CreateFrame; CreateFrame = function(kind, name, ...) if kind == 'Button' and name and name:find('Window') == nil and name:find('Button$') then error('no button') end return make(kind, name, ...) end")
-        self.assertTrue(other.eval("ForeverArmouryPlanButton == nil and ForeverArmouryGearButton == nil and ForeverArmouryLegacyButton == nil"))
+        self.assertTrue(other.eval("ForeverArmouryPlanButton == nil and ForeverArmouryLegacyButton == nil"))
         self.check_panels_without_buttons(other)
-
-    # ---- the gear panel
-    def gear(self):
-        return L.eval("function() local p = ForeverArmouryGearPanel; local rows = {} for i, r in ipairs(p.rows) do if r.shown then rows[i] = (r.slot.text or '') .. ' ' .. (r.item.text or '') .. ' ' .. (r.state.text or '') .. ' | ' .. (r.from.text or '') end end "
-                      "return p.shown, p.status.text, p.spec.text, rows end")()
-
-    def test_gear_panel_without_a_route(self):
-        L.run("FA.RouteData = { routes = {} }; FA.RefreshGear()")   # nothing shipped for the class, nothing pasted
-        shown, status, spec, rows = self.gear()
-        self.assertTrue(shown)
-        self.assertIn("No gear route for this class yet", status)
-        self.assertEqual(spec, "Pick a spec")
-        self.assertEqual(len(rows), 0)
-
-    def test_gear_panel_on_a_fresh_install_shows_the_shipped_route(self):
-        L.run("PLAYER.level = 14; FA.Gear.SetSpec(0); FA.RefreshGear()")   # nothing pasted
-        shown, status, spec, rows = self.gear()
-        self.assertTrue(shown)
-        self.assertEqual(spec, "Spec: Arms")
-        self.assertIn("Arms, Alliance, level 14:", status)
-        self.assertIn("Route shipped with the addon.", status)
-        self.assertNotIn("from the site", status)
-        self.assertGreater(len(rows), 0)
-        first = rows[min(rows.keys())]
-        self.assertIn("Back |cff808080item 271097|r |cffff8080get|r | dungeon 3065: NPC 3493", first)   # the site's Arms route starts with its cloak
-        # a pasted route for the same class, spec and side takes its place, and the panel says where it's from
-        L.run("FA.ImportText('" + ROUTE_CODE + "')")
-        shown, status, spec, rows = self.gear()
-        self.assertIn("Route from the site.", status)
-        self.assertNotIn("shipped", status)
-        self.assertEqual(len(rows), 6)
-        # the other spec is still the shipped one
-        L.run("FA.Gear.SetSpec(1); FA.RefreshGear()")
-        self.assertIn("Fury, Alliance", self.gear()[1])
-        self.assertIn("Route shipped with the addon.", self.gear()[1])
-
-    def test_one_paste_imports_a_build_and_a_route(self):
-        ok, said = L.eval("function(t) return FA.ImportText(t) end")("FAT1-warrior-Arms-" + GATED + "\n" + ROUTE_CODE)
-        self.assertTrue(ok)
-        self.assertEqual(said, "1 Warrior build imported. Following Arms. 1 Warrior gear route imported.")   # the build followed first, so the route has its spec
-        L.run("PLAYER.level = 14; ITEMS = { [271097] = { 'Spiritwraith Drape', 'INVTYPE_CLOAK' }, [279895] = { 'Ironforge Greathammer', 'INVTYPE_2HWEAPON' } }; "
-              "EQUIPPED = { [15] = 271097 }; FA.RefreshGear()")
-        shown, status, spec, rows = self.gear()
-        self.assertEqual(spec, "Build: Arms")
-        self.assertIn("Arms, Alliance, level 14: 1 of 5 pieces of your level had.", status)
-        self.assertIn("To get now, then what's coming:", status)
-        rows = [rows[i] for i in sorted(rows.keys())]
-        self.assertEqual(len(rows), 5)   # four to get, one coming
-        self.assertEqual(rows[0], "Hands |cff808080item 270231|r |cffff8080get|r | dungeon 3065: NPC 3495")   # not loaded yet: its id
-        self.assertIn("Main hand |cffffffff|Hitem:279895::::::::60:::::|h[Ironforge Greathammer]|h|r |cffff8080get|r | Quest: #96393", rows)
-        self.assertEqual(rows[4], "Neck |cff808080item 273088|r at 17 | dungeon 43: NPC 585")
-        # with everything of its level had, and at 60 with the whole route
-        L.run("EQUIPPED = { [15] = 271097, [10] = 270231, [7] = 270260, [8] = 270229, [16] = 279895 }; FA.RefreshGear()")
-        self.assertIn("Nothing to get at this level. Coming next:", self.gear()[1])
-        L.run("PLAYER.level = 60; BAGS = { [0] = { 273088 } }; FA.RefreshGear()")
-        self.assertIn("Every piece of the route is yours.", self.gear()[1])
-        self.assertEqual(len(self.gear()[3]), 0)
-
-    def test_the_spec_button_cycles_and_the_part_switch_hides_the_panel(self):
-        L.run("FA.ImportText('" + ROUTE_CODE + "')")
-        self.assertIn("Follow a build, or pick the route's spec", L.eval("PRINTED"))
-        self.assertEqual(self.gear()[2], "Pick a spec")
-        press = L.eval("function() FA.CycleGearSpec(); return ForeverArmouryGearPanel.spec.text, ForeverArmouryGearPanel.status.text end")
-        self.assertEqual(press()[0], "Spec: Arms")
-        self.assertIn("Arms, Alliance, level 60", self.gear()[1])
-        self.assertEqual(press()[0], "Spec: Fury")
-        self.assertIn("Fury, Alliance, level 60", self.gear()[1])   # the shipped route; the pasted one is Arms's only
-        L.run("FA.RouteData = { routes = {} }; FA.RefreshGear()")
-        self.assertIn("No Fury route for Alliance here yet", self.gear()[1])
-        L.run("FA.RouteData = SHIPPED; FA.RefreshGear()")
-        self.assertEqual(press()[0], "Spec: Protection")
-        self.assertEqual(press()[0], "Pick a spec")
-        L.run("FA.SetPart('gear', false)")
-        self.assertFalse(L.eval("ForeverArmouryGearPanel.shown"))
-        L.run("FA.SetPart('gear', true)")
-        self.assertTrue(L.eval("ForeverArmouryGearPanel.shown"))
-        L.run("CharacterFrame.IsShown = function() return false end; FA.RefreshGear()")
-        self.assertFalse(L.eval("ForeverArmouryGearPanel.shown"))
-        L.run("CharacterFrame.IsShown = nil; FA.RefreshGear()")
-        self.assertTrue(L.eval("ForeverArmouryGearPanel.shown"))
-
-    # ---- the panel's height and its scrolling list (forever-armoury#1606)
-    def tall(self, window_height, pieces=12):
-        """The character window `window_height` tall (nil: it gives none) and a route of `pieces` pieces, 3 to get and the rest
-        coming; the panel redrawn. Put back when the test ends."""
-        L.run("SAVED_PLAN = SAVED_PLAN or FA.Gear.Plan; FA.Gear.SetSpec(0); PLAYER.level = 14; "
-              "FA.Gear.Plan = function(route) local get, coming = {}, {} "
-              "for i = 1, %d do (i <= 3 and get or coming)[#(i <= 3 and get or coming) + 1] = route.pieces[i] end "
-              "return { get = get, coming = coming, worn = %d, had = 0 } end" % (pieces, pieces))
-        L.run("CharacterFrame.GetHeight = function() return %s end; FA.RefreshGear()" % (window_height if window_height else "nil"))
-
-        def put_back():
-            L.run("FA.Gear.Plan = SAVED_PLAN or FA.Gear.Plan; SAVED_PLAN = nil; CharacterFrame.GetHeight = nil; FA.ScrollGear(-100); FA.RefreshGear()")
-        self.addCleanup(put_back)
-
-    def shown_rows(self):
-        """The shown rows of the gear panel, top to bottom, as (item id, mark)."""
-        return [tuple(r.values()) for r in L.eval(
-            "function() local out = {} for i, r in ipairs(ForeverArmouryGearPanel.rows) do "
-            "if r.shown then out[#out + 1] = { r.piece.id, r.mark.text } end end return out end")(
-        ).values()]
-
-    ROW = 32
-    TOP = 122
-    MORE = "\u22ee"
-
-    def test_the_gear_panel_ends_where_the_character_window_does(self):
-        points = L.eval("function() local out = {} for i, p in ipairs(ForeverArmouryGearPanel.points) do "
-                        "out[i] = p[1] .. ' ' .. p[3] .. ' ' .. p[4] .. ' ' .. p[5] end return out end")()
-        self.assertEqual(list(points.values()), ["TOPLEFT TOPRIGHT -2 -12", "BOTTOMLEFT BOTTOMRIGHT -2 0"])
-        self.assertTrue(L.eval("ForeverArmouryGearPanel.points[2][2] == CharacterFrame"))
-        # no height from the window: today's fixed size, 12 rows
-        self.tall(None)
-        self.assertEqual(L.eval("ForeverArmouryGearPanel.height"), self.TOP + 12 * self.ROW + 20)
-        self.assertEqual(len(self.shown_rows()), 12)
-        # a height: the panel's is the window's less the 12 the panel hangs under its top
-        L.run("CharacterFrame.GetHeight = function() return 442 end; FA.RefreshGear()")
-        self.assertEqual(L.eval("ForeverArmouryGearPanel.height"), 430)
-        # a window that throws or answers with something else keeps the fixed size
-        L.run("CharacterFrame.GetHeight = function() error('no height') end; FA.RefreshGear()")
-        self.assertEqual(L.eval("ForeverArmouryGearPanel.height"), self.TOP + 12 * self.ROW + 20)
-
-    def test_the_rows_that_fit_follow_the_panels_height(self):
-        self.tall(None)
-        for window, rows in [(442, 9), (self.TOP + 12 + 20 + 32 * 5 - 1, 4), (self.TOP + 12 + 20 + 32 * 5, 5), (100, 1), (12, 12)]:
-            L.run("CharacterFrame.GetHeight = function() return %d end; FA.RefreshGear()" % window)
-            self.assertEqual(len(self.shown_rows()), rows, window)
-        # the game resizes the panel: OnSizeChanged fits the rows to its new height, up and down, and never to none
-        L.run("CharacterFrame.GetHeight = nil; FA.RefreshGear()")
-        resize = L.eval("function(h) local p = ForeverArmouryGearPanel; p.scripts.OnSizeChanged(p, 300, h) end")
-        for height, rows in [(self.TOP + 20 + 32 * 10, 10), (self.TOP + 20 + 32 * 3, 3), (0, 1), (self.TOP + 20 + 32 * 12, 12)]:
-            resize(height)
-            self.assertEqual(len(self.shown_rows()), rows, height)
-        L.run("local p = ForeverArmouryGearPanel; p.scripts.OnSizeChanged(p, 300, nil)")   # a client that gives none
-        self.assertEqual(len(self.shown_rows()), 12)
-        # a row hidden by a smaller panel comes back with its piece
-        resize(self.TOP + 20 + 32 * 2)
-        resize(self.TOP + 20 + 32 * 4)
-        self.assertEqual(len(self.shown_rows()), 4)
-
-    def test_a_route_longer_than_the_rows_scrolls_by_the_wheel_with_markers(self):
-        self.tall(self.TOP + 20 + 12 + 32 * 10)   # ten rows
-        ids = L.eval("function() local r = FA.Gear.Route(); local out = {} for i = 1, 12 do out[i] = r.pieces[i].id end return out end")()
-        ids = list(ids.values())
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids[:10])
-        self.assertEqual([r[1] for r in rows], [""] * 9 + [self.MORE + " 2 more"])   # the pieces to get stay first, 2 below
-        wheel = L.eval("function(d) local p = ForeverArmouryGearPanel; p.scripts.OnMouseWheel(p, d) end")
-        wheel(-1)   # down by one row
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids[1:11])
-        self.assertEqual([r[1] for r in rows], [self.MORE] + [""] * 8 + [self.MORE + " 1 more"])
-        wheel(-1)
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids[2:12])   # the last two are there
-        self.assertEqual([r[1] for r in rows], [self.MORE] + [""] * 9)
-        wheel(-1)   # kept in range
-        self.assertEqual([r[0] for r in self.shown_rows()], ids[2:12])
-        wheel(1)    # and back
-        self.assertEqual([r[0] for r in self.shown_rows()], ids[1:11])
-        wheel(1); wheel(1)
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids[:10])
-        self.assertEqual(rows[0][1], "")   # nothing above: no marker
-        # a panel that grows takes the offset back in range
-        wheel(-1); wheel(-1)
-        L.run("local p = ForeverArmouryGearPanel; p.scripts.OnSizeChanged(p, 300, %d)" % (self.TOP + 20 + 32 * 12))
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids)
-        self.assertEqual([r[1] for r in rows], [""] * 12)
-
-    def test_a_route_that_fits_shows_no_markers_and_the_wheel_does_nothing(self):
-        self.tall(None, pieces=7)
-        rows = self.shown_rows()
-        self.assertEqual(len(rows), 7)
-        self.assertEqual([r[1] for r in rows], [""] * 7)
-        L.run("ForeverArmouryGearPanel.scripts.OnMouseWheel(ForeverArmouryGearPanel, -1)")
-        self.assertEqual(self.shown_rows(), rows)
-        # exactly as many as rows fit: still no marker
-        self.tall(self.TOP + 20 + 12 + 32 * 7, pieces=7)
-        self.assertEqual([r[1] for r in self.shown_rows()], [""] * 7)
-
-    def test_a_route_that_shrinks_while_scrolled_keeps_the_rows_and_the_offset_in_range(self):
-        window = self.TOP + 20 + 12 + 32 * 5   # five rows
-        self.tall(window)
-        L.run("ForeverArmouryGearPanel.scripts.OnMouseWheel(ForeverArmouryGearPanel, -1)")
-        for _ in range(10):
-            L.run("FA.ScrollGear(1)")
-        self.assertEqual([r[1] for r in self.shown_rows()], [self.MORE] + [""] * 4)   # the end of 12
-        self.tall(window, pieces=7)
-        rows = self.shown_rows()
-        ids = list(L.eval("function() local r = FA.Gear.Route(); local out = {} for i = 1, 7 do out[i] = r.pieces[i].id end return out end")().values())
-        self.assertEqual([r[0] for r in rows], ids[2:7])   # offset 2
-        self.assertEqual([r[1] for r in rows], [self.MORE] + [""] * 4)
-        self.tall(window, pieces=1)
-        rows = self.shown_rows()
-        self.assertEqual([r[0] for r in rows], ids[:1])
-        self.assertEqual([r[1] for r in rows], [""])
-        # a panel whose own height is known is fitted to that, not to the window's
-        L.run("ForeverArmouryGearPanel.GetHeight = function() return %d end" % (self.TOP + 20 + 32 * 2))
-        self.addCleanup(L.run, "ForeverArmouryGearPanel.GetHeight = nil")
-        self.tall(window, pieces=7)
-        self.assertEqual(len(self.shown_rows()), 2)
-
-    def test_one_row_that_has_pieces_above_and_below_says_how_many_below(self):
-        self.tall(100)
-        L.run("ForeverArmouryGearPanel.scripts.OnMouseWheel(ForeverArmouryGearPanel, -1)")
-        self.assertEqual([r[1] for r in self.shown_rows()], [self.MORE + " 10 more"])
-
-    # ---- hovering a piece (forever-armoury#1592)
-    def piece_row(self, text):
-        """The gear panel's row whose item text has `text`."""
-        return L.eval("function(text) for _, r in ipairs(ForeverArmouryGearPanel.rows) do if r.shown and r.piece and r.item.text:find(text, 1, true) then return r end end end")(text)
-
-    def gear_hover(self, row, event="OnEnter"):
-        L.eval("function(r, e) r.scripts[e](r) end")(row, event)
-
-    def route_at(self, level=14):
-        L.run("FA.ImportText('" + ROUTE_CODE + "'); FA.Gear.SetSpec(0); PLAYER.level = %d; "
-              "ITEMS = { [279895] = { 'Ironforge Greathammer', 'INVTYPE_2HWEAPON' } }; FA.RefreshGear()" % level)
-
-    def test_hovering_a_piece_shows_the_items_tooltip_with_where_it_comes_from(self):
-        self.route_at()
-        row = self.piece_row("Ironforge Greathammer")
-        self.gear_hover(row)
-        tip = L.eval("function() return TIP.shown, TIP.item, TIP.link, TIP.owner == ForeverArmouryGearPanel.rows[2] or TIP.owner ~= nil, table.concat(TIP.lines, '|') end")()
-        self.assertEqual(tip[:3], (True, 279895, None))
-        self.assertEqual(tip[4], " |Quest: #96393|On the route at level 14.")
-        # to the right of the panel, not over it
-        point = L.eval("function() local p = GameTooltip.points[#GameTooltip.points]; return p[1], p[2] == ForeverArmouryGearPanel, p[3] end")
-        self.assertEqual(point(), ("TOPLEFT", True, "TOPRIGHT"))
-        # a boss: the dungeon and the boss as the row has them
-        self.gear_hover(self.piece_row("item 270231"))
-        self.assertEqual(L.eval("TIP.item"), 270231)
-        self.assertEqual(L.eval("TIP.lines[2]"), "dungeon 3065: NPC 3495")
-        # the level is the route's
-        self.assertEqual(L.eval("TIP.lines[3]"), "On the route at level 13.")
-        # the tooltip stays on the right whatever the screen: the panel's and the screen's positions don't move it
-        L.run("ForeverArmouryGearPanel.GetRight = function() return 1200 end; UIParent.GetRight = function() return 1500 end")
-        self.gear_hover(row)
-        self.assertEqual(point(), ("TOPLEFT", True, "TOPRIGHT"))
-        L.run("ForeverArmouryGearPanel.GetRight = nil; UIParent.GetRight = nil")
-        # leaving hides it
-        self.gear_hover(row, "OnLeave")
-        self.assertFalse(L.eval("TIP.shown"))
-
-    # ---- the game's comparison with what's worn, when it would cover the panel (forever-armoury#1592)
-    def compare_points(self, tip):
-        """Where the tip hangs, one anchor as "POINT frame RELATIVEPOINT x y" (the offsets when it has them); "" when it has none."""
-        return L.eval("""function(tip) local out = {}
-          for _, p in ipairs(_G[tip].points) do
-            out[#out + 1] = p[1] .. " " .. (p[2] and p[2].name or "?") .. " " .. p[3] .. (p[5] and (" " .. p[4] .. " " .. p[5]) or "")
-          end
-          return table.concat(out, ";") end""")(tip)
-
-    GAMES = "TOP GameTooltip TOP;RIGHT GameTooltip LEFT"   # where the game puts a comparison when it goes left of the tooltip
-
-    def compare(self, first_left, second_left=None, panel_right="1200", tooltip="GameTooltip"):
-        """The game builds the comparison (COMPARE): the first comparison tooltip's left edge is the Lua expression
-        `first_left`, the second's `second_left` (shown only when given), the panel's right edge `panel_right`."""
-        L.run("ForeverArmouryGearPanel.GetRight = function() return %s end; ShoppingTooltip1.GetLeft = function() return %s end; "
-              "ShoppingTooltip2.GetLeft = function() return %s end; COMPARE(true, %s, %s)"
-              % (panel_right, first_left, second_left or "nil", "true" if second_left else "false", tooltip))
-
-    ROW1 = "TOPLEFT GameTooltip TOPRIGHT 4 0"          # the first comparison, right of the item tooltip
-    ROW2 = "TOPLEFT ShoppingTooltip1 TOPRIGHT 4 0"     # the second, right of the first
-    HUNG = "TOPLEFT ForeverArmouryGearPanel TOPRIGHT 0 0"   # where the item tooltip hangs
-
-    def widths(self, tooltip=300, first=200, second=200, screen=1920):
-        """The tooltips' widths and the screen's right edge; the panel's right edge is 1200 (compare())."""
-        L.run("GameTooltip.GetWidth = function() return %s end; ShoppingTooltip1.GetWidth = function() return %s end; "
-              "ShoppingTooltip2.GetWidth = function() return %s end; UIParent.GetRight = function() return %s end"
-              % (tooltip, first, second, screen))
-        self.addCleanup(L.run, "GameTooltip.GetWidth = nil; ShoppingTooltip1.GetWidth = nil; ShoppingTooltip2.GetWidth = nil; UIParent.GetRight = nil")
-
-    def tooltip_point(self):
-        return self.compare_points("GameTooltip")
-
-    def test_a_comparison_over_the_panel_goes_in_a_row_right_of_the_tooltip(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.widths()
-        self.compare("900")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1)
-        # a second piece goes right of the first
-        self.compare("900", "600")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1)
-        self.assertEqual(self.compare_points("ShoppingTooltip2"), self.ROW2)
-        # a rebuild (the game placed it again, the tooltips already shown) is laid in the row again
-        self.compare("900", "600")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1)
-        self.assertEqual(self.compare_points("ShoppingTooltip2"), self.ROW2)
-
-    def test_a_row_that_fits_the_screen_leaves_the_tooltip_where_it_hangs(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-        # 1200 + 300 + 4 + 200 + 4 + 200 = 1908, under 1920; and one that ends exactly on the edge
-        self.widths()
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-        self.widths(screen=1908)
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-
-    def test_a_row_too_wide_moves_the_tooltip_left_by_the_overflow(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.widths(screen=1708)   # the row of two is 1908: 200 too wide
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -200 0")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1)   # they follow the tooltip
-        self.assertEqual(self.compare_points("ShoppingTooltip2"), self.ROW2)
-        # asked again (the same game call, then our Show) it stays 200, not 400
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -200 0")
-        # one comparison: the row is 1704, which fits 1708, so the tooltip is back where it hangs
-        self.compare("900")
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-        self.widths(screen=1600)   # and 104 too wide
-        self.compare("900")
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -104 0")
-        self.widths(screen=1708)
-        # the screen's width when the parent frame has no right edge
-        L.run("UIParent.GetRight = nil; GetScreenWidth = function() return 1708 end")
-        self.addCleanup(L.run, "GetScreenWidth = nil")
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -200 0")
-
-    def test_a_repeated_hook_call_leaves_the_tooltips_anchor_set_once(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.widths(screen=1708)
-        L.run("SETS = 0; local set = GameTooltip.SetPoint; GameTooltip.SetPoint = function(...) SETS = SETS + 1; return set(...) end")
-        self.addCleanup(L.run, "GameTooltip.SetPoint = nil")
-        self.compare("900", "600")
-        self.assertEqual(L.eval("SETS"), 1)
-        # the same call again (the game's manager, then our Show): same offset, nothing set
-        self.compare("900", "600")
-        self.compare("900", "600")
-        self.assertEqual(L.eval("SETS"), 1)
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -200 0")
-
-    def test_the_tooltips_offset_is_worked_out_on_every_hover(self):
-        self.route_at()
-        row = self.piece_row("Ironforge Greathammer")
-        self.gear_hover(row)
-        self.widths(screen=1708)
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), "TOPLEFT ForeverArmouryGearPanel TOPRIGHT -200 0")
-        # leaving the piece and coming to one with nothing to compare (the game hides the comparison): back where it hangs
-        self.gear_hover(row, "OnLeave")
-        L.run("ShoppingTooltip1:Hide(); ShoppingTooltip2:Hide()")
-        self.gear_hover(self.piece_row("item 270231"))
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-        # and the same hover again, narrower this time, with the game's comparison already shown: the row fits, so it is not moved
-        self.gear_hover(row)
-        self.widths(first=100, second=96, screen=1708)   # 1200 + 300 + 4 + 100 + 4 + 96 = 1704
-        self.compare("900", "600")
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-
-    def test_a_client_that_gives_no_widths_or_edge_keeps_the_tooltip_where_it_hangs(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        for what in ("GameTooltip.GetWidth = function() error('secret') end",
-                     "ShoppingTooltip2.GetWidth = function() error('secret') end",
-                     "ShoppingTooltip1.GetWidth = function() return nil end",
-                     "UIParent.GetRight = function() error('secret') end",
-                     "UIParent.GetRight = function() return nil end"):
-            self.widths(screen=1708)
-            L.run(what)
-            self.compare("900", "600")
-            self.assertEqual(self.tooltip_point(), self.HUNG, what)
-            self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1, what)   # the row itself is still laid
-            self.assertEqual(self.compare_points("ShoppingTooltip2"), self.ROW2, what)
-        # the panel without a right edge gives no overflow either (and then no comparison is over it)
-        self.widths(screen=1708)
-        self.compare("900", "600", panel_right="error('secret')")
-        self.assertEqual(self.tooltip_point(), self.HUNG)
-
-    def test_only_the_second_over_the_panel_goes_beside_the_tooltip_when_the_first_is_hidden(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        L.run("ShoppingTooltip2.GetLeft = function() return 600 end; ShoppingTooltip1.GetLeft = function() return 900 end; "
-              "ForeverArmouryGearPanel.GetRight = function() return 1200 end; COMPARE(false, true)")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.GAMES)   # hidden: not touched
-        self.assertEqual(self.compare_points("ShoppingTooltip2"), self.ROW1)
-
-    def test_a_comparison_right_of_the_panel_is_left_alone(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        L.run("SIDE = 'right'")
-        self.compare("1200", "1700")   # the panel's edge: not over it
-        right = "TOP GameTooltip TOP;LEFT GameTooltip RIGHT"
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), right)
-        self.assertEqual(self.compare_points("ShoppingTooltip2"), right)
-
-    def test_a_client_that_wont_give_the_positions_keeps_the_games_placement(self):
-        self.route_at()
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        for left in ("error('secret')", "nil", "'secret'"):
-            self.compare(left)
-            self.assertEqual(self.compare_points("ShoppingTooltip1"), self.GAMES, left)
-        self.compare("900", panel_right="error('secret')")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.GAMES)
-
-    def test_a_comparison_for_another_tooltip_is_left_alone(self):
-        self.route_at()
-        row = self.piece_row("Ironforge Greathammer")
-        # after leaving the row: a bag item's comparison
-        self.gear_hover(row)
-        self.gear_hover(row, "OnLeave")
-        self.compare("900")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.GAMES)
-        # the tooltip taken over by another owner while the row's flag is up
-        self.gear_hover(row)
-        L.run("GameTooltip:SetOwner(UIParent, 'ANCHOR_RIGHT')")
-        self.compare("900")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.GAMES)
-        # a comparison the game builds for a tooltip that isn't GameTooltip
-        self.gear_hover(row)
-        L.run("OTHER = { name = 'OtherTooltip' }")
-        self.compare("900", tooltip="OTHER")
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), "TOP OtherTooltip TOP;RIGHT OtherTooltip LEFT")
-
-    def test_a_comparison_the_game_places_while_the_item_is_drawn_is_caught_after_show(self):
-        self.route_at()
-        # the game draws the comparison inside SetItemByID, when the tooltip has no position yet; the position is there at Show()
-        L.run("SAVED_DRAW, SAVED_SHOW = GameTooltip.SetItemByID, GameTooltip.Show")
-        self.addCleanup(L.run, "GameTooltip.SetItemByID, GameTooltip.Show = SAVED_DRAW, SAVED_SHOW")
-        L.run("""GameTooltip.SetItemByID = function(_, id)
-                   TIP.item = id
-                   ForeverArmouryGearPanel.GetRight = function() return 1200 end
-                   ShoppingTooltip1.GetLeft = function() return nil end
-                   COMPARE(true, false)
-                 end
-                 GameTooltip.Show = function() TIP.shown = true; ShoppingTooltip1.GetLeft = function() return 900 end end""")
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.assertEqual(self.compare_points("ShoppingTooltip1"), self.ROW1)
-
-    def test_the_comparison_is_hooked_once_on_the_games_manager(self):
-        self.route_at()
-        hooks = L.eval("#HOOKS")
-        L.run("FA.HookCharacterFrame()")
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.assertEqual(L.eval("#HOOKS"), hooks)
-
-    def test_the_hover_names_the_source_in_full_as_the_game_has_it(self):
-        self.route_at()
-        L.run("FA.Gear.NAMES = { dungeon = function() return 'Deadmines' end, npc = function() return 'Edwin VanCleef' end, quest = function() return 'The Defias Brotherhood' end }")
-        self.gear_hover(self.piece_row("item 273088"))
-        self.assertEqual(L.eval("TIP.lines[2]"), "Deadmines: Edwin VanCleef")
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.assertEqual(L.eval("TIP.lines[2]"), "Quest: The Defias Brotherhood")   # not the cached text of the row
-
-    def test_the_hover_works_while_the_game_has_no_item_by_id_call(self):
-        self.route_at()
-        L.run("SAVED = GameTooltip.SetItemByID; GameTooltip.SetItemByID = false")
-        self.gear_hover(self.piece_row("Ironforge Greathammer"))
-        self.assertEqual(L.eval("TIP.link"), "|cffffffff|Hitem:279895::::::::60:::::|h[Ironforge Greathammer]|h|r")   # the link the game gave
-        self.gear_hover(self.piece_row("item 270231"), "OnLeave")
-        self.gear_hover(self.piece_row("item 270231"))
-        self.assertEqual(L.eval("TIP.link"), "item:270231")   # an item the game hasn't loaded
-        # and a call that fails leaves the name and id
-        L.run("GameTooltip.SetHyperlink = function() error('no such item') end")
-        self.gear_hover(self.piece_row("item 270231"))
-        self.assertEqual(L.eval("TIP.text"), "|cff808080item 270231|r")
-        self.assertTrue(L.eval("TIP.shown"))
-        L.run("GameTooltip.SetItemByID = SAVED; GameTooltip.SetHyperlink = function(_, link) TIP.link = link end")
-
-    def test_a_row_takes_the_mouse_and_a_hidden_row_takes_its_tooltip_with_it(self):
-        self.route_at()
-        rows = L.eval("ForeverArmouryGearPanel.rows")
-        self.assertTrue(all(L.eval("function(r) return r.kind == 'Button' and r.mouse == true end")(r) for r in rows.values()))
-        row = self.piece_row("Ironforge Greathammer")
-        self.gear_hover(row)
-        L.run("GameTooltip.IsOwned = function(_, f) return TIP.owner == f end")
-        L.eval("function(r) r.scripts.OnHide(r) end")(row)
-        self.assertFalse(L.eval("TIP.shown"))
-        L.run("GameTooltip.IsOwned = false")
-
-    def test_a_redraw_leaves_the_row_under_the_mouse_shown(self):
-        self.route_at()
-        row = self.piece_row("Ironforge Greathammer")
-        L.run("HIDES = 0; for _, r in ipairs(ForeverArmouryGearPanel.rows) do local h = r.Hide; r.Hide = function(self) HIDES = HIDES + 1; return h(self) end end")
-        L.run("FA.RefreshGear()")   # as GET_ITEM_INFO_RECEIVED does
-        self.assertEqual(L.eval("HIDES"), 12 - 6)   # only the rows past the route's six pieces
-        L.run("for _, r in ipairs(ForeverArmouryGearPanel.rows) do r.Hide = nil end")
-
-    def test_shift_click_links_the_item_in_chat(self):
-        self.route_at()
-        L.run("INSERTED, MODIFIED = {}, true; IsModifiedClick = function(which) return MODIFIED and (which == nil or which == 'CHATLINK') end; "
-              "ChatEdit_InsertLink = function(link) INSERTED[#INSERTED + 1] = link; return true end")
-        click = lambda text: L.eval("function(r) r.scripts.OnClick(r, 'LeftButton') end")(self.piece_row(text))
-        click("Ironforge Greathammer")
-        self.assertEqual(list(L.eval("INSERTED").values()), ["|cffffffff|Hitem:279895::::::::60:::::|h[Ironforge Greathammer]|h|r"])
-        click("item 270231")   # not loaded, so no link to give
-        self.assertEqual(len(L.eval("INSERTED")), 1)
-        # the game's own handler takes the click when it has one (it links, or tries the item on)
-        L.run("HANDLED = {}; HandleModifiedItemClick = function(link) HANDLED[#HANDLED + 1] = link; return true end")
-        click("Ironforge Greathammer")
-        self.assertEqual((len(L.eval("HANDLED")), len(L.eval("INSERTED"))), (1, 1))
-        # a plain click does nothing
-        L.run("MODIFIED = false")
-        click("Ironforge Greathammer")
-        self.assertEqual((len(L.eval("HANDLED")), len(L.eval("INSERTED"))), (1, 1))
-        L.run("IsModifiedClick, ChatEdit_InsertLink, HandleModifiedItemClick = nil, nil, nil")
 
     # ---- the Legacy panel
     def legacy(self):
@@ -4642,7 +3802,7 @@ class UI(unittest.TestCase):
         L.run("LEGACY_ON = true")
         ok, said = L.eval("function(t) return FA.ImportText(t) end")("FAL1-70001-Old-" + SAMPLE_RANKS)
         self.assertTrue(ok)
-        self.assertIn("1 Legacy plan imported for the account. 1 is from another client build than the addon's Legacy perks (70425), so it is shown and never bought. Following Old.", said)
+        self.assertIn("1 Legacy plan imported for the account. 1 is from another client build than the addon's Legacy perks (71427), so it is shown and never bought. Following Old.", said)
         L.run("FA.db.legacyPlansOpen = true; FA.RefreshLegacy()")
         shown, status, apply, enabled, why, plans, perks = self.legacy()
         self.assertEqual(plans, "> |cffff6060! |rOld")
@@ -4656,7 +3816,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#POPUPS"), 0)
 
     def test_the_plan_list_follows_forgets_and_scrolls(self):
-        codes = " ".join("FAL1-70425-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9))
+        codes = " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9))
         L.run("FA.db.legacyPlansOpen = true")   # picking a plan closes the list unless it was opened on purpose
         L.run("FA.ImportText('%s')" % codes)
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
@@ -4676,7 +3836,7 @@ class UI(unittest.TestCase):
         L.run("local p = ForeverArmouryLegacyPanel; p.scripts.OnMouseWheel(p, 1)")
         self.assertEqual(self.legacy()[5].split("\n")[0], "  P3")
         # forgetting asks, and a colour escape in a name is drawn as typed
-        L.run("FA.ImportText('FAL1-70425-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "')")
+        L.run("FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "')")
         self.assertEqual(L.eval("FA.Legacy.Plans()[9].name"), "A|cffFF0000Red|r")
         L.run("FA.ScrollLegacy(100)")
         self.assertEqual(self.legacy()[5].split("\n")[-1], "  A||cffFF0000Red||r")
@@ -4687,7 +3847,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
 
     def test_a_perk_the_plan_cant_buy_is_red(self):
-        L.run("LEGACY_ON = true; FA.ImportText('FAL1-70425-Odd-" + "1" + "0" * 26 + "')")
+        L.run("LEGACY_ON = true; FA.ImportText('FAL1-71427-Odd-" + "1" + "0" * 26 + "')")
         shown, status, *_ = self.legacy()
         self.assertIn("Master Chef can't be bought: the plan has too few points in Professions before it.", status)
         self.assertEqual(self.legacy()[2:4], ("Apply", False))
@@ -4708,7 +3868,7 @@ class UI(unittest.TestCase):
         L.run("FA.SetPart('legacy', true)")
         self.assertTrue(L.eval("ForeverArmouryLegacyPanel.shown"))
         self.assertTrue(L.eval("FA.PartOn('legacy')"))   # on by default
-        self.assertEqual(L.eval("FA.PARTS[3].key"), "legacy")
+        self.assertEqual(L.eval("FA.PARTS[2].key"), "legacy")
         # the window loading later hooks it once
         hooks = L.eval("#HOOKS")
         L.run("EVENT('ADDON_LOADED', 'Blizzard_LegacySystem')")
@@ -5105,7 +4265,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#POPUPS"), 0)
 
     # ---- a click on a rank of a tree that isn't on show switches the window to it
-    ADVENTURE = "FAL1-70425-Adventure-" + "0" * 10 + "3" + "0" * 16   # three ranks of Well Rested
+    ADVENTURE = "FAL1-71427-Adventure-" + "0" * 10 + "3" + "0" * 16   # three ranks of Well Rested
 
     def test_a_click_switches_to_the_perks_tree_and_buys(self):
         self.follow_legacy(self.ADVENTURE)
@@ -5195,7 +4355,7 @@ class UI(unittest.TestCase):
         height = lambda: L.eval("ForeverArmouryLegacyPanel.height")
         press = lambda: L.run("local h = ForeverArmouryLegacyPanel.plansHeader; h.scripts.OnClick(h)")
         self.assertEqual((header(), listed()), (("Plans (0)", MINUS), 0))
-        L.run("FA.ImportText('FAL1-70425-A-%s FAL1-70425-B-%s')" % (SAMPLE_RANKS, "0" * 27))
+        L.run("FA.ImportText('FAL1-71427-A-%s FAL1-71427-B-%s')" % (SAMPLE_RANKS, "0" * 27))
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
         self.assertEqual((header(), listed()), (("Plans (2)", MINUS), 2))   # open until a plan is followed
         self.assertIsNone(L.eval("FA.db.legacyPlansOpen"))                    # nobody has chosen: the default is derived
@@ -5220,12 +4380,12 @@ class UI(unittest.TestCase):
         L.run("FA.db.legacyPlansOpen = 'yes'; FA.RefreshLegacy()")   # a saved value that isn't a choice is no choice
         self.assertEqual(header()[1], MINUS)
         # a name is drawn as typed
-        L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-70425-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
+        L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
         self.assertEqual(header()[0], "A||cffFF0000Red||r")
 
     def test_the_closed_plans_list_leaves_the_arrows_and_the_wheel_alone(self):
         L.run("FA.db.legacyPlansOpen = true")
-        L.run("FA.ImportText('" + " ".join("FAL1-70425-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
+        L.run("FA.ImportText('" + " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
         self.assertTrue(L.eval("ForeverArmouryLegacyPanel.down.shown"))
         L.run("FA.db.legacyPlansOpen = false; FA.RefreshLegacy()")
         self.assertEqual((L.eval("ForeverArmouryLegacyPanel.up.shown"), L.eval("ForeverArmouryLegacyPanel.down.shown"), L.eval("ForeverArmouryLegacyPanel.more.shown")), (False, False, False))
@@ -5268,18 +4428,17 @@ class UI(unittest.TestCase):
         ok, said = L.eval("function(t) return FA.ImportText(t) end")("FAT1-warrior-Arms-" + GATED + "\n" + SAMPLE)
         self.assertTrue(ok)
         self.assertEqual(said, "1 Warrior build imported. Following Arms. 1 Legacy plan imported for the account. Following Gatherer's Path.")
-        # with a gear route too, and in that order
-        ok, said = L.eval("function(t) return FA.ImportText(t) end")(ROUTE_CODE + " " + SAMPLE_2)
-        self.assertEqual(said, "1 Warrior gear route imported. 1 Legacy plan imported for the account.")   # Second is a plan more: the one followed stays
+        ok, said = L.eval("function(t) return FA.ImportText(t) end")(SAMPLE_2)
+        self.assertEqual(said, "1 Legacy plan imported for the account.")   # Second is a plan more: the one followed stays
         self.assertEqual(L.eval("FA.Legacy.Active().name"), "Gatherer's Path")
 
     def test_import_errors_name_the_legacy_code_pasted(self):
         imp = L.eval("function(t) return FA.ImportText(t) end")
         self.assertIn("isn't a build code", imp("nonsense")[1])
-        self.assertIn("Plan 1 of that code doesn't read", imp("FAL1-70425-A-0101")[1])   # only a Legacy code: its error
-        self.assertIn("newer version", imp("FAL2-70425-A-" + SAMPLE_RANKS)[1])
-        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAL1-70425-A-0101")[1])   # both broken: the build code's error
-        ok, said = imp("FAT1-warrior-Arms-0101 FAL1-70425-A-0101")   # the build reads, the plan doesn't: both said
+        self.assertIn("Plan 1 of that code doesn't read", imp("FAL1-71427-A-0101")[1])   # only a Legacy code: its error
+        self.assertIn("newer version", imp("FAL2-71427-A-" + SAMPLE_RANKS)[1])
+        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAL1-71427-A-0101")[1])   # both broken: the build code's error
+        ok, said = imp("FAT1-warrior-Arms-0101 FAL1-71427-A-0101")   # the build reads, the plan doesn't: both said
         self.assertTrue(ok)
         self.assertIn("1 Warrior build imported.", said)
         self.assertIn("Plan 1 of that code doesn't read", said)
@@ -5288,9 +4447,9 @@ class UI(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("1 Legacy plan imported for the account.", said)
         self.assertIn("Build 1 of that code doesn't read", said)
-        ok, said = imp("FAG1-warrior-0 " + SAMPLE)   # a broken gear route beside a good plan
+        ok, said = imp("FAG1-warrior-0 " + SAMPLE)   # a gear route code, which is kept no more, beside a good plan
         self.assertTrue(ok)
-        self.assertIn("Route 1 of that code doesn't read", said)
+        self.assertIn("no longer has leveling gear", said)
 
     def test_export_puts_the_plans_in_the_box(self):
         L.run("PRINTED = ''")
@@ -5311,16 +4470,16 @@ class UI(unittest.TestCase):
     def test_import_errors_name_the_code_pasted(self):
         imp = L.eval("function(t) return FA.ImportText(t) end")
         self.assertIn("isn't a build code", imp("nonsense")[1])
-        self.assertIn("Route 1 of that code doesn't read", imp("FAG1-warrior-0")[1])
-        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAG1-warrior-0")[1])   # both broken: the build code's error
-        ok, said = imp("FAT1-warrior-Arms-0101 FAG1-warrior-0")   # the build reads, the route doesn't: both said
+        # a gear route code, which the addon kept once: said to be kept no more, and nothing is imported for it
+        ok, said = imp("FAG1-warrior-0")
+        self.assertFalse(ok)
+        self.assertIn("no longer has leveling gear", said)
+        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAG1-warrior-0")[1])   # a broken build beside it: the build code's error
+        ok, said = imp("FAT1-warrior-Arms-0101 FAG1-warrior-0")   # the build reads: both said
         self.assertTrue(ok)
         self.assertIn("1 Warrior build imported.", said)
-        self.assertIn("Route 1 of that code doesn't read", said)
-        ok, said = imp("FAT1-warrior-Arms-0z " + ROUTE_CODE)
-        self.assertTrue(ok)
-        self.assertIn("1 Warrior gear route imported.", said)
-        self.assertIn("Build 1 of that code doesn't read", said)
+        self.assertIn("no longer has leveling gear", said)
+        self.assertEqual(L.eval("FA.Gear"), None)
 
 
 # The game as the Ledger sees it: the clock (NOW, in seconds, for time() and GetTime()), the character and its money,
@@ -5971,13 +5130,6 @@ class LedgerAuctions(unittest.TestCase):
         # the rest sells: none of the stack is up, so the stack is sold
         L.run("OWNED = { { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 83, buyoutAmount = 67479, timeLeftSeconds = 3600 } }; LIST()")
         self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.LiveSum().waiting"), L.eval("FA.Ledger.LiveSum().up")), ("sold", None, 1, 0))
-
-    def test_a_secret_name_is_no_name(self):
-        # the gear route's names: one the game keeps secret is not compared (that is an error in the game), it is left out
-        L.run("SECRET = {}; issecretvalue = function(v) return v == SECRET end; WAS_ZONE = GetRealZoneText; GetRealZoneText = function(id) return id == 1 and SECRET or 'Deadmines' end")
-        self.assertEqual((L.eval("FA.Gear.SourceText({ from = { 'drop', 1, 3495 } })") or "").count("dungeon 1:"), 1)
-        self.assertIn("Deadmines", L.eval("FA.Gear.SourceText({ from = { 'drop', 2, 3495 } })") or "")
-        L.run("issecretvalue = nil; GetRealZoneText = WAS_ZONE")
 
     def test_an_item_the_game_has_not_loaded_is_named_when_it_has(self):
         # the game's list has no link, and the item isn't loaded: a stand-in name, and the item asked for
