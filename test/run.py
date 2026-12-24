@@ -1662,9 +1662,9 @@ def lua_table(d):
     return "{ " + ", ".join('["%s"] = %d' % (k, v) for k, v in d.items()) + " }"
 
 
-SAMPLE = "FAL1-70425-Gatherer%27s%20Path-150000000051000000030001000"   # forever-armoury PR 1585, byte for byte
+SAMPLE = "FAL1-71427-Gatherer%27s%20Path-150000000051000000030001000"   # forever-armoury PR 1585, byte for byte
 SAMPLE_RANKS = "150000000051000000030001000"
-SAMPLE_2 = "FAL1-70425-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
+SAMPLE_2 = "FAL1-71427-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
 GATHERER = {"Master Chef": 1, "Working Overtime": 5, "Well Rested": 5, "Talented": 1, "Gourmand": 3, "The Quick and the Dead": 1}
 
 
@@ -1697,7 +1697,7 @@ class LegacyCode(unittest.TestCase):
         return L.eval("function(name, ranks, build) return FA.LegacyCode.Write({ { name = name, ranks = ranks } }, build) end")(name, ranks, build)
 
     def test_the_sites_sample_reads_and_writes_byte_for_byte(self):
-        self.assertEqual(self.plans(SAMPLE), (["Gatherer's Path|" + SAMPLE_RANKS + "|70425"], ""))
+        self.assertEqual(self.plans(SAMPLE), (["Gatherer's Path|" + SAMPLE_RANKS + "|71427"], ""))
         self.assertEqual(self.write("Gatherer's Path"), SAMPLE)
         write = L.eval("function(t) return FA.LegacyCode.Write(assert(FA.LegacyCode.Read(t))) end")
         self.assertEqual(write(SAMPLE), SAMPLE)
@@ -1705,20 +1705,20 @@ class LegacyCode(unittest.TestCase):
     def test_round_trips_names_and_an_empty_plan(self):
         for name in ["Gatherer's Path", "", "Mage's build, 31/0/20!", "Ünïcödé 🙂 名前", "a" * 40, "50% crit", "-leading-dashes-", "dots.in.name", "  Two   words "]:
             code = self.write(name)
-            self.assertRegex(code, r"^FAL1-70425-[A-Za-z0-9%]*-[0-9a-z]{27}$", name)
-            self.assertEqual(self.plans(code), (["%s|%s|70425" % (" ".join(name.split()), SAMPLE_RANKS)], ""), name)
+            self.assertRegex(code, r"^FAL1-71427-[A-Za-z0-9%]*-[0-9a-z]{27}$", name)
+            self.assertEqual(self.plans(code), (["%s|%s|71427" % (" ".join(name.split()), SAMPLE_RANKS)], ""), name)
         empty = "0" * 27
-        self.assertEqual(self.write("", empty), "FAL1-70425--" + empty)
-        self.assertEqual(self.plans("FAL1-70425--" + empty), (["|" + empty + "|70425"], ""))
+        self.assertEqual(self.write("", empty), "FAL1-71427--" + empty)
+        self.assertEqual(self.plans("FAL1-71427--" + empty), (["|" + empty + "|71427"], ""))
         # every character a chat would format comes out as %XX, and a name with spaces keeps one
         code = self.write("*bold* _it_ ||spoil|| `c` [a](b) https://a.b/c é 🙂")
-        self.assertRegex(code, r"^FAL1-70425-[A-Za-z0-9%]*-[0-9a-z]{27}$")
+        self.assertRegex(code, r"^FAL1-71427-[A-Za-z0-9%]*-[0-9a-z]{27}$")
 
     def test_write_with_a_build(self):
         self.assertEqual(self.write("A", SAMPLE_RANKS, 70001), "FAL1-70001-A-" + SAMPLE_RANKS)
         self.assertEqual(self.plans("FAL1-70001-A-" + SAMPLE_RANKS)[0], ["A|" + SAMPLE_RANKS + "|70001"])
         write = L.eval("function(a, b) return FA.LegacyCode.Write({ { name = 'A', ranks = a }, { name = 'B', ranks = b } }) end")
-        self.assertEqual(write(SAMPLE_RANKS, "0" * 27), "FAL1-70425-A-" + SAMPLE_RANKS + ".B-" + "0" * 27)
+        self.assertEqual(write(SAMPLE_RANKS, "0" * 27), "FAL1-71427-A-" + SAMPLE_RANKS + ".B-" + "0" * 27)
 
     def test_the_writer_refuses_ranks_without_the_shape(self):
         for bad in ["", "0" * 26, "0" * 28, "A" * 27, "0" * 26 + "-", "0" * 26 + "%"]:
@@ -1727,24 +1727,24 @@ class LegacyCode(unittest.TestCase):
             self.assertIn("doesn't have 27 ranks", why)
 
     def test_a_long_name_is_cut_to_40_characters_with_a_note(self):
-        got, notes = self.plans("FAL1-70425-" + "a" * 50 + "-" + SAMPLE_RANKS)
-        self.assertEqual(got, ["a" * 40 + "|" + SAMPLE_RANKS + "|70425"])
+        got, notes = self.plans("FAL1-71427-" + "a" * 50 + "-" + SAMPLE_RANKS)
+        self.assertEqual(got, ["a" * 40 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(notes, "The name of plan 1 was cut to 40 characters.")
-        self.assertEqual(self.plans("FAL1-70425-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|70425"])
-        self.assertEqual(self.plans("FAL1-70425-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
-        self.assertEqual(self.write("a" * 60), "FAL1-70425-" + "a" * 40 + "-" + SAMPLE_RANKS)
+        self.assertEqual(self.plans("FAL1-71427-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|71427"])
+        self.assertEqual(self.plans("FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
+        self.assertEqual(self.write("a" * 60), "FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)
 
     def test_a_paste_around_the_code(self):
         for pasted in [SAMPLE, "  " + SAMPLE + "\n", "`" + SAMPLE + "`", "here: " + SAMPLE + ". Enjoy!", "<" + SAMPLE + ">", "\"" + SAMPLE + "\"",
                        "Plan\n" + SAMPLE + "\nthanks", "**" + SAMPLE + "**", "here it is - " + SAMPLE + "-", SAMPLE + ".-.-"]:
-            self.assertEqual(self.plans(pasted)[0], ["Gatherer's Path|" + SAMPLE_RANKS + "|70425"], pasted)
+            self.assertEqual(self.plans(pasted)[0], ["Gatherer's Path|" + SAMPLE_RANKS + "|71427"], pasted)
 
     def test_several_plans_in_one_code_or_in_a_paste(self):
         fisher = "0000" + "5" + "0" * 22
-        one = "FAL1-70425-Gatherer%27s%20Path-" + SAMPLE_RANKS + ".Fisher-" + fisher + "." + "-" + "0" * 27
-        self.assertEqual(self.plans(one)[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS, "Fisher|%s|70425" % fisher, "|%s|70425" % ("0" * 27)])
+        one = "FAL1-71427-Gatherer%27s%20Path-" + SAMPLE_RANKS + ".Fisher-" + fisher + "." + "-" + "0" * 27
+        self.assertEqual(self.plans(one)[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS, "Fisher|%s|71427" % fisher, "|%s|71427" % ("0" * 27)])
         two = SAMPLE + " and\n" + "FAL1-70001-Fisher-" + fisher
-        self.assertEqual(self.plans(two)[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS, "Fisher|%s|70001" % fisher])
+        self.assertEqual(self.plans(two)[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS, "Fisher|%s|70001" % fisher])
 
     def test_a_code_from_another_build_reads_and_carries_its_build(self):
         # the ranks of another build can't be checked against this one's perks
@@ -1753,12 +1753,12 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(self.plans("FAL1-12345678-Old-" + SAMPLE_RANKS)[0], ["Old|%s|12345678" % SAMPLE_RANKS])
 
     def test_a_rank_past_what_its_perk_takes_is_refused_for_the_build_the_addon_knows(self):
-        err = self.error("FAL1-70425-Over-" + "6" + "0" * 26)
+        err = self.error("FAL1-71427-Over-" + "6" + "0" * 26)
         self.assertEqual(err, "Plan 1 of that code has more ranks of Master Chef than the perk takes (5). Copy the whole code again.")
         # Bartering (the third) takes 2; the most of every perk is fine
-        self.assertIn("Bartering", self.error("FAL1-70425-Over-00" + "3" + "0" * 24))
+        self.assertIn("Bartering", self.error("FAL1-71427-Over-00" + "3" + "0" * 24))
         full = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = string.format('%d', p.max) end return table.concat(out) end")()
-        self.assertEqual(self.plans("FAL1-70425-Full-" + full)[0], ["Full|%s|70425" % full])
+        self.assertEqual(self.plans("FAL1-71427-Full-" + full)[0], ["Full|%s|71427" % full])
 
     def test_errors_say_why(self):
         say = self.error
@@ -1768,23 +1768,23 @@ class LegacyCode(unittest.TestCase):
         self.assertIn("isn't a Legacy plan code", say("https://foreverarmoury.app/legacy/" + SAMPLE_RANKS))
         self.assertIn("isn't a Legacy plan code", say("FAT3-70170-warrior-Arms-0a-0"))
         self.assertIn("isn't a Legacy plan code", say("FAL-Gatherer-" + SAMPLE_RANKS))
-        self.assertIn("isn't a Legacy plan code", say("FAL0-70425--" + SAMPLE_RANKS))
-        self.assertIn("newer version", say("FAL2-70425--" + SAMPLE_RANKS))
-        self.assertIn("newer version", say("FAL999-70425--" + SAMPLE_RANKS))
-        for bad in ["FAL1-", "FAL1-70425", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
-                    "FAL1-70425-Gatherer", "FAL1-70425-" + SAMPLE_RANKS]:
+        self.assertIn("isn't a Legacy plan code", say("FAL0-71427--" + SAMPLE_RANKS))
+        self.assertIn("newer version", say("FAL2-71427--" + SAMPLE_RANKS))
+        self.assertIn("newer version", say("FAL999-71427--" + SAMPLE_RANKS))
+        for bad in ["FAL1-", "FAL1-71427", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
+                    "FAL1-71427-Gatherer", "FAL1-71427-" + SAMPLE_RANKS]:
             self.assertRegex(say(bad), r"doesn't read.*cut off", bad)
         whole = SAMPLE
         self.assertRegex(say(whole[:-1]), r"Plan 1 .* doesn't read.*cut off")          # one rank short
         self.assertRegex(say(whole[:-12]), r"Plan 1 .* doesn't read")                  # cut off in the ranks
         self.assertRegex(say(whole[:whole.index("-", 6) + 4]), r"doesn't read")        # cut off in the name
         self.assertRegex(say(whole + "0"), r"Plan 1 .* doesn't read")                  # one rank too many
-        self.assertRegex(say("FAL1-70425-Gatherer-" + SAMPLE_RANKS.upper().replace("0", "Z")), r"Plan 1 .* doesn't read")
+        self.assertRegex(say("FAL1-71427-Gatherer-" + SAMPLE_RANKS.upper().replace("0", "Z")), r"Plan 1 .* doesn't read")
         self.assertRegex(say(whole + ".Fisher"), r"Plan 2 .* doesn't read")
         self.assertRegex(say(whole + ".Fisher-" + SAMPLE_RANKS + "0"), r"Plan 2 .* doesn't read")
         self.assertRegex(say(whole + "..Fisher-" + SAMPLE_RANKS), r"Plan 2 .* doesn't read")
         for bad in ["Gath%2", "Ga%ZZth", "%FF%FE", "%C3"]:
-            self.assertRegex(say("FAL1-70425-" + bad + "-" + SAMPLE_RANKS), r"name of plan 1 .* cut off", bad)
+            self.assertRegex(say("FAL1-71427-" + bad + "-" + SAMPLE_RANKS), r"name of plan 1 .* cut off", bad)
         # a good plan after a bad one in a paste doesn't hide it
         self.assertRegex(say(whole[:-1] + " " + whole), r"Plan 1 .* doesn't read")
 
@@ -1815,8 +1815,8 @@ class LegacyCode(unittest.TestCase):
                 except locale.Error:
                     continue
                 tried.append(name)
-                self.assertEqual(self.write("Ünï 名"), "FAL1-70425-%C3%9Cn%C3%AF%20%E5%90%8D-" + SAMPLE_RANKS, name)
-                self.assertEqual(self.plans(SAMPLE + "—and more")[0], ["Gatherer's Path|%s|70425" % SAMPLE_RANKS], name)
+                self.assertEqual(self.write("Ünï 名"), "FAL1-71427-%C3%9Cn%C3%AF%20%E5%90%8D-" + SAMPLE_RANKS, name)
+                self.assertEqual(self.plans(SAMPLE + "—and more")[0], ["Gatherer's Path|%s|71427" % SAMPLE_RANKS], name)
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
@@ -1828,7 +1828,7 @@ class Legacy(unittest.TestCase):
     def setUp(self):
         L.run("RESET('traits'); LEGACY_ON = true")
 
-    def steps(self, byName, build=70425):
+    def steps(self, byName, build=71427):
         """The steps Progress lists for a plan, a line each: tree, perk and the rank it makes."""
         return L.eval("""function(build)
           local p, why = FA.Legacy.Progress({ name = 'P', ranks = LPLAN(%s), build = build })
@@ -1838,7 +1838,7 @@ class Legacy(unittest.TestCase):
           return table.concat(out, '\\n'), p.over, #p.blocked
         end""" % lua_table(byName))(build)
 
-    def apply(self, byName, build=70425):
+    def apply(self, byName, build=71427):
         return L.eval("function(build) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = build }) end" % lua_table(byName))(build)
 
     def log(self):
@@ -1850,8 +1850,8 @@ class Legacy(unittest.TestCase):
 
     # ---- the perks
     def test_the_table_is_of_the_sites_build_and_order(self):
-        self.assertEqual(L.eval("FA.Legacy.BUILD"), 70425)
-        self.assertEqual(L.eval("FA.Legacy.CLIENT"), "1.60.1.70425")
+        self.assertEqual(L.eval("FA.Legacy.BUILD"), 71427)
+        self.assertEqual(L.eval("FA.Legacy.CLIENT"), "1.60.1.71427")
         self.assertEqual(L.eval("#FA.Legacy.PERKS"), 27)
         names = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = p.name end return out end")()
         at = lambda i: names[i]
@@ -1878,7 +1878,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual((icons[1], icons[2], icons[12], icons[27]), ("achievement_profession_chefhat", "inv_misc_pocketwatch_03", "ability_marksmanship", "inv_scroll_03"))
         self.assertEqual([t.short for t in L.eval("FA.Legacy.TREES").values()], ["Prof", "Adv", "Res"])
 
-    def order(self, byName, build=70425):
+    def order(self, byName, build=71427):
         return L.eval("""function(build)
           local out = {}
           for i, s in ipairs(FA.Legacy.Order({ name = 'P', ranks = LPLAN(%s), build = build })) do out[i] = s.tree.name:sub(1, 3) .. ' ' .. s.name .. ' ' .. s.rank end
@@ -1910,7 +1910,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual(self.account(), GATHERER)
 
     def apply_limit(self, byName, limit):
-        return L.eval("function(limit) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = 70425 }, limit) end" % lua_table(byName))(limit)
+        return L.eval("function(limit) return FA.ApplyLegacy({ name = 'P', id = 1, ranks = LPLAN(%s), build = 71427 }, limit) end" % lua_table(byName))(limit)
 
     def test_a_refused_single_rank_rolls_back_its_tree(self):
         L.run("LREFUSE = 110290")
@@ -1937,16 +1937,16 @@ class Legacy(unittest.TestCase):
 
     # ---- the plans kept for the account
     def test_plans_are_kept_for_the_account_and_one_is_followed(self):
-        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ ['Working Overtime'] = 5 }), build = 70425 }, { name = 'B', ranks = LPLAN({}), build = 70001 } })")
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ ['Working Overtime'] = 5 }), build = 71427 }, { name = 'B', ranks = LPLAN({}), build = 70001 } })")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 2)
         self.assertEqual(L.eval("FA.Legacy.Plans()[1].id"), 1)
         L.run("FA.Legacy.SetActive(2)")
         self.assertEqual(L.eval("FA.Legacy.Active().name"), "B")
         # pasting a plan again as the site has it now updates its build and keeps its id, and the follow
-        L.run("FA.Legacy.Add({ { name = 'B', ranks = LPLAN({}), build = 70425 } })")
-        self.assertEqual((L.eval("#FA.Legacy.Plans()"), L.eval("FA.Legacy.Active().build"), L.eval("FA.Legacy.Active().id")), (2, 70425, 2))
+        L.run("FA.Legacy.Add({ { name = 'B', ranks = LPLAN({}), build = 71427 } })")
+        self.assertEqual((L.eval("#FA.Legacy.Plans()"), L.eval("FA.Legacy.Active().build"), L.eval("FA.Legacy.Active().id")), (2, 71427, 2))
         # the same ranks under another name is another plan
-        L.run("FA.Legacy.Add({ { name = 'C', ranks = LPLAN({}), build = 70425 } })")
+        L.run("FA.Legacy.Add({ { name = 'C', ranks = LPLAN({}), build = 71427 } })")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 3)
         self.assertTrue(L.eval("FA.Legacy.Forget(2)"))
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
@@ -1954,20 +1954,20 @@ class Legacy(unittest.TestCase):
         self.assertEqual(L.eval("FA.Legacy.Plans()[2].name"), "C")
 
     def test_plans_are_account_wide_not_a_classes(self):
-        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 70425 } }); FA.class = 'mage'")
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 71427 } }); FA.class = 'mage'")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 1)
         L.run("FA.class = 'warrior'")
 
     def test_saved_plans_that_are_damaged_are_dropped_or_repaired_at_load(self):
         ranks = SAMPLE_RANKS
         L.run("""FA.db.legacy = {
-          'junk', { name = 'Short', ranks = '0101', build = 70425 }, { name = 'Caps', ranks = '%s', build = 70425 },
-          { name = 5, ranks = '%s', build = 'x', id = 4 }, { name = 'Dup', ranks = '%s', build = 70001, id = 4 }, { name = 'Fine', ranks = '%s', build = 70425, id = 9 } }
+          'junk', { name = 'Short', ranks = '0101', build = 71427 }, { name = 'Caps', ranks = '%s', build = 71427 },
+          { name = 5, ranks = '%s', build = 'x', id = 4 }, { name = 'Dup', ranks = '%s', build = 70001, id = 4 }, { name = 'Fine', ranks = '%s', build = 71427, id = 9 } }
           FA.db.legacyFollow = 9; FA.db.nextId = 2""" % ("A" * 27, ranks, ranks, ranks))
         dropped, repaired = L.eval("function() return FA.Legacy.Repair() end")()
         self.assertEqual((dropped, repaired), (3, 2))
         names = [(p.name, p.build) for p in L.eval("FA.db.legacy").values()]
-        self.assertEqual(names, [("", 0), ("Dup", 70001), ("Fine", 70425)])
+        self.assertEqual(names, [("", 0), ("Dup", 70001), ("Fine", 71427)])
         ids = [p.id for p in L.eval("FA.db.legacy").values()]
         self.assertEqual(len(set(ids)), 3)
         self.assertGreater(L.eval("FA.db.nextId"), max(ids))
@@ -1975,15 +1975,15 @@ class Legacy(unittest.TestCase):
         L.run("FA.db.legacyFollow = 777; FA.Legacy.Repair()")
         self.assertIsNone(L.eval("FA.db.legacyFollow"))
         # at load, FA.Init says so
-        L.run("PRINTED = ''; ForeverArmouryDB = { legacy = { 'junk', { name = 'A', ranks = '%s', build = 70425 } } }; FA.Init()" % ranks)
+        L.run("PRINTED = ''; ForeverArmouryDB = { legacy = { 'junk', { name = 'A', ranks = '%s', build = 71427 } } }; FA.Init()" % ranks)
         self.assertIn("Your saved Legacy plans were damaged: dropped 1 saved Legacy plan it couldn't read, and repaired 1 saved Legacy plan with a missing name, build or id.", L.eval("PRINTED"))
         L.run("ForeverArmouryDB = { legacy = 5 }; FA.Init()")
         self.assertEqual(L.eval("#FA.db.legacy"), 0)
 
     def test_export_gives_a_code_a_build(self):
         self.assertIsNone(L.eval("FA.Legacy.Export()"))
-        L.run("""FA.Legacy.Add({ { name = "Gatherer's Path", ranks = '%s', build = 70425 }, { name = 'Old', ranks = LPLAN({}), build = 70001 },
-          { name = 'Second', ranks = LPLAN({ Gourmand = 1 }), build = 70425 } })""" % SAMPLE_RANKS)
+        L.run("""FA.Legacy.Add({ { name = "Gatherer's Path", ranks = '%s', build = 71427 }, { name = 'Old', ranks = LPLAN({}), build = 70001 },
+          { name = 'Second', ranks = LPLAN({ Gourmand = 1 }), build = 71427 } })""" % SAMPLE_RANKS)
         lines = L.eval("FA.Legacy.Export()").split("\n")
         self.assertEqual(lines, [SAMPLE + ".Second-" + "0" * 19 + "1" + "0" * 7, "FAL1-70001-Old-" + "0" * 27])
         # and it reads back as the plans that were kept
@@ -1999,7 +1999,7 @@ class Legacy(unittest.TestCase):
                           "Adv Well Rested 1", "Adv Well Rested 2", "Adv Well Rested 3", "Adv Well Rested 4", "Adv Well Rested 5", "Adv Talented 1",                            # and Talented a full Well Rested
                           "Res Gourmand 1", "Res Gourmand 2", "Res Gourmand 3", "Res The Quick and the Dead 1"])
         self.assertEqual((over, blocked), (0, 0))
-        p = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Working Overtime'] = 5 }), build = 70425 })
+        p = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Working Overtime'] = 5 }), build = 71427 })
           return p.wanted, p.had, p.spent, p.perks[1].want, p.perks[2].want, p.perks[2].have end""")()
         self.assertEqual(p, (6, 0, 0, 1, 5, 0))
 
@@ -2034,24 +2034,32 @@ class Legacy(unittest.TestCase):
 
     def test_a_plan_that_cant_be_bought_as_it_stands_says_so(self):
         # Master Chef wants 5 points on the tree first, which the plan doesn't give; Talented wants a full Well Rested
-        blocked = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Talented'] = 1, ['Well Rested'] = 2 }), build = 70425 })
+        blocked = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Master Chef'] = 1, ['Talented'] = 1, ['Well Rested'] = 2 }), build = 71427 })
           local out = {} for i, b in ipairs(p.blocked) do out[i] = FA.Legacy.PERKS[b.perk].name .. ': ' .. b.why end
           return table.concat(out, '|'), #p.steps end""")()
         self.assertEqual(blocked, ("Master Chef: the plan has too few points in Professions before it|Talented: the plan doesn't fill Well Rested first", 2))
         # a perk the game doesn't sell yet (one of the Unknown ones)
         ranks = "0" * 6 + "1" + "0" * 20
-        blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 70425 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
+        blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 71427 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
         self.assertEqual(blocked, (113508, "the game doesn't sell it yet", 0))
 
     def test_a_plan_from_another_build_is_shown_and_never_followed(self):
         steps, why = self.steps(GATHERER, 70001)
         self.assertIsNone(steps)
         self.assertIn("client build 70001", why)
-        self.assertIn("70425", why)
+        self.assertIn("71427", why)
         _, why = self.steps(GATHERER, 0)
         self.assertIn("client build unknown", why)
         self.assertTrue(L.eval("FA.Legacy.Differs({ build = 70001 })"))
         self.assertFalse(L.eval("FA.Legacy.Differs({ build = 70425 })"))
+        # the site's build moves with every refresh of the game's data, and the perks stayed as they were: a plan from
+        # any build that had this table is the same plan (a new code from the site said it was another's)
+        self.assertFalse(L.eval("FA.Legacy.Differs({ build = 71427 })"))
+        self.assertFalse(L.eval("FA.Legacy.Differs({ build = 70755 })"))
+        self.assertTrue(L.eval("FA.Legacy.Differs({ build = 71428 })"))   # one the addon hasn't seen is not taken on trust
+        self.assertTrue(L.eval("FA.Legacy.SAME[FA.Legacy.BUILD]"))
+        for build in (70425, 70755, 71427):
+            self.assertIsNotNone(self.steps(GATHERER, build)[0], build)   # and Apply has steps for it, not a refusal
         ok, said = self.apply(GATHERER, 70001)
         self.assertFalse(ok)
         self.assertIn("70001", said)
@@ -2079,7 +2087,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual(L.eval("function() local a, c = FA.Legacy.Points(); return a == nil and c == nil end")(), True)
 
     def plan_size(self, byName=GATHERER):
-        return L.eval("function() local list, p, held = FA.Legacy.Plan({ ranks = LPLAN(%s), build = 70425 }); return list and #list, list and held, (not list) and p or nil end" % lua_table(byName))()
+        return L.eval("function() local list, p, held = FA.Legacy.Plan({ ranks = LPLAN(%s), build = 71427 }); return list and #list, list and held, (not list) and p or nil end" % lua_table(byName))()
 
     def test_the_points_available_stop_the_list(self):
         self.assertEqual(self.plan_size(), (16, 0, None))
@@ -3478,7 +3486,7 @@ class UI(unittest.TestCase):
         self.press("plan")
         self.press("plan")
         self.assertEqual(self.out("plan"), (True, True))
-        L.run("FA.ImportText('FAL1-70425-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
+        L.run("FA.ImportText('FAL1-71427-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
         self.press("legacy")
         self.assertFalse(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
@@ -3794,7 +3802,7 @@ class UI(unittest.TestCase):
         L.run("LEGACY_ON = true")
         ok, said = L.eval("function(t) return FA.ImportText(t) end")("FAL1-70001-Old-" + SAMPLE_RANKS)
         self.assertTrue(ok)
-        self.assertIn("1 Legacy plan imported for the account. 1 is from another client build than the addon's Legacy perks (70425), so it is shown and never bought. Following Old.", said)
+        self.assertIn("1 Legacy plan imported for the account. 1 is from another client build than the addon's Legacy perks (71427), so it is shown and never bought. Following Old.", said)
         L.run("FA.db.legacyPlansOpen = true; FA.RefreshLegacy()")
         shown, status, apply, enabled, why, plans, perks = self.legacy()
         self.assertEqual(plans, "> |cffff6060! |rOld")
@@ -3808,7 +3816,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#POPUPS"), 0)
 
     def test_the_plan_list_follows_forgets_and_scrolls(self):
-        codes = " ".join("FAL1-70425-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9))
+        codes = " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9))
         L.run("FA.db.legacyPlansOpen = true")   # picking a plan closes the list unless it was opened on purpose
         L.run("FA.ImportText('%s')" % codes)
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
@@ -3828,7 +3836,7 @@ class UI(unittest.TestCase):
         L.run("local p = ForeverArmouryLegacyPanel; p.scripts.OnMouseWheel(p, 1)")
         self.assertEqual(self.legacy()[5].split("\n")[0], "  P3")
         # forgetting asks, and a colour escape in a name is drawn as typed
-        L.run("FA.ImportText('FAL1-70425-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "')")
+        L.run("FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "')")
         self.assertEqual(L.eval("FA.Legacy.Plans()[9].name"), "A|cffFF0000Red|r")
         L.run("FA.ScrollLegacy(100)")
         self.assertEqual(self.legacy()[5].split("\n")[-1], "  A||cffFF0000Red||r")
@@ -3839,7 +3847,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
 
     def test_a_perk_the_plan_cant_buy_is_red(self):
-        L.run("LEGACY_ON = true; FA.ImportText('FAL1-70425-Odd-" + "1" + "0" * 26 + "')")
+        L.run("LEGACY_ON = true; FA.ImportText('FAL1-71427-Odd-" + "1" + "0" * 26 + "')")
         shown, status, *_ = self.legacy()
         self.assertIn("Master Chef can't be bought: the plan has too few points in Professions before it.", status)
         self.assertEqual(self.legacy()[2:4], ("Apply", False))
@@ -4257,7 +4265,7 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("#POPUPS"), 0)
 
     # ---- a click on a rank of a tree that isn't on show switches the window to it
-    ADVENTURE = "FAL1-70425-Adventure-" + "0" * 10 + "3" + "0" * 16   # three ranks of Well Rested
+    ADVENTURE = "FAL1-71427-Adventure-" + "0" * 10 + "3" + "0" * 16   # three ranks of Well Rested
 
     def test_a_click_switches_to_the_perks_tree_and_buys(self):
         self.follow_legacy(self.ADVENTURE)
@@ -4347,7 +4355,7 @@ class UI(unittest.TestCase):
         height = lambda: L.eval("ForeverArmouryLegacyPanel.height")
         press = lambda: L.run("local h = ForeverArmouryLegacyPanel.plansHeader; h.scripts.OnClick(h)")
         self.assertEqual((header(), listed()), (("Plans (0)", MINUS), 0))
-        L.run("FA.ImportText('FAL1-70425-A-%s FAL1-70425-B-%s')" % (SAMPLE_RANKS, "0" * 27))
+        L.run("FA.ImportText('FAL1-71427-A-%s FAL1-71427-B-%s')" % (SAMPLE_RANKS, "0" * 27))
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
         self.assertEqual((header(), listed()), (("Plans (2)", MINUS), 2))   # open until a plan is followed
         self.assertIsNone(L.eval("FA.db.legacyPlansOpen"))                    # nobody has chosen: the default is derived
@@ -4372,12 +4380,12 @@ class UI(unittest.TestCase):
         L.run("FA.db.legacyPlansOpen = 'yes'; FA.RefreshLegacy()")   # a saved value that isn't a choice is no choice
         self.assertEqual(header()[1], MINUS)
         # a name is drawn as typed
-        L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-70425-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
+        L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
         self.assertEqual(header()[0], "A||cffFF0000Red||r")
 
     def test_the_closed_plans_list_leaves_the_arrows_and_the_wheel_alone(self):
         L.run("FA.db.legacyPlansOpen = true")
-        L.run("FA.ImportText('" + " ".join("FAL1-70425-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
+        L.run("FA.ImportText('" + " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
         self.assertTrue(L.eval("ForeverArmouryLegacyPanel.down.shown"))
         L.run("FA.db.legacyPlansOpen = false; FA.RefreshLegacy()")
         self.assertEqual((L.eval("ForeverArmouryLegacyPanel.up.shown"), L.eval("ForeverArmouryLegacyPanel.down.shown"), L.eval("ForeverArmouryLegacyPanel.more.shown")), (False, False, False))
@@ -4427,10 +4435,10 @@ class UI(unittest.TestCase):
     def test_import_errors_name_the_legacy_code_pasted(self):
         imp = L.eval("function(t) return FA.ImportText(t) end")
         self.assertIn("isn't a build code", imp("nonsense")[1])
-        self.assertIn("Plan 1 of that code doesn't read", imp("FAL1-70425-A-0101")[1])   # only a Legacy code: its error
-        self.assertIn("newer version", imp("FAL2-70425-A-" + SAMPLE_RANKS)[1])
-        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAL1-70425-A-0101")[1])   # both broken: the build code's error
-        ok, said = imp("FAT1-warrior-Arms-0101 FAL1-70425-A-0101")   # the build reads, the plan doesn't: both said
+        self.assertIn("Plan 1 of that code doesn't read", imp("FAL1-71427-A-0101")[1])   # only a Legacy code: its error
+        self.assertIn("newer version", imp("FAL2-71427-A-" + SAMPLE_RANKS)[1])
+        self.assertIn("Build 1 of that code doesn't read", imp("FAT2-70170-warrior-A-0a0 FAL1-71427-A-0101")[1])   # both broken: the build code's error
+        ok, said = imp("FAT1-warrior-Arms-0101 FAL1-71427-A-0101")   # the build reads, the plan doesn't: both said
         self.assertTrue(ok)
         self.assertIn("1 Warrior build imported.", said)
         self.assertIn("Plan 1 of that code doesn't read", said)
