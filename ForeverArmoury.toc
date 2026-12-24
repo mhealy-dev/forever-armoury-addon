@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Forever Armoury
-## Notes: Your Forever Armoury talent builds, leveling gear route and Legacy plans in the game: paste them in and see what's next.
+## Notes: Your Forever Armoury talent builds and Legacy plans in the game: paste them in and see what's next.
 ## OptionalDeps: Auctionator
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## Author: Forever Armoury
@@ -17,11 +17,7 @@ Talents.lua
 Builds.lua
 Strip.lua
 TalentUI.lua
-GearCode.lua
-Data/Routes.lua
 Data/Recipes.lua
-Gear.lua
-GearUI.lua
 LegacyCode.lua
 Legacy.lua
 LegacyUI.lua
