@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Removed: the leveling gear part. Its panel covered the character window's tabs. `/fa gear` and gear route codes are gone with it.
 - Auction Buddy's first page has its two lists one over the other, each the window's whole width, so every column fits: the lowest price and the deposit are back beside what is in your bags. Skip and Post are on the green band, Skip and Cancel on the red one, and a click on a band folds its list away so the other has the whole height.
 - Check prices prices your bags first, then checks your auctions, and Post works while the auctions are still being checked. The check waits while the pointer is on Post, and a press it can't take yet says so in chat.
 - An auction whose item the game had not loaded yet no longer shows with no name.

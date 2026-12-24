@@ -383,7 +383,7 @@ function FA.HookTalentFrame()
   FA.Refresh()
 end
 
---[[ /fa: the builds panel beside the talent window; a panel that was put away comes back, as /fa gear's does.
+--[[ /fa: the builds panel beside the talent window; a panel that was put away comes back, as /fa legacy's does.
      The addon does not open the talent window itself. The window is the spell book's too, and one opened by an addon
      keeps the addon's mark on which of its pages is up: a spell clicked in the spell book afterwards is blocked
      ("an action only available to the Blizzard UI") until the next reload. The player opens it; the panel is there. ]]
@@ -419,7 +419,7 @@ local function makeImportBox()
   hint:SetPoint("TOPLEFT", 16, -34)
   hint:SetPoint("TOPRIGHT", -16, -34)
   hint:SetJustifyH("LEFT")
-  hint:SetText("Paste a build code, a gear route code or a Legacy plan code from the site (Copy for addon) and press Import. Export puts your builds' and Legacy plans' codes here to copy.")
+  hint:SetText("Paste a build code or a Legacy plan code from the site (Copy for addon) and press Import. Export puts your builds' and Legacy plans' codes here to copy.")
 
   local scroll = CreateFrame("ScrollFrame", "ForeverArmouryImportScroll", importBox, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 18, -64)
@@ -470,25 +470,24 @@ local function makeImportBox()
   close:SetScript("OnClick", function() importBox:Hide() end)
 end
 
---[[ Reads the codes in a pasted text and keeps their builds, gear routes and Legacy plans; says what came of it in
-     the box and in chat. One paste can hold all three kinds. When none reads, the error is that of the first kind the
-     text has a code of (builds, then gear, then Legacy), else the build code's; when some kinds read and another
-     doesn't, the other's error is added. ]]
+--[[ Reads the codes in a pasted text and keeps their builds and Legacy plans; says what came of it in the box and in
+     chat. One paste can hold both kinds. When none reads, the error is that of the first kind the text has a code of
+     (builds, then Legacy), else the build code's; when one kind reads and the other doesn't, the other's error is
+     added. A gear route code, which the addon kept once, is said to be kept no more. ]]
+local GEAR_GONE = "The addon no longer has leveling gear: a gear route code is not kept."
 function FA.ImportText(text)
   local builds, err, notes = FA.Code.Read(text)
-  local routes, gerr, gnotes = nil, nil, nil
-  if FA.GearCode then routes, gerr, gnotes = FA.GearCode.Read(text) end
   local plans, lerr, lnotes = nil, nil, nil
   if FA.LegacyCode then plans, lerr, lnotes = FA.LegacyCode.Read(text) end
   local hasBuild = tostring(text or ""):find("FAT%d%d?%d?%-") ~= nil
-  local hasGear = FA.GearCode and FA.GearCode.Find(text)
+  local hasGear = tostring(text or ""):find("FAG%d%d?%d?%-") ~= nil
   local hasLegacy = FA.LegacyCode and FA.LegacyCode.Find(text)
   --[[ the errors of the kinds the text has a code of and that didn't read, in order ]]
   local errors = {}
   if hasBuild and not builds then errors[#errors + 1] = err end
-  if hasGear and not routes then errors[#errors + 1] = gerr end
+  if hasGear then errors[#errors + 1] = GEAR_GONE end
   if hasLegacy and not plans then errors[#errors + 1] = lerr end
-  if not builds and not routes and not plans then
+  if not builds and not plans then
     err = errors[1] or err
     if importBox then importBox.status:SetText("|cffff6060" .. err .. "|r") end
     return false, err
@@ -520,14 +519,6 @@ function FA.ImportText(text)
       end
     end
   end
-  if routes then
-    local rmine, rothers = FA.Gear.Add(routes)
-    said = said .. (said ~= "" and " " or "") .. (rmine == 0 and "No " or rmine .. " ") .. className .. (rmine == 1 and " gear route" or " gear routes") .. " imported"
-    if rothers > 0 then said = said .. ", and " .. rothers .. " for other classes kept for their characters" end
-    said = said .. "."
-    for _, n in ipairs(gnotes or {}) do said = said .. " " .. n end
-    if rmine > 0 and FA.Gear.Spec() == nil then said = said .. " Follow a build, or pick the route's spec in the gear panel." end
-  end
   if plans then
     local count = FA.Legacy.Add(plans)
     said = said .. (said ~= "" and " " or "") .. count .. (count == 1 and " Legacy plan" or " Legacy plans") .. " imported for the account."
@@ -549,7 +540,6 @@ function FA.ImportText(text)
   if importBox then importBox.status:SetText(said); importBox.box:SetText("") end
   FA.Print(said)
   FA.Refresh()
-  if FA.RefreshGear then FA.RefreshGear() end
   if FA.RefreshLegacy then FA.RefreshLegacy() end
   return true, said
 end

@@ -7,10 +7,6 @@
        Builds.lua      the saved builds, the character's active one, and where it is on it (FA.Progress)
        Strip.lua       the strip of icons beside a window, shared by the talent window and the Legacy window, and the highlights in the trees (FA.Strip)
        TalentUI.lua    the panel beside the talent window and its side of the strip, the import box, the settings
-       GearCode.lua    a gear route code as the site writes it, read and written (FA.GearCode)
-       Data/Routes.lua the gear routes the addon ships, written by tools/routes.py (FA.RouteData)
-       Gear.lua        the shipped and the saved gear routes, the character's, and the next pieces at its level (FA.Gear)
-       GearUI.lua      the panel beside the character window listing them
        LegacyCode.lua  a Legacy plan code as the site writes it, read and written (FA.LegacyCode)
        Legacy.lua      the account's Legacy plans, where it is on one, and what Apply buys in the three Legacy trees (FA.Legacy)
        LegacyUI.lua    the strip and the panel beside the game's Legacy window listing them
@@ -21,9 +17,8 @@
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
        Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
-     Saved variables: ForeverArmouryDB for the account (every build and gear route, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
-     and ForeverArmouryCharDB for the character (which build it follows, whether the panel's build list is open, and the
-     spec it chose for its gear route). Besides the parts' switches the account has strip, where the strips start and how big their icons are. ]]
+     Saved variables: ForeverArmouryDB for the account (every build, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
+     and ForeverArmouryCharDB for the character (which build it follows and whether the panel's build list is open). Besides the parts' switches the account has strip, where the strips start and how big their icons are. ]]
 
 local ADDON, FA = ...
 _G.ForeverArmoury = FA
@@ -63,7 +58,7 @@ function FA.TalentedRank(build)
 end
 function FA.FirstLevel(build) return FA.FIRST_LEVEL - (FA.TalentedRank(build)) end
 
---[[ The addon's parts, each with its own switch (FA.PartOn). The level plan and the leveling gear are the first;
+--[[ The addon's parts, each with its own switch (FA.PartOn). The level plan and the Legacy plans are the first;
      BIS lists, macros and the UI layout may follow. A part that is off draws nothing and hooks nothing it can avoid.
      A part is on unless DEFAULTS.parts says otherwise: Sell and Fishing are off until they are turned on.
 
@@ -77,7 +72,6 @@ FA.LEDGER = true
 --@end-debug@
 FA.PARTS = {
   { key = "plan", name = "Level plan", panel = "the level plan", text = "Your builds beside the talent window, with the next talent to take" },
-  { key = "gear", name = "Leveling gear", panel = "the leveling gear", text = "The site's gear route beside the character window: the pieces to get at your level, and where" },
   { key = "legacy", name = "Legacy plans", panel = "the Legacy plan", text = "The site's Legacy plan beside the Legacy window: a strip of its ranks, the perks still to buy, and Apply buying them" },
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
   { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
@@ -91,7 +85,7 @@ end
      view after it. And the size of its icons, in pixels. ]]
 FA.STRIP_MAX = { past = 5, coming = 8 }
 FA.STRIP_SIZE = { min = 34, max = 56 }
-local DEFAULTS = { builds = {}, gear = {}, legacy = {}, nextId = 1, parts = { plan = true, gear = true, legacy = true, ledger = true, sell = false, fishing = false }, shown = { plan = true, gear = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
+local DEFAULTS = { builds = {}, legacy = {}, nextId = 1, parts = { plan = true, legacy = true, ledger = true, sell = false, fishing = false }, shown = { plan = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
 
 function FA.Print(text)
   (DEFAULT_CHAT_FRAME or ChatFrame1):AddMessage("|cffffd100Forever Armoury:|r " .. tostring(text))
@@ -111,7 +105,6 @@ function FA.Init()
   ForeverArmouryDB = ForeverArmouryDB or {}
   local db = ForeverArmouryDB
   if type(db.builds) ~= "table" then db.builds = {} end
-  if type(db.gear) ~= "table" then db.gear = {} end
   if type(db.legacy) ~= "table" then db.legacy = {} end
   if type(db.nextId) ~= "number" then db.nextId = DEFAULTS.nextId end
   if type(db.parts) ~= "table" then db.parts = {} end
@@ -183,14 +176,13 @@ end
 
 function FA.RefreshAll()
   if FA.Refresh then FA.Refresh() end
-  if FA.RefreshGear then FA.RefreshGear() end
   if FA.RefreshLegacy then FA.RefreshLegacy() end
   if FA.RefreshLedger then FA.RefreshLedger() end
   if FA.Sell then FA.Sell.Sync() end
   if FA.Fishing then FA.Fishing.Sync() end
 end
 
---[[ A part on or off. Turning one on brings its panel back if it was put away, so a switch (the options page, /fa gear on)
+--[[ A part on or off. Turning one on brings its panel back if it was put away, so a switch (the options page, /fa legacy on)
      always ends with the panel out. ]]
 function FA.SetPart(key, on)
   FA.db.parts[key] = on and true or false
@@ -396,8 +388,6 @@ local HELP = {
   "/fa export  the code for every build of your class, to paste into the site",
   "/fa list  your builds for this class",
   "/fa plan on|off  the level plan part",
-  "/fa gear  the character window with your gear route beside it",
-  "/fa gear on|off  the leveling gear part",
   "/fa legacy  the Legacy window with your Legacy plan beside it",
   "/fa legacy on|off  the Legacy plans part",
   "/fa ledger  the Ledger: your account's gold and trades",
@@ -442,12 +432,6 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     local on = rest:lower()
     if on == "on" then FA.SetPart("plan", true) elseif on == "off" then FA.SetPart("plan", false) else FA.SetPart("plan", not FA.PartOn("plan")) end
     FA.Print("Level plan " .. (FA.PartOn("plan") and "on" or "off") .. ".")
-  elseif cmd == "gear" then
-    local on = rest:lower()
-    if on == "on" then FA.SetPart("gear", true); FA.Print("Leveling gear on.")
-    elseif on == "off" then FA.SetPart("gear", false); FA.Print("Leveling gear off.")
-    elseif not FA.PartOn("gear") then FA.Print("The leveling gear part is off. /fa gear on turns it on.")
-    elseif FA.ToggleGear then FA.ToggleGear() end
   elseif cmd == "legacy" then
     local on = rest:lower()
     if on == "on" then FA.SetPart("legacy", true); FA.Print("Legacy plans on.")
@@ -573,7 +557,6 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
     FA.HookWipe()
     if FA.HookTalentFrame then FA.HookTalentFrame() end
-    if FA.HookCharacterFrame then FA.HookCharacterFrame() end
     if FA.HookLegacyFrame then FA.HookLegacyFrame() end
     if FA.HookAuctionHouse and FA.LEDGER and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.Sell and AuctionHouseFrame then FA.Sell.Hook() end
