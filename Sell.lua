@@ -65,15 +65,17 @@ Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", flo
        is over cDepPct hundredths of its price; cLeft "short" or "medium", it has under 30 minutes or 2 hours left;
        cFloor, the lowest is under the floor; cOwn, another character of the account sells the item; cOne, it is the
        character's last auction of the item; its price is under cLeast copper (0: no limit). cUp: one that is the
-       cheapest is offered too when posted again it would get cUpBy hundredths more, or better. ]]
+       cheapest is offered too when posted again it would get cUpBy hundredths more, or better. cEnd "short" or
+       "medium": one with under 30 minutes or 2 hours left is offered, undercut or not, to go up afresh; cLeft
+       says nothing of those. ]]
   cAhead = "any", cAheadN = 10, cGap = "any", cGapPct = 2, cGapAmount = 100, cSame = true, cDep = "any", cDepPct = 5, cLeft = "any",
-  cFloor = true, cOwn = true, cOne = false, cLeast = 0, cUp = false, cUpBy = 5 }
+  cFloor = true, cOwn = true, cOne = false, cLeast = 0, cUp = false, cUpBy = 5, cEnd = "no" }
 local BOOL = { own = true, suggest = true, cSame = true, cFloor = true, cOwn = true, cOne = true, cUp = true }
 local CHOICE = {
   cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
   cAhead = { any = true, more = true }, cGap = { any = true, pct = true, amount = true }, cDep = { any = true, cap = true },
-  cLeft = { any = true, short = true, medium = true },
+  cLeft = { any = true, short = true, medium = true }, cEnd = { no = true, short = true, medium = true },
 }
 local LIMIT = { cutAmount = { 1, 1e9 }, cutPct = { 0, 90 }, floorFixed = { 0, 1e10 }, floorVendor = { 0, 10000 }, floorUsual = { 0, 1000 },
   aloneUsual = { 1, 10000 }, aloneFixed = { 0, 1e10 }, bait = { 1, 100000 }, hours = { 1, 3 }, keep = { 0, 100000 }, most = { 0, 100000 }, tries = { 0, 1000 },
@@ -1227,9 +1229,9 @@ local function seatUps()   -- a place for each auction up that has none yet: by 
 end
 local function inPlace(x, y) return (upSeat[x.rec.a] or 0) < (upSeat[y.rec.a] or 0) end
 --[[ Why the cancel rule leaves an auction up whatever is ahead of it, in words; nil when it doesn't. ]]
-local function keptUp(rec, rule, alts)   -- alts: the items other characters sell, read once for the whole list
+local function keptUp(rec, rule, alts, ending)   -- alts: the items other characters sell, read once for the whole list; ending: it comes down for its time left, so cLeft is not asked
   if rule.cLeast > 0 and rec.price < rule.cLeast then return "Left up: priced under " .. Sell.Money(rule.cLeast) end
-  local left = rec.ends and rec.ends - time()
+  local left = not ending and rec.ends and rec.ends - time()
   if left and rule.cLeft == "short" and left < 1800 then return "Left up: under 30 minutes left" end
   if left and rule.cLeft == "medium" and left < 7200 then return "Left up: under 2 hours left" end
   local whole = rec.price * (rec.qty or 1)
@@ -1248,6 +1250,19 @@ local function raiseOf(rec, standing, alts)
   if p.hold or not p.price or p.price <= rec.price or p.price * 100 < rec.price * (100 + rule.cUpBy) then return nil end
   local row = { rec = rec, standing = standing, raise = true, cancel = true, why = "Could go up to " .. Sell.Money(p.price), price = p.price }
   local kept = keptUp(rec, rule, alts)
+  if kept then row.cancel, row.kept, row.why = false, true, kept end
+  return row
+end
+--[[ An auction about to run out, which the rule (cEnd) takes down to go up afresh, undercut or not: its row,
+     { rec, standing, ending = true, cancel, why, old = true when its price isn't known }; nil for any other. ]]
+local function endOf(rec, standing, alts)
+  local left = rec.ends and rec.ends - time()
+  if not left or left <= 0 or Sell.Never(rec.id) then return nil end
+  local rule = Sell.Rule(rec.id)
+  if not ((rule.cEnd == "short" and left < 1800) or (rule.cEnd == "medium" and left < 7200)) then return nil end
+  local row = { rec = rec, standing = standing, ending = true, cancel = true, why = "Runs out in under " .. (rule.cEnd == "short" and "30 minutes" or "2 hours") }
+  if standing == nil or not rec.ck or time() - rec.ck > Sell.OLD then row.old = true end
+  local kept = keptUp(rec, rule, alts, true)
   if kept then row.cancel, row.kept, row.why = false, true, kept end
   return row
 end
@@ -1272,7 +1287,7 @@ function Sell.Undercut()
   for _, rec in ipairs(live) do if not cancelled[rec.a] then ups[rec.id] = (ups[rec.id] or 0) + 1 end end
   for _, rec in ipairs(live) do
     local standing, by = Ledger.Standing(rec)
-    local raise = not cancelled[rec.a] and shownIn(rec.id, only) and raiseOf(rec, standing, alts) or nil
+    local raise = not cancelled[rec.a] and shownIn(rec.id, only) and (endOf(rec, standing, alts) or raiseOf(rec, standing, alts)) or nil
     if raise then
       if raise.cancel and passedUp[rec.a] then raise.cancel, raise.skip, raise.why = false, true, "Skipped" end
       rows[#rows + 1] = raise
@@ -1340,7 +1355,7 @@ function Sell.Fine()
   local only, alts = Sell.Only(), altsOnce()
   for _, rec in ipairs(Ledger.Live(char())) do
     local standing = Ledger.Standing(rec)
-    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) and not raiseOf(rec, standing, alts) then
+    if standing ~= "undercut" and standing ~= "matched" and not cancelled[rec.a] and shownIn(rec.id, only) and not endOf(rec, standing, alts) and not raiseOf(rec, standing, alts) then
       rows[#rows + 1] = { rec = rec, standing = standing, old = standing ~= nil and (not rec.ck or time() - rec.ck > Sell.OLD) or nil }
     end
   end
