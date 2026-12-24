@@ -426,7 +426,7 @@ function FA.SellRuleLines()
     { label = "Same price, posted after you", parts = { W("Counts as undercut", "cSame", true), W("Left alone", "cSame", false) } },
     { head = "But never when" },
     { label = "Its deposit is over", parts = { W("No limit", "cDep", "any"), W("A share of its price", "cDep", "cap"), E("cDepPct", false, { "cDep", "cap" }), T("%") } },
-    { label = "Its time left is under", parts = { W("No limit", "cLeft", "any"), W("30 minutes", "cLeft", "short"), W("2 hours", "cLeft", "medium") } },
+    { label = "It has less time left than", parts = { W("No limit", "cLeft", "any"), W("30 minutes", "cLeft", "short"), W("2 hours", "cLeft", "medium") } },
     { label = "Lowest is under your floor", parts = { W("Leave it up", "cFloor", true), W("Cancel it", "cFloor", false) } },
     { label = "Your other character sells it", parts = { W("Leave it up", "cOwn", true), W("Cancel it", "cOwn", false) } },
     { label = "It is your last one up", parts = { W("Leave it up", "cOne", true), W("Cancel it", "cOne", false) } },
@@ -434,6 +434,8 @@ function FA.SellRuleLines()
     { head = "And to post it higher" },
     { label = "Cheaper sellers are gone", parts = { W("Offer a cancel", "cUp", true), W("Leave it up", "cUp", false) } },
     { label = "Only for a gain of", parts = { E("cUpBy"), T("% or more over your price") } },
+    { head = "And one about to run out, undercut or not" },
+    { label = "Cancel it with under", parts = { W("Never", "cEnd", "no"), W("30 minutes left", "cEnd", "short"), W("2 hours left", "cEnd", "medium") } },
   }) do lines[#lines + 1] = line end
   return lines
 end

@@ -984,6 +984,29 @@ for _, r in ipairs(Sell.Up()) do if r.rec.id == 2770 then rows = rows + 1; eq(r.
 eq(rows, 1, "listed once")
 set("cUpBy", 60); eq(of(2770), nil, "42% more is under a gain of 60%")
 set("cUpBy", 5); set("cLeast", 150); eq(of(2770).cancel, false, "and the never-whens hold for it too"); set("cLeast", 0); set("cUp", false)
+-- one about to run out comes down to go up afresh, undercut or not
+local function fine(id) for _, r in ipairs(Sell.Fine()) do if r.rec.id == id then return r end end end
+local oreRec = fine(2770).rec
+oreRec.ends = time() + 600; of(765).rec.ends = time() + 600
+eq(of(2770), nil, "as it comes, the cheapest one is left be however little time it has")
+set("cEnd", "short")
+local ore = of(2770)
+check(ore and ore.cancel and ore.ending, "ten minutes left: the cheapest one is offered"); eq(ore.why, "Runs out in under 30 minutes", "said so"); eq(fine(2770), nil, "and is no longer among those left be")
+eq(of(765).ending, true, "an undercut one too"); eq(of(765).why, "Runs out in under 30 minutes", "for its time")
+eq(of(2447).ending, nil, "one with hours left is offered as undercut"); eq(of(2447).cancel, true, "as before")
+rows = 0
+for _, r in ipairs(Sell.Up()) do if r.rec.id == 2770 then rows = rows + 1; eq(r.under, false, "the ore is not undercut, all the same") end; if r.rec.id == 765 then eq(r.under, true, "the silverleaf is") end end
+eq(rows, 1, "listed once")
+set("cLeft", "short"); eq(of(765).cancel, true, "leaving the short ones up says nothing of one that comes down for its time"); set("cLeft", "any")
+set("cLeast", 150); eq(of(2770).cancel, false, "the other never-whens hold for it"); eq(of(2770).kept, true, "left up"); set("cLeast", 0)
+oreRec.ends = time() + 3600; eq(of(2770), nil, "an hour left is over 30 minutes")
+set("cEnd", "medium"); eq(of(2770).why, "Runs out in under 2 hours", "and under 2 hours")
+oreRec.ends = time() - 5; eq(of(2770), nil, "one whose time is up is not offered")
+oreRec.ends = time() + 600
+Sell.SetNever(2770, "account"); eq(of(2770), nil, "nor one never sold"); Sell.SetNever(2770, nil)
+set("cEnd", "no"); eq(of(2770), nil, "and never unless the rule says so")
+oreRec.ends = time() + 86400; of(765).rec.ends = time() + 86400
+eq(Sell.Set(nil, "cEnd", "soon"), false, "no such choice")
 -- a list by its own rule
 local i = Sell.AddList("Herbs"); Sell.SetList(2447, i)
 check(Sell.Set(i, "cGap", "amount"), "the list's own"); check(Sell.Set(i, "cGapAmount", 50), "amount")
@@ -1240,8 +1263,8 @@ lines[2].parts[3].commit("2s 50c")
 eq(Sell.Rule(1).cut, "amount", "typing an amount chooses it"); eq(Sell.Rule(1).cutAmount, 250, "and sets it")
 local ask, heads = nil, 0
 for i, l in ipairs(lines) do if l.label == "Ask first" then ask = i end; if l.head then heads = heads + 1 end end
-check(ask and lines[ask + 1].head == "Cancel an undercut auction only when", "asking first is the main rule's, and after it the cancel rule"); eq(heads, 3, "in three parts")
-eq(lines[#lines].label, "Only for a gain of", "down to what a higher price must gain")
+check(ask and lines[ask + 1].head == "Cancel an undercut auction only when", "asking first is the main rule's, and after it the cancel rule"); eq(heads, 4, "in four parts")
+eq(lines[#lines].label, "Cancel it with under", "down to the one about to run out")
 -- every page draws without an error
 for _, v in ipairs({ "sell", "undercut", "rule", "lists", "filters", "share", "settings" }) do ForeverArmouryDB.sell.view = v; FA.RefreshSell() end
 alt = true; HandleModifiedItemClick("|Hitem:3299|h[Fractured Canine]|h"); alt = false

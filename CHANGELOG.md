@@ -6,6 +6,7 @@
 - An auction whose item the game had not loaded yet no longer shows with no name.
 - Auction Buddy no longer stalls the game for a moment at a cancel when the Ledger's record is long: the list of your auctions is worked out once for a drawing of the page, where it was worked out several times over.
 - New: a cancel rule, under the price rule on the Price rule page and settable for each list. An undercut auction is offered for cancelling only with more than so many items ahead of it, or when undercut by more than a share or an amount, and never when its deposit is too dear, its time is nearly up, it is your last one up or its price is small. One that is the cheapest can be offered too, to go up at a higher price. As it comes, the rule cancels whatever is undercut, as before.
+- New in the cancel rule: an auction with under 30 minutes or 2 hours left can be offered for cancelling, undercut or not, to go up afresh. Off until you choose it, and settable for each list.
 
 ## 0.9.0 (2026-12-18)
 - New: Size, in the settings or /fa size, draws Auction Buddy's page bigger or smaller, text and all.
