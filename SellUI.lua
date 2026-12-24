@@ -399,7 +399,7 @@ function FA.SellRuleLines()
   local lines = {
     first,
     { label = "Undercut by", parts = { W("1 copper", "cut", "one"), W("An amount", "cut", "amount"), E("cutAmount", true, { "cut", "amount" }),
-      W("A share of the lowest", "cut", "pct"), E("cutPct", false, { "cut", "pct" }), T("%") } },
+      W("A share of the lowest", "cut", "pct"), E("cutPct", false, { "cut", "pct" }), T("%"), W("Nothing: match the lowest", "cut", "match") } },
     { label = "Never below", parts = { W("No floor", "floor", "none"), W("A set price", "floor", "fixed"), E("floorFixed", true, { "floor", "fixed" }),
       W("Vendor price plus", "floor", "vendor"), E("floorVendor", false, { "floor", "vendor" }), T("%"),
       W("A share of its usual price", "floor", "usual"), E("floorUsual", false, { "floor", "usual" }), T("%") } },
