@@ -44,6 +44,13 @@ eq(p.price, 999, "a copper under"); eq(p.why, "1c under lowest", "why")
 eq(Sell.Price(RULE({ cut = "amount", cutAmount = 50 }), { low = 1000, vendor = 5 }).price, 950, "an amount under")
 eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).price, 950, "a share under")
 eq(Sell.Price(RULE({ cut = "pct", cutPct = 5 }), { low = 1000, vendor = 5 }).why, "5% under lowest", "its words")
+-- matching the lowest: the same price, and the floor and the vendor's price hold as for any other
+p = Sell.Price(RULE({ cut = "match" }), { low = 1000, vendor = 5 })
+eq(p.price, 1000, "the lowest price itself"); eq(p.why, "Matches lowest", "its words")
+eq(Sell.Price(RULE({ cut = "match", floor = "fixed", floorFixed = 2000 }), { low = 1000, vendor = 5 }).hold, "Held: lowest under your floor", "never under the floor")
+eq(Sell.Price(RULE({ cut = "match", floor = "none" }), { low = 5, vendor = 5 }).hold, "Held: vendor pays as much", "nor at what a vendor pays")
+eq(Sell.Price(RULE({ cut = "match" }), { low = 1000, mine = 900, vendor = 5 }).price, 900, "the player's own cheaper auction is still matched first")
+check(Sell.Set(nil, "cut", "match"), "the rule takes it"); eq((Sell.Get(nil, "cut")), "match", "and keeps it"); check(Sell.Set(nil, "cut", "one"), "and back")
 eq(Sell.Price(RULE({ cut = "amount", cutAmount = 5000, floor = "none" }), { low = 1000 }).price, nil, "a cut larger than the lowest: no price")
 ''',
 

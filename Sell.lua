@@ -47,7 +47,8 @@ Sell.USUAL_DAYS = 14
 Sell.HOURS = { 2, 8, 24 }   -- what Forever's auction house offers; the game takes the place in this list
 Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
 
---[[ The price rule. cut: "one" (a copper under), "amount" (cutAmount copper under) or "pct" (cutPct hundredths under).
+--[[ The price rule. cut: "one" (a copper under), "amount" (cutAmount copper under), "pct" (cutPct hundredths under) or
+     "match" (the lowest price itself: posted after it, the auction is sold before it).
      floor: "none", "fixed" (floorFixed copper), "vendor" (the vendor's price and floorVendor hundredths more) or
      "usual" (floorUsual hundredths of the usual price). under, when the lowest is below the floor: "hold", "floor" or
      "usual". alone, when nobody else sells it: "usual" (aloneUsual hundredths of the usual price) or "fixed"
@@ -72,7 +73,7 @@ Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", flo
   cFloor = true, cOwn = true, cOne = false, cLeast = 0, cUp = false, cUpBy = 5, cEnd = "no" }
 local BOOL = { own = true, suggest = true, cSame = true, cFloor = true, cOwn = true, cOne = true, cUp = true }
 local CHOICE = {
-  cut = { one = true, amount = true, pct = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
+  cut = { one = true, amount = true, pct = true, match = true }, floor = { none = true, fixed = true, vendor = true, usual = true },
   under = { hold = true, floor = true, usual = true }, alone = { usual = true, fixed = true },
   cAhead = { any = true, more = true }, cGap = { any = true, pct = true, amount = true }, cDep = { any = true, cap = true },
   cLeft = { any = true, short = true, medium = true }, cEnd = { no = true, short = true, medium = true },
@@ -515,6 +516,7 @@ function Sell.Price(rule, f)
   elseif f.low then
     if rule.cut == "amount" then price, why = f.low - rule.cutAmount, Sell.Money(rule.cutAmount) .. " under lowest"
     elseif rule.cut == "pct" then price, why = math.floor(f.low * (1 - rule.cutPct / 100)), pct(rule.cutPct) .. " under lowest"
+    elseif rule.cut == "match" then price, why = f.low, "Matches lowest"
     else price, why = f.low - 1, "1c under lowest" end
     if price < 1 then return { hold = "Held: cut exceeds the lowest", floor = floor } end
   elseif rule.alone == "fixed" and rule.aloneFixed > 0 then

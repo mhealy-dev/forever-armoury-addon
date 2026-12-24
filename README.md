@@ -115,7 +115,7 @@ The price rule's **Stop posting after** line gives up on what doesn't sell: an i
 
 **Price rule** is where prices come from:
 
-- **Undercut by** 1 copper, an amount, or a share of the lowest price.
+- **Undercut by** 1 copper, an amount, a share of the lowest price, or nothing: **match the lowest**, which posts at the lowest price itself. Posted after it, yours is the one sold first.
 - **Never below** a floor: a set price, the vendor's price plus a share, or a share of the item's usual price. When the lowest is under it, the item is held, or posted at the floor, or at its usual price.
 - **Nobody else is selling**: a share of its usual price, or a set price.
 - **Your other characters** are matched, or undercut like anyone else. This character's own auctions are always matched.
