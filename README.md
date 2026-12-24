@@ -61,11 +61,11 @@ WoW Forever's Legacy is account-wide: three perk trees (Professions, Adventure, 
 - **Import** opens the shared box; **Export** puts the account's plans in it as `FAL1-` codes, one line for each client build.
 
 ```
-FAL1-70425-Gatherer%27s%20Path-150000000051000000030001000
+FAL1-71427-Gatherer%27s%20Path-150000000051000000030001000
 FAL <version> - <build> - <name> - <ranks> { . <name> - <ranks> }
 ```
 
-`LegacyCode.lua` reads and writes it, `Legacy.lua` keeps the plans and buys them, `LegacyUI.lua` is the panel. The build is the client build the perks' order is from (`70425` of `1.60.1.70425`); the name is a build's, percent-encoded and cut to 40 characters; the ranks are 27 characters of base 36, one a perk, in the order of `Legacy.PERKS`, which is the site's (`public/data/legacy.js`): Professions, Adventure, Resourcefulness, nine perks each. `Legacy.lua` carries the 27 perks' node ids, tree, most ranks, row and column, prerequisite and points needed, copied by hand from the site's data for build 1.60.1.70425. **A code from another build is kept and shown, and never bought**: a perk that moves between builds changes what a place in the ranks means, and the addon can't know where. A rank past what its perk takes is refused on import, for a code from the build the addon knows.
+`LegacyCode.lua` reads and writes it, `Legacy.lua` keeps the plans and buys them, `LegacyUI.lua` is the panel. The build is the client build the perks' order is from (`71427` of `1.60.1.71427`); the name is a build's, percent-encoded and cut to 40 characters; the ranks are 27 characters of base 36, one a perk, in the order of `Legacy.PERKS`, which is the site's (`public/data/legacy.js`): Professions, Adventure, Resourcefulness, nine perks each. `Legacy.lua` carries the 27 perks' node ids, tree, most ranks, row and column, prerequisite and points needed, copied by hand from the site's data for build 1.60.1.71427. The site's build moves with every refresh of the game's data while the perks stay as they are, so `Legacy.SAME` lists every build that had this same table (70425 to 71427), and a code from any of them is the same plan. **A code from a build not in that list is kept and shown, and never bought**: a perk that moves between builds changes what a place in the ranks means, and the addon can't know where. When the site's build moves, compare its table with the addon's and add the build to the list. A rank past what its perk takes is refused on import, for a code from a build the addon knows.
 
 ## Ledger
 

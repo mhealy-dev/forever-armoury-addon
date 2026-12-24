@@ -13,8 +13,9 @@
      each { node, tree, max, name, row, col, after, need, locked, icon }: the trait node, the tree's id, the most ranks, the
      perk's row and column in its tree, the place in its tree (1 to 9) of the perk that must be full before this one can
      be bought (0 for none), the points that must be spent on the tree's other perks first, and whether the game shows
-     the perk but doesn't sell it yet (its name is Unknown). The table is of one client build, BUILD; a plan from
-     another build has other places for its ranks, so it is shown and never bought.
+     the perk but doesn't sell it yet (its name is Unknown). The table is of one client build, BUILD, and of the
+     builds before it that had the same perks in the same order (SAME); a plan from any other build may have
+     other places for its ranks, so it is shown and never bought.
 
      FA.Legacy.Plans()                the saved plans
      FA.Legacy.Add(plans)             keeps plans a code gave (LegacyCode.Read's); how many were new or updated
@@ -23,7 +24,7 @@
      FA.Legacy.Active()               the plan the account follows, or nil
      FA.Legacy.SetActive(id)          follows a plan (nil: none)
      FA.Legacy.Export()               the code for every plan, one line a build, or nil when there are none
-     FA.Legacy.Differs(plan)          whether a plan is from another build than PERKS
+     FA.Legacy.Differs(plan)          whether a plan is from a build whose perks aren't known to be PERKS
      FA.Legacy.Ranks()                the account's rank of every perk as the game says, [1..27], or nil and why
      FA.Legacy.Points()               the Legacy points available, and the seasonal cap, each nil when the game won't say
      FA.Legacy.Progress(plan)         where the account is on a plan (below), or nil and why
@@ -56,15 +57,20 @@ local Legacy = {}
 FA.Legacy = Legacy
 local game = FA.Talents.Game
 
-Legacy.BUILD = 70425          -- the client build PERKS is from
-Legacy.CLIENT = "1.60.1.70425"
+Legacy.BUILD = 71427          -- the client build PERKS is from
+Legacy.CLIENT = "1.60.1.71427"
+--[[ The builds whose perks are PERKS, each in the same place: every version of the site's public/data/legacy.js from
+     70425 to BUILD has the one table (compared 2026-12-24). The site writes a plan's code with the build its data is
+     from, which moves with every refresh of the game's data, so a plan from any of these is the same plan. When the
+     site's build moves: compare its table with TABLE, then add the build here, or copy the table and start afresh. ]]
+Legacy.SAME = { [70425] = true, [70532] = true, [70685] = true, [70707] = true, [70753] = true, [70755] = true, [71139] = true, [71346] = true, [71427] = true }
 Legacy.CAP = 16               -- the seasonal cap of points spent in all three trees, when the game won't say it
 Legacy.CURRENCY = 4225        -- the Legacy points
 Legacy.TREE_PAGE = 3          -- LegacySystemFrame.Pages: the reward track, the challenges, then the trees
 Legacy.TREES = { { id = 1187, name = "Professions", short = "Prof" }, { id = 1188, name = "Adventure", short = "Adv" },
   { id = 1189, name = "Resourcefulness", short = "Res" } }   -- short: what the strip's badges call them
 
---[[ Copied by hand from forever-armoury's public/data/legacy.js (client build 1.60.1.70425; that file is generated from
+--[[ Copied by hand from forever-armoury's public/data/legacy.js (client build 1.60.1.71427; that file is generated from
      the game's tables, so these come from the game's): { node, tree, max, name, row, col, after, need, locked, icon }, with
      `after` made a place in the tree from 1 (0 for none) and icon the name of the perk's file under Interface\Icons. Re-copy them when the site's build moves. ]]
 local TABLE = {
@@ -191,7 +197,7 @@ function Legacy.Export()
   return table.concat(codes, "\n")
 end
 
-function Legacy.Differs(plan) return plan.build ~= Legacy.BUILD end
+function Legacy.Differs(plan) return not Legacy.SAME[plan.build] end
 local function differsWhy(plan)
   return "This plan is from client build " .. (plan.build ~= 0 and plan.build or "unknown") .. ", and this addon's Legacy perks are from " ..
     Legacy.BUILD .. ", so its ranks may mean other perks. Get the plan again from the site, or update the addon."

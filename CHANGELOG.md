@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: a Legacy plan copied from the site today was shown in red as from another client build, and Apply refused it. The perks are the same as before; the addon now knows the game's newer builds.
 - Auction Buddy's first page has its two lists one over the other, each the window's whole width, so every column fits: the lowest price and the deposit are back beside what is in your bags. Skip and Post are on the green band, Skip and Cancel on the red one, and a click on a band folds its list away so the other has the whole height.
 - Check prices prices your bags first, then checks your auctions, and Post works while the auctions are still being checked. The check waits while the pointer is on Post, and a press it can't take yet says so in chat.
 - An auction whose item the game had not loaded yet no longer shows with no name.
