@@ -1,0 +1,24 @@
+{
+  "prof": "fishing",
+  "source": "https://www.wow-professions.com/forever/fishing-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 75, "what": ["Fish"],
+      "where": { "H": ["Durotar", "Mulgore", "Tirisfal Glades"], "A": ["Dun Morogh", "Elwynn Forest", "Teldrassil"], "both": ["Zephras Isle"] } },
+    { "from": 75, "to": 150, "what": ["Fish"],
+      "where": { "H": ["Orgrimmar", "Undercity", "Thunder Bluff", "The Barrens", "Silverpine Forest"], "A": ["Darnassus", "Stormwind City", "Darkshore", "Ironforge", "Loch Modan", "Westfall"], "both": [] } },
+    { "from": 150, "to": 225, "what": ["Fish"],
+      "where": { "H": [], "A": [], "both": ["Dustwallow Marsh", "Alterac Mountains", "Arathi Highlands", "Desolace", "Stranglethorn Vale", "Swamp of Sorrows", "Thousand Needles"] } },
+    { "from": 225, "to": 300, "what": ["Fish"],
+      "where": { "H": [], "A": [], "both": ["Felwood", "Feralas", "The Hinterlands", "Tanaris", "Un'Goro Crater", "Western Plaguelands"] } }
+  ],
+  "notes": [
+    "1-150: the guide lists the zones without a faction; the split by side is from the client file's gathering stretches.",
+    "Apprentice: guide has no character level, client file says 5.",
+    "Expert: guide level 20 and skill 125; client file skill 125, no level (0).",
+    "Artisan: guide level 35 and skill 225; client file skill 200, no level (0).",
+    "Trainers: guide's vendor list also calls Katoom the Angler (Revantusk Village, The Hinterlands, Horde) a trainer; the client file doesn't list this trainer. All others match.",
+    "Expert Fishing - The Bass and You: same seller in both (Old Man Heming, Booty Bay); neither gives a price.",
+    "Lures have no field in the format. Guide: Shiny Bauble 1-75, Nightcrawlers 75-150 if needed, Bright Baubles 150-300. Client file's stretches say the same, Nightcrawlers from skill 50.",
+    "The three camp objects (Fish Bowl, Fishing Rack, Fishing Hut) aren't in the guide and aren't steps."
+  ]
+}

@@ -1,0 +1,143 @@
+{
+ "prof": "alchemy",
+ "source": "https://www.wow-professions.com/forever/alchemy-leveling-guide",
+ "steps": [
+  {
+   "from": 1,
+   "to": 11,
+   "recipe": "Elixir of Minor Force",
+   "guideCount": 10
+  },
+  {
+   "from": 11,
+   "to": 56,
+   "recipe": "Elixir of Minor Defense",
+   "guideCount": 45
+  },
+  {
+   "from": 56,
+   "to": 70,
+   "recipe": "Minor Mana Potion",
+   "guideCount": 15
+  },
+  {
+   "from": 70,
+   "to": 90,
+   "recipe": "Elixir of Minor Fortitude",
+   "alts": [
+    "Rage Potion"
+   ],
+   "guideCount": 23
+  },
+  {
+   "from": 90,
+   "to": 120,
+   "recipe": "Elixir of Wisdom",
+   "guideCount": 30
+  },
+  {
+   "from": 120,
+   "to": 130,
+   "recipe": "Lesser Mana Potion",
+   "guideCount": 10
+  },
+  {
+   "from": 130,
+   "to": 150,
+   "recipe": "Fire Oil",
+   "alts": [
+    "Lesser Mana Potion"
+   ],
+   "guideCount": 20
+  },
+  {
+   "from": 150,
+   "to": 166,
+   "recipe": "Elixir of Fire Power",
+   "guideCount": 16
+  },
+  {
+   "from": 166,
+   "to": 195,
+   "recipe": "Mana Potion",
+   "guideCount": 35
+  },
+  {
+   "from": 195,
+   "to": 225,
+   "recipe": "Nature Protection Potion",
+   "guideCount": 36
+  },
+  {
+   "from": 225,
+   "to": 235,
+   "recipe": "Nature Protection Potion",
+   "alts": [
+    "Transmute: Iron to Gold",
+    "Transmute: Mithril to Truesilver"
+   ],
+   "guideCount": 31
+  },
+  {
+   "from": 235,
+   "to": 240,
+   "recipe": "Elixir of Greater Intellect",
+   "alts": [
+    "Transmute: Iron to Gold",
+    "Transmute: Mithril to Truesilver"
+   ],
+   "guideCount": 5
+  },
+  {
+   "from": 240,
+   "to": 250,
+   "recipe": "Elixir of Greater Agility",
+   "guideCount": 10
+  },
+  {
+   "from": 250,
+   "to": 260,
+   "recipe": "Stonescale Oil",
+   "guideCount": 47
+  },
+  {
+   "from": 260,
+   "to": 265,
+   "recipe": "Elixir of Greater Agility",
+   "guideCount": 9
+  },
+  {
+   "from": 265,
+   "to": 280,
+   "recipe": "Elixir of Greater Defense",
+   "guideCount": 15
+  },
+  {
+   "from": 280,
+   "to": 300,
+   "recipe": "Elixir of Greater Defense",
+   "alts": [
+    "Greater Stoneshield Potion"
+   ],
+   "guideCount": 29
+  }
+ ],
+ "notes": [
+  "1-56: guide has Elixir of Minor Force 1-11 (10 made), then Elixir of Minor Defense 11-56 (45 made). Client: Minor Force is learned at 10 and yellow from 10, so it can't start the route; Minor Defense (learned at 1, yellow at 55) covers 1-56. No guideCount because the stretch differs.",
+  "130-150: guide limits the Lesser Mana Potion alternative to 145, where the client turns it yellow; it is an alt for the whole step here.",
+  "130-150: 20 Fire Oil crafts make 40; Elixir of Fire Power at 150-166 uses 32.",
+  "225-240: guide offers the two transmutes across both steps, so they are alts on both. They need a Philosopher's Stone carried, and guide gives a 1 hour cooldown on each (not in the client file).",
+  "225-235: Nature Protection Potion is green from 230 (guide agrees).",
+  "250-260: Stonescale Oil is yellow at 250, green at 255, grey at 260. 47 crafts make 94; Elixir of Greater Defense uses 88.",
+  "265-300: one step of 44 in the guide, split at 280 because Greater Stoneshield Potion is learned at 280. Counts: 15 is the guide's own for 265-280 (in its alternative), 29 is 44 less 15. Guide makes 21 Greater Stoneshield Potion for 280-300 as the alternative.",
+  "Reagents: no differences between guide and client for any recipe in the route or its alts.",
+  "Ranks: Apprentice level, guide none, client 5. Artisan cost, guide 5 gold, client 4 gold 50 silver (45000c). Journeyman and Expert level and cost agree.",
+  "Trainers: guide has Master Mycologist Shurome (Felwood, both factions) for Expert and Artisan; client file's list has him under neither. All other trainers agree.",
+  "Transmute: Iron to Gold and Transmute: Mithril to Truesilver: guide only names the vendor Alchemist Pestlezugg; client also has them at a trainer (2500c and 10000c) besides Pestlezugg (8000c each).",
+  "Rage Potion: client has one more seller than the guide, Defias Profiteer (Westfall).",
+  "Nature Protection Potion: sellers and price agree (2000c); client marks all four as limited supply, guide doesn't mention it.",
+  "Elixir of Greater Defense: sellers and price agree (13000c, limited). Guide says the item that teaches it is named Recipe: Elixir of Superior Defense (item 13478).",
+  "Greater Stoneshield Potion: a drop with no seller in the client file; guide says Auction House.",
+  "Elixir of Minor Force comes with the profession (free at the trainer, the site's file gives its yellow skill as its learn skill): used from 1 as the guide does."
+ ]
+}

@@ -30,4 +30,7 @@ SellUI.lua
 Waterline.lua
 Campfire.lua
 Fishing.lua
+Data/ProfGuide.lua
+ProfGuide.lua
+ProfGuideUI.lua
 Minimap.lua

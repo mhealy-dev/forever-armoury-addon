@@ -15,6 +15,8 @@
        Sell.lua        the bags priced against the cheapest auction and posted a click at a time, a part that starts only when it is on (FA.Sell)
        SellUI.lua      Auction Buddy's tab in the auction house
        Fishing.lua     one key for fishing and the window that counts the catch, a part that starts only when it is on (FA.Fishing)
+       ProfGuide.lua   what to craft next for each profession, the trainer's recipes, the vendor's supplies, a part that starts only when it is on (FA.ProfGuide)
+       ProfGuideUI.lua the Profession Guide's windows at the side of the trainer's, the vendor's and the profession window
        Minimap.lua     the minimap icon and its menu of the tools (FA.Minimap)
 
      Saved variables: ForeverArmouryDB for the account (every build, by class, every Legacy plan, whether the Legacy panel's plan list is open, the parts' switches, and shown, whether each part's panel is out or put away)
@@ -60,7 +62,7 @@ function FA.FirstLevel(build) return FA.FIRST_LEVEL - (FA.TalentedRank(build)) e
 
 --[[ The addon's parts, each with its own switch (FA.PartOn). The level plan and the Legacy plans are the first;
      BIS lists, macros and the UI layout may follow. A part that is off draws nothing and hooks nothing it can avoid.
-     A part is on unless DEFAULTS.parts says otherwise: Sell and Fishing are off until they are turned on.
+     A part is on unless DEFAULTS.parts says otherwise: Sell, Fishing and the Profession Guide are off until they are turned on.
 
      The Ledger is not released (FA.LEDGER). A packaged copy, the zip CurseForge gets, has no Ledger part: no switch, no
      window, no tab in the auction house, no command. Auction Buddy lists your auctions from the Ledger's record, so in a
@@ -76,6 +78,7 @@ FA.PARTS = {
   { key = "ledger", name = "Ledger", panel = "the Ledger", text = "Your account's gold and trades written down as they happen: where gold came from, where it went, and what was traded" },
   { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
+  { key = "prof", name = "Profession Guide", panel = "the Profession Guide", text = "What to craft next for each profession, the trainer's recipes to learn, the vendor's supplies bought in a click, and where patterns are sold" },
 }
 if not FA.LEDGER then
   for i = #FA.PARTS, 1, -1 do if FA.PARTS[i].key == "ledger" then table.remove(FA.PARTS, i) end end
@@ -85,7 +88,7 @@ end
      view after it. And the size of its icons, in pixels. ]]
 FA.STRIP_MAX = { past = 5, coming = 8 }
 FA.STRIP_SIZE = { min = 34, max = 56 }
-local DEFAULTS = { builds = {}, legacy = {}, nextId = 1, parts = { plan = true, legacy = true, ledger = true, sell = false, fishing = false }, shown = { plan = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
+local DEFAULTS = { builds = {}, legacy = {}, nextId = 1, parts = { plan = true, legacy = true, ledger = true, sell = false, fishing = false, prof = false }, shown = { plan = true, legacy = true }, strip = { past = 3, coming = 5, size = 44 } }
 
 function FA.Print(text)
   (DEFAULT_CHAT_FRAME or ChatFrame1):AddMessage("|cffffd100Forever Armoury:|r " .. tostring(text))
@@ -180,6 +183,7 @@ function FA.RefreshAll()
   if FA.RefreshLedger then FA.RefreshLedger() end
   if FA.Sell then FA.Sell.Sync() end
   if FA.Fishing then FA.Fishing.Sync() end
+  if FA.ProfGuide then FA.ProfGuide.Sync() end
 end
 
 --[[ A part on or off. Turning one on brings its panel back if it was put away, so a switch (the options page, /fa legacy on)
@@ -398,6 +402,9 @@ local HELP = {
   "/fa fishing  the fishing window: the catch and the session",
   "/fa fishing on|off  the Fishing part",
   "/fa fishing help  the fishing key, lure, food and gear commands",
+  "/fa prof  the Professions window: the next step of each of your professions",
+  "/fa prof on|off  the Profession Guide part",
+  "/fa prof help  the Profession Guide's commands",
   "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
   "/fa size 80-150  how big " .. (FA.LEDGER and "the Ledger window and " or "") .. "the auction house pages are drawn, in percent",
@@ -459,6 +466,12 @@ SlashCmdList.FOREVERARMOURY = function(msg)
     elseif on == "off" then FA.SetPart("fishing", false); FA.Print("Fishing Buddy off. The key is yours again, and nothing is counted while it is off.")
     elseif not FA.PartOn("fishing") then FA.Print("Fishing Buddy is off. /fa fishing on turns it on.")
     elseif FA.Fishing then FA.Fishing.Command(rest) end
+  elseif cmd == "prof" or cmd == "profession" or cmd == "professions" then
+    local on = rest:lower()
+    if on == "on" then FA.SetPart("prof", true); FA.Print("Profession Guide on. Open a profession, a trainer or a vendor, or /fa prof.")
+    elseif on == "off" then FA.SetPart("prof", false); FA.Print("Profession Guide off.")
+    elseif not FA.PartOn("prof") then FA.Print("The Profession Guide is off. /fa prof on turns it on.")
+    elseif FA.ProfGuide then FA.ProfGuide.Command(rest) end
   elseif cmd == "dock" and rest:lower() == "reset" then
     FA.DockReset()
     FA.Print("The panels are back beside their windows.")
@@ -561,6 +574,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if FA.HookAuctionHouse and FA.LEDGER and FA.PartOn("ledger") then FA.HookAuctionHouse() end
     if FA.Sell and AuctionHouseFrame then FA.Sell.Hook() end
     if FA.Fishing then FA.Fishing.Login() end
+    if FA.ProfGuide then FA.ProfGuide.Login() end
     if FA.Minimap then FA.Minimap.Login() end
     if FA.SetupOptions then FA.SetupOptions() end
   elseif FA.Ledger and FA.Ledger.Hears(event) then

@@ -1,0 +1,187 @@
+{
+ "prof": "enchanting",
+ "source": "https://www.wow-professions.com/forever/enchanting-leveling-guide",
+ "steps": [
+  {
+   "from": 1,
+   "to": 2,
+   "recipe": "Runed Copper Rod",
+   "guideCount": 1
+  },
+  {
+   "from": 2,
+   "to": 21,
+   "recipe": "Enchant Bracer - Inferior Stamina",
+   "guideCount": 19
+  },
+  {
+   "from": 21,
+   "to": 70,
+   "recipe": "Enchant Chest - Inferior Stamina",
+   "alts": [
+    "Enchant Bracer - Minor Deflect"
+   ],
+   "guideCount": 49
+  },
+  {
+   "from": 70,
+   "to": 85,
+   "recipe": "Enchant Chest - Inferior Stamina",
+   "alts": [
+    "Enchant Chest - Minor Absorption"
+   ],
+   "guideCount": 21
+  },
+  {
+   "from": 85,
+   "to": 100,
+   "recipe": "Enchant Bracer - Minor Stamina",
+   "alts": [
+    "Enchant Chest - Minor Absorption"
+   ],
+   "guideCount": 15
+  },
+  {
+   "from": 100,
+   "to": 109,
+   "recipe": "Enchant Cloak - Minor Protection",
+   "alts": [
+    "Enchant Chest - Minor Absorption"
+   ],
+   "guideCount": 9
+  },
+  {
+   "from": 109,
+   "to": 110,
+   "recipe": "Runed Silver Rod",
+   "guideCount": 1
+  },
+  {
+   "from": 110,
+   "to": 130,
+   "recipe": "Enchant Cloak - Minor Protection",
+   "alts": [
+    "Greater Magic Wand"
+   ],
+   "guideCount": 29
+  },
+  {
+   "from": 130,
+   "to": 150,
+   "recipe": "Enchant Boots - Minor Stamina",
+   "alts": [
+    "Enchant Bracer - Lesser Stamina",
+    "Enchant 2H Weapon - Lesser Intellect"
+   ],
+   "guideCount": 20
+  },
+  {
+   "from": 150,
+   "to": 151,
+   "recipe": "Runed Golden Rod",
+   "guideCount": 1
+  },
+  {
+   "from": 151,
+   "to": 165,
+   "recipe": "Minor Mana Oil",
+   "guideCount": 16
+  },
+  {
+   "from": 165,
+   "to": 185,
+   "recipe": "Enchant Boots - Lesser Agility"
+  },
+  {
+   "from": 185,
+   "to": 200,
+   "recipe": "Enchant Boots - Lesser Agility",
+   "alts": [
+    "Enchant Bracer - Strength"
+   ]
+  },
+  {
+   "from": 200,
+   "to": 201,
+   "recipe": "Runed Truesilver Rod",
+   "guideCount": 1
+  },
+  {
+   "from": 201,
+   "to": 220,
+   "recipe": "Lesser Wizard Oil",
+   "guideCount": 25
+  },
+  {
+   "from": 220,
+   "to": 225,
+   "recipe": "Enchant Cloak - Greater Defense",
+   "guideCount": 5
+  },
+  {
+   "from": 225,
+   "to": 250,
+   "recipe": "Enchant Gloves - Agility",
+   "guideCount": 37
+  },
+  {
+   "from": 250,
+   "to": 270,
+   "recipe": "Lesser Mana Oil",
+   "alts": [
+    "Enchant Bracer - Greater Strength"
+   ],
+   "guideCount": 26
+  },
+  {
+   "from": 270,
+   "to": 275,
+   "recipe": "Enchant Shield - Greater Stamina",
+   "guideCount": 5
+  },
+  {
+   "from": 275,
+   "to": 295,
+   "recipe": "Wizard Oil",
+   "alts": [
+    "Enchant Shield - Greater Stamina"
+   ],
+   "guideCount": 26
+  },
+  {
+   "from": 295,
+   "to": 299,
+   "recipe": "Enchant Shield - Greater Stamina",
+   "alts": [
+    "Wizard Oil"
+   ],
+   "guideCount": 8
+  },
+  {
+   "from": 299,
+   "to": 300,
+   "recipe": "Runed Arcanite Rod",
+   "alts": [
+    "Enchant Shield - Greater Stamina"
+   ],
+   "guideCount": 1
+  }
+ ],
+ "notes": [
+  "2-21: guide is 19 Enchant Bracer - Inferior Stamina. Client file has it learned at 20, so 2-20 is Disenchant (the guide's other way; yellow at 20 in the client file) and the bracer keeps 20-21.",
+  "That 20 looks like a stand-in, not the game's: the site's tools/build-professions.py keeps the yellow skill for recipes that come with the profession, while its tools/wowhead-learn.json has spell 7418 (this bracer) learned at 1 and free. If the learn level is put right, make 2-21 one bracer step, guideCount 19, and drop the Disenchant step.",
+  "21-70, look at: Enchant Bracer - Minor Deflect is learned at 80 in the client file. Same cause: wowhead-learn.json has spell 7428 at 1 and free. Kept as an alternative because the guide offers it from 21.",
+  "70-150: guide has two sets by material. Main recipes are the Strange Dust set, alternatives the Lesser Magic Essence set.",
+  "Lesser Magic Essence set in the guide: Enchant Chest - Minor Absorption 70-109 (49), Runed Silver Rod 109-110, Greater Magic Wand 110-125 (23), Enchant 2H Weapon - Lesser Intellect 125-150 (37). Its change at 125 is moved to 130 here to fit the main set's steps.",
+  "165-200: one step of 44 Enchant Boots - Lesser Agility in the guide; split at 185, where the guide's alternative starts (client file: Enchant Bracer - Strength learned at 180). No guideCount on the halves.",
+  "Reagents: every recipe in the route matches the client file.",
+  "Guide's shopping list against its own steps: 45 Leaded Vial listed, 41 used; 55 Crystal Vial listed, 52 used.",
+  "Expert trainers: guide also has Vanessa Sellers (Dalaran) and Melanie Sable (Riverglades), both Alliance; the client file has neither. All other trainers of all ranks match.",
+  "Apprentice: guide says no character level, client file says 5. Journeyman, Expert and Artisan levels and costs match; guide gives no learning skill for Journeyman or Expert (client file 50 and 125).",
+  "Formula prices all match the client file.",
+  "Formula: Minor Mana Oil and Formula: Lesser Wizard Oil: client file also has Lilly and Leo Sarn (Silverpine Forest), Kania (Silithus) and Nasalanna Windsinger (Zephras Isle).",
+  "Formula: Lesser Mana Oil and Formula: Wizard Oil: client file also has Lokhtos Darkbargainer (Blackrock Depths).",
+  "Limited stock in the client file: the formulas for Enchant 2H Weapon - Lesser Intellect, Enchant Shield - Greater Stamina and Runed Arcanite Rod.",
+  "Enchant Bracer - Inferior Stamina and Minor Deflect come with the profession: used from 2 and 21 as the guide does."
+ ]
+}

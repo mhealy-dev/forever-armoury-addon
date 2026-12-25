@@ -6547,6 +6547,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fishing import FishingPart   # noqa: E402,F401
 # So has the Sell part: test/sell.py.
 from sell import SellPart, PackagedCopy   # noqa: E402,F401
+# And the Profession Guide: test/profguide.py.
+from profguide import ProfGuidePart, ProfGuideRoutes   # noqa: E402,F401
 
 
 if __name__ == "__main__":
