@@ -193,7 +193,7 @@ local function makePanel()
     row.mark:SetAllPoints(row)
     row:SetScript("OnClick", function(self)
       if not self.build then return end
-      FA.SetActive(FA.char.build == self.build.id and nil or self.build.id)
+      if FA.char.build == self.build.id then FA.SetActive(nil) else FA.SetActive(self.build.id) end
       FA.Refresh()
     end)
     row.forget = CreateFrame("Button", nil, row, "UIPanelCloseButton")
