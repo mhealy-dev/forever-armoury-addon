@@ -362,6 +362,46 @@ check(allSaid():find("Tailoring " .. st.to .. ": next on your route", 1, true), 
 SlashCmdList.FOREVERARMOURY("prof step"); eq(G.DB().reach, "step", "/fa prof step")
 ''',
 
+"the step crafted in a click, and stopped where the skill should stop": START + r'''
+local crafted, stops = {}, 0
+C_TradeSkillUI.CraftRecipe = function(id, n) crafted[#crafted + 1] = { id, n } end
+skills[197] = { 131, 225 }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth", "Small Silk Pack" } }
+fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local pack = R("tailoring", "Small Silk Pack")
+local function craftButton() for _, c in ipairs(w.made) do if c.shown and c.kind == "Button" and type(c.text) == "string" and c.text:find("^Craft ") then return c end end end
+check(not craftButton(), "nothing in the bags: no button")
+for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * 5 end
+fire("BAG_UPDATE_DELAYED"); run()
+-- the game can't be told to stop here: the points still to go at most, so nothing is made past the end
+eq(craftButton().text, "Craft 5", "what the bags allow")
+for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * 50 end
+fire("BAG_UPDATE_DELAYED"); run()
+local st = G.StepAt("tailoring", 131)
+eq(craftButton().text, "Craft " .. (st.to - 131), "the points to the step's end")
+G.SetGoal("tailoring", 134); run(); eq(craftButton().text, "Craft 3", "to the skill set")
+craftButton():Click(); eq(#crafted, 1, "one call"); eq(crafted[1][1], 2, "the pack's own number"); eq(crafted[1][2], 3, "three of it")
+G.SetGoal("tailoring", 131); run(); check(not craftButton(), "at the skill set: no button")
+-- the game can be told to stop: the crafts to expect, stopped as the skill gets there
+C_TradeSkillUI.StopRecipeRepeat = function() stops = stops + 1 end
+C_TradeSkillUI.GetRemainingRecasts = function() return 4 end
+G.SetGoal("tailoring", 134); run()
+eq(craftButton().text, "Craft " .. math.min(50, G.Crafts(pack, 131, 134)), "the crafts to expect")
+craftButton():Click()
+skills[197] = { 133, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 0, "not yet")
+skills[197] = { 134, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 1, "stopped at the skill set")
+check(allSaid():find("Tailoring 134: crafting stopped, the skill you set.", 1, true), "and said why")
+skills[197] = { 135, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 1, "once")
+-- the rank's cap ends it too
+G.SetGoal("tailoring", nil); skills[197] = { 137, 138 }; fire("SKILL_LINES_CHANGED"); run()
+craftButton():Click(); skills[197] = { 138, 138 }; fire("SKILL_LINES_CHANGED"); eq(stops, 2, "stopped at the cap")
+check(allSaid():find("your rank's cap", 1, true), "said so"); run(); check(not craftButton(), "no button at the cap")
+-- an enchant wants an item to go on: left to the player
+eq(G.CraftPlan("enchanting", 5, 75), nil, "no button for an enchant")
+''',
+
 "the list for Auctionator: handed over, or as text to paste": START + r'''
 skills[197] = { 131, 225 }
 local list = G.ToBuy("tailoring", 131, 225)

@@ -413,6 +413,9 @@ local function stepRows(f, key, st, skill, big)
   if big then
     local can = G.CanMake(r)
     if can > 0 then f:Note("You have the materials for " .. can) end
+    local _, cap = G.Skill(key)
+    local plan = G.CraftPlan(key, skill, cap)
+    if plan then f:Act("Craft " .. plan.n, "", function() G.Craft(key) end, true) end
     if st.alts then
       local names = {}
       for _, a in ipairs(st.alts) do names[#names + 1] = G.Recipe(key, a).name end

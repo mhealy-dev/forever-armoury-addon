@@ -70,6 +70,14 @@ function G.Have(id)
   return ok and tonumber(n) or 0
 end
 
+--[[ How many are in the bags alone: what a craft can use. ]]
+function G.InBags(id)
+  local count = C_Item and C_Item.GetItemCount or GetItemCount
+  if not count then return 0 end
+  local ok, n = pcall(count, id, false)
+  return ok and tonumber(n) or 0
+end
+
 --[[ A profession's skill and the cap of its rank, as the game says; nil when the character hasn't the profession. ]]
 function G.Skill(key)
   local p = D.profs[key]
@@ -294,14 +302,87 @@ function G.ReadKnown()
   if not key then return nil end
   local okI, ids = pcall(T.GetAllRecipeIDs)
   if not okI or type(ids) ~= "table" or #ids == 0 then return key end
-  local known, any = {}, false
+  local known, any, byName = {}, false, {}
   for _, id in ipairs(ids) do
     local ok, info = pcall(T.GetRecipeInfo, id)
-    if ok and type(info) == "table" and info.learned and type(info.name) == "string" then known[info.name] = true; any = true end
+    if ok and type(info) == "table" and info.learned and type(info.name) == "string" then known[info.name] = true; byName[info.name] = id; any = true end
   end
-  if any then db().known[key] = known end
+  if any then db().known[key] = known; G.ids[key] = byName end
   return key
 end
+
+------------------------------------------------------------------------
+-- crafting the step
+------------------------------------------------------------------------
+--[[ The game's number for each recipe of a profession whose window has been read this session, by name: what its
+     craft call takes. ]]
+G.ids = {}
+
+local function stopper()
+  local T = C_TradeSkillUI
+  return T and T.StopRecipeRepeat or StopTradeSkillRepeat
+end
+local crafting
+
+--[[ The crafts a click makes of the step a skill is on: { key, r, id, n, to, why }, or nil when there is nothing to
+     craft with (the recipe isn't known or its window not read, nothing in the bags for it, the skill can't rise).
+     It ends where the skill should stop: the step's end, the rank's cap, or the player's own skill to stop at (why
+     "step", "cap", "goal"). Where the game can be told to stop a repeated craft, n is the crafts to expect and the
+     crafting is stopped as the skill gets there (G.CraftWatch); where it can't, n is the points still to go, the
+     fewest crafts that could do it, so nothing is made past the end. An enchant, which wants an item to go on, is
+     left to the player. ]]
+function G.CraftPlan(key, skill, cap)
+  local T = C_TradeSkillUI
+  local st = G.StepAt(key, skill)
+  local r = st and G.Recipe(key, st.r)
+  if not r or not (T and T.CraftRecipe) then return nil end
+  if key == "enchanting" and not r.out then return nil end
+  local id = G.ids[key] and G.ids[key][r.name]
+  if not id then return nil end
+  local to, why = st.to, "step"
+  if cap and cap < to then to, why = cap, "cap" end
+  local goal = G.Goal(key)
+  if goal and goal < to then to, why = goal, "goal" end
+  if to <= skill then return nil end
+  local can
+  if T.GetCraftableCount then local ok, n = pcall(T.GetCraftableCount, id); can = ok and tonumber(n) or nil end
+  if not can then
+    for _, g in ipairs(r.reagents) do
+      local k = math.floor(G.InBags(g[1]) / g[2])
+      can = can and math.min(can, k) or k
+    end
+  end
+  if not can or can <= 0 then return nil end
+  local want = stopper() and G.Crafts(r, skill, to) or (to - skill)
+  return { key = key, r = r, id = id, n = math.max(1, math.min(can, want)), to = to, why = why }
+end
+
+--[[ The click: the step crafted, as many as the plan says. The crafts made, or nil. ]]
+function G.Craft(key)
+  local skill, cap = G.Skill(key)
+  local plan = skill and G.CraftPlan(key, skill, cap)
+  if not plan then return nil end
+  local ok = pcall(C_TradeSkillUI.CraftRecipe, plan.id, plan.n)
+  if not ok then return nil end
+  crafting = plan
+  return plan.n
+end
+
+--[[ As the skill rises: crafting this part started is stopped where it should end, and a line says why. ]]
+function G.CraftWatch()
+  if not crafting then return end
+  local skill = G.Skill(crafting.key)
+  if not skill or skill < crafting.to then return end
+  local plan, stop, T = crafting, stopper(), C_TradeSkillUI
+  crafting = nil
+  local left
+  if T and T.GetRemainingRecasts then local ok, n = pcall(T.GetRemainingRecasts); left = ok and tonumber(n) or nil end
+  if not stop or left == 0 then return end
+  pcall(stop)
+  FA.Print(D.profs[plan.key].name .. " " .. skill .. ": crafting stopped, " ..
+    (plan.why == "goal" and "the skill you set" or plan.why == "cap" and "your rank's cap" or "the end of this step") .. ".")
+end
+function G.CraftEnd() crafting = nil end
 
 --[[ How a recipe is come by, in a line: a trainer's cost, the nearest seller of its pattern for the character's side,
      or that it drops. nil for one that comes with the profession. ]]
@@ -676,7 +757,8 @@ end
 
 local function heard(_, event)
   if event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "NEW_RECIPE_LEARNED" then G.ReadKnown() end
-  if event == "SKILL_LINES_CHANGED" then G.Watch() end
+  if event == "SKILL_LINES_CHANGED" then G.Watch(); G.CraftWatch() end
+  if event == "TRADE_SKILL_CLOSE" then G.CraftEnd() end
   G.Changed()
 end
 
