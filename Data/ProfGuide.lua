@@ -2,6 +2,8 @@
 -- The Profession Guide's routes. Which recipe over which skills follows the WoW Forever guides of wow-professions.com (credit);
 -- reagents, skills, trainers, sellers and prices are the game's. items: names by item id; vendor: what a vendor always
 -- sells, copper each; a recipe's sold: { who, zone, side, copper, 1 for limited stock, the NPC where spots has it }.
+-- A recipe with raw = 1 makes something that is gathered or made on a cooldown (a leather, a transmute): the lists ask
+-- for the thing itself, not for what the recipe takes.
 -- spots: where an NPC stands, by its id: { name, side (A, H, N both), zone map, x, y on that map (0 to 1), continent,
 -- world x, world y }; a trainer's or quest giver's row { place, name } has the id after it where one is known.
 -- shops: who always sells each supply, of the NPCs in spots.
@@ -27,8 +29,8 @@ FA.ProfGuideData = {
         { name = "Elixir of Fire Power", learn = 140, yellow = 165, green = 185, grey = 205, src = "T", makes = 1, cost = 3000, out = 6373, reagents = { { 6371, 2 }, { 3356, 1 }, { 3372, 1 } } },
         { name = "Mana Potion", learn = 160, yellow = 180, green = 200, grey = 220, src = "T", makes = 1, cost = 5000, out = 3827, reagents = { { 3820, 1 }, { 3356, 1 }, { 3372, 1 } } },
         { name = "Nature Protection Potion", learn = 190, yellow = 210, green = 230, grey = 250, src = "V", makes = 1, out = 6052, reagents = { { 3357, 1 }, { 3820, 1 }, { 3372, 1 } }, pattern = 6057, sold = { { "Glyx Brewright", "Stranglethorn Vale", "N", 2000, 1, 2848 }, { "Alchemist Pestlezugg", "Tanaris", "N", 2000, 1, 5594 }, { "Logannas", "Feralas", "A", 2000, 1, 8157 }, { "Bronk", "Feralas", "H", 2000, 1, 8158 } } },
-        { name = "Transmute: Iron to Gold", learn = 225, yellow = 240, green = 260, grey = 280, src = "T", makes = 1, cost = 2500, out = 3577, reagents = { { 3575, 1 } }, pattern = 9304, sold = { { "Alchemist Pestlezugg", "Tanaris", "N", 8000, 0, 5594 } } },
-        { name = "Transmute: Mithril to Truesilver", learn = 225, yellow = 240, green = 260, grey = 280, src = "T", makes = 1, cost = 10000, out = 6037, reagents = { { 3860, 1 } }, pattern = 9305, sold = { { "Alchemist Pestlezugg", "Tanaris", "N", 8000, 1, 5594 } } },
+        { name = "Transmute: Iron to Gold", learn = 225, yellow = 240, green = 260, grey = 280, src = "T", makes = 1, cost = 2500, raw = 1, out = 3577, reagents = { { 3575, 1 } }, pattern = 9304, sold = { { "Alchemist Pestlezugg", "Tanaris", "N", 8000, 0, 5594 } } },
+        { name = "Transmute: Mithril to Truesilver", learn = 225, yellow = 240, green = 260, grey = 280, src = "T", makes = 1, cost = 10000, raw = 1, out = 6037, reagents = { { 3860, 1 } }, pattern = 9305, sold = { { "Alchemist Pestlezugg", "Tanaris", "N", 8000, 1, 5594 } } },
         { name = "Elixir of Greater Intellect", learn = 235, yellow = 250, green = 270, grey = 290, src = "T", makes = 1, cost = 12000, out = 9179, reagents = { { 8839, 1 }, { 3358, 1 }, { 8925, 1 } } },
         { name = "Elixir of Greater Agility", learn = 240, yellow = 255, green = 275, grey = 295, src = "T", makes = 1, cost = 12000, out = 9187, reagents = { { 8838, 1 }, { 3821, 1 }, { 8925, 1 } } },
         { name = "Stonescale Oil", learn = 250, yellow = 250, green = 255, grey = 260, src = "T", makes = 2, cost = 15000, out = 13423, reagents = { { 13422, 1 }, { 3372, 1 } } },
@@ -249,7 +251,7 @@ FA.ProfGuideData = {
       ranks = { { "Apprentice", 1, 75, 5, 10 }, { "Journeyman", 50, 150, 10, 500 }, { "Expert", 125, 225, 20, 5000 }, { "Artisan", 200, 300, 35, 50000 } },
       trainers = { Apprentice = { H = { { "Orgrimmar", "Kamari", 5811 }, { "Undercity", "Dan Golthas", 223 }, { "Thunder Bluff", "Mak", 3008 }, { "Bloodhoof Village, Mulgore", "Chaw Stronghide", 3069 }, { "Brill, Tirisfal Glades", "Shelene Rhobart", 3549 } }, A = { { "Stormwind City", "Randal Worth", 11096 }, { "Ironforge", "Gretta Finespindle", 1466 }, { "Darnassus", "Darianna", 11083 }, { "Crystal Lake, Elwynn Forest", "Adele Fielder", 1632 }, { "Teldrassil", "Nadyia Maneweaver", 3605 } }, both = { { "Valanaar, Zephras Isle", "Emerii Tallgust", 252376 }, { "Shen'dar Village, Zephras Isle", "Indari Sunseam", 251993 } } }, Journeyman = { H = { { "Orgrimmar", "Karolek", 3365 }, { "Undercity", "Arthur Moore", 4588 }, { "Thunder Bluff", "Tarn", 11084 } }, A = { { "Stormwind City", "Simon Tanner", 5564 }, { "Ironforge", "Fimble Finespindle", 5127 }, { "Darnassus", "Faldron", 11081 } } }, Expert = { H = { { "Thunder Bluff", "Una", 3007 } }, A = { { "Darnassus", "Telonis", 4212 } } }, Artisan = { H = { { "Camp Mojache, Feralas", "Hahrana Ironhide", 11098 } }, A = { { "Aerie Peak, The Hinterlands", "Drakk Stonehand", 11097 } } } },
       recipes = {
-        { name = "Light Leather", learn = 1, yellow = 20, green = 30, grey = 40, src = "T", makes = 1, out = 2318, reagents = { { 2934, 3 } } },
+        { name = "Light Leather", learn = 1, yellow = 20, green = 30, grey = 40, src = "T", makes = 1, raw = 1, out = 2318, reagents = { { 2934, 3 } } },
         { name = "Cured Light Hide", learn = 30, yellow = 50, green = 60, grey = 70, src = "T", makes = 1, cost = 50, out = 4231, reagents = { { 783, 1 }, { 4289, 1 } } },
         { name = "Light Armor Kit", learn = 1, yellow = 30, green = 45, grey = 60, src = "T", makes = 1, out = 2304, reagents = { { 2318, 1 } } },
         { name = "Embossed Leather Gloves", learn = 40, yellow = 70, green = 85, grey = 100, src = "T", makes = 1, cost = 150, out = 4239, reagents = { { 2318, 3 }, { 2320, 2 } } },
@@ -259,7 +261,7 @@ FA.ProfGuideData = {
         { name = "Dark Leather Belt", learn = 100, yellow = 125, green = 137, grey = 150, src = "T", makes = 1, cost = 400, out = 4249, reagents = { { 4246, 1 }, { 4233, 1 }, { 2321, 2 }, { 4340, 1 } } },
         { name = "Dark Leather Pants", learn = 90, yellow = 115, green = 127, grey = 140, src = "T", makes = 1, cost = 400, out = 5961, reagents = { { 2319, 12 }, { 4340, 1 }, { 2321, 1 } } },
         { name = "Hillman's Leather Gloves", learn = 120, yellow = 145, green = 157, grey = 170, src = "T", makes = 1, cost = 500, out = 4247, reagents = { { 2319, 14 }, { 2321, 4 } } },
-        { name = "Heavy Leather", learn = 125, yellow = 125, green = 130, grey = 135, src = "T", makes = 1, cost = 1000, out = 4234, reagents = { { 2319, 5 } } },
+        { name = "Heavy Leather", learn = 125, yellow = 125, green = 130, grey = 135, src = "T", makes = 1, cost = 1000, raw = 1, out = 4234, reagents = { { 2319, 5 } } },
         { name = "Cured Heavy Hide", learn = 125, yellow = 135, green = 140, grey = 145, src = "T", makes = 1, cost = 500, out = 4236, reagents = { { 4235, 1 }, { 4289, 3 } } },
         { name = "Mystic Heavy Armor Kit", learn = 135, yellow = 155, green = 165, grey = 175, src = "V", makes = 1, out = 252452, reagents = { { 4265, 1 }, { 11083, 2 }, { 3385, 2 } }, pattern = 252811, sold = { { "Mahu", "Thunder Bluff", "H", 2000, 0 }, { "Saenorion", "Darnassus", "A", 2000, 0 }, { "Jangdor Swiftstrider", "Feralas", "H", 2000, 0 }, { "Nioma", "The Hinterlands", "A", 2000, 0 } } },
         { name = "Heavy Armor Kit", learn = 125, yellow = 145, green = 155, grey = 165, src = "T", makes = 1, cost = 750, out = 4265, reagents = { { 4234, 5 }, { 2321, 1 } } },

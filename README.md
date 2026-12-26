@@ -226,6 +226,8 @@ Next step, to your rank's cap, or to 300: the three choices on the windows (and 
 
 Which recipe to craft over which skills follows the WoW Forever guides of [wow-professions.com](https://www.wow-professions.com/forever/), with thanks. The reagents, the skills a recipe is learned at and fades, the trainers, the sellers and the prices are the game's, and how many to craft is worked out from the game's chance of a skill-up, so it holds from any skill. Where a guide and the game's data disagree the game's is used; `tools/profguide/<profession>.json` has each route with notes on where.
 
+Which recipes you know is read from each profession's own window: until you have opened it once with the part on, a pattern that may be known already is named at the vendor and not bought for you. Patterns are offered as far as your lists look, and for the step that begins where they end. Two professions that share a supply (a thread, a vial, a cloth) share what you hold of it: the first in the guide's order takes its part, the next what is left. Recipes and trainers' lists are matched by their English names, so on a client in another language the trainer marks, the Craft button and the pattern checks don't work; the part says so in chat when it is turned on there.
+
 Not in it: marks in the profession window's own recipe list, which trainer teaches which recipe (the game's data doesn't say), and prices from the auction house.
 
 ## The code

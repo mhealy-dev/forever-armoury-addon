@@ -223,12 +223,16 @@ end
 --[[ What the route from skill to `to` takes, after what is held: a list of { id, name, total, short, vendor }, in the
      order the route first needs them. total is what the stretch uses of it, short what is still to get, vendor the
      copper a vendor asks for one (nil when none always sells it). A material this profession makes itself (a bolt) is
-     counted as what makes it, unless it is held; what a step makes is there for the steps after it. ]]
-function G.Needs(key, skill, to)
+     counted as what makes it, unless it is held; what a step makes is there for the steps after it. Not so a thing
+     that is gathered or made on a cooldown (a leather, a transmute: raw in the data), which is asked for as itself.
+     stock, when given, is what is left of the holdings after other lists took theirs ({ [item] = n }, filled as items
+     are first looked at): two professions sharing a thread or a cloth don't both count the same ones. ]]
+function G.Needs(key, skill, to, stock)
   local p, side = D.profs[key], G.Side()
-  local made, stock, total, short, order = {}, {}, {}, {}, {}
+  local made, total, short, order = {}, {}, {}, {}
+  stock = stock or {}
   for _, r in ipairs(p.recipes) do
-    if r.out and not made[r.out] and (not r.side or r.side == side) then made[r.out] = r end
+    if r.out and not r.raw and not made[r.out] and (not r.side or r.side == side) then made[r.out] = r end
   end
   local function held(id)
     if stock[id] == nil then stock[id] = G.Have(id) end
@@ -272,6 +276,17 @@ function G.Needs(key, skill, to)
     out[#out + 1] = { id = id, name = G.ItemName(id), total = total[id], short = short[id] or 0, vendor = D.vendor[id] }
   end
   return out
+end
+
+--[[ A profession's needs as far as its lists look, after the character's professions before it in the guide's order
+     took what they need from the same bags and bank. ]]
+function G.NeedsOf(key, skill, cap)
+  local stock = {}
+  for _, mine in ipairs(G.Mine()) do
+    local list = G.Needs(mine.key, mine.skill, G.Reach(mine.key, mine.skill, mine.cap), stock)
+    if mine.key == key then return list end
+  end
+  return G.Needs(key, skill, G.Reach(key, skill, cap))
 end
 
 --[[ How many of a recipe the held materials make. ]]
@@ -363,7 +378,7 @@ function G.Craft(key)
   local plan = skill and G.CraftPlan(key, skill, cap)
   if not plan then return nil end
   local ok = pcall(C_TradeSkillUI.CraftRecipe, plan.id, plan.n)
-  if not ok then return nil end
+  if not ok then FA.Print("The game refused to craft " .. plan.r.name .. ".") return nil end
   crafting = plan
   return plan.n
 end
@@ -382,6 +397,8 @@ function G.CraftWatch()
   FA.Print(D.profs[plan.key].name .. " " .. skill .. ": crafting stopped, " ..
     (plan.why == "goal" and "the skill you set" or plan.why == "cap" and "your rank's cap" or "the end of this step") .. ".")
 end
+--[[ The crafting is over, however it ended (done, moved, out of materials, the window shut): nothing of this part's
+     is left to stop, so crafting the player starts next is theirs alone. ]]
 function G.CraftEnd() crafting = nil end
 
 ------------------------------------------------------------------------
@@ -410,16 +427,15 @@ function G.Here()
   return nil
 end
 
---[[ The nearest of some NPCs the data has a spot for, of the character's side: its id and the yards to it, or its id
-     and nil when none is on this continent or the game won't say where the character is. count, when given, says how
-     much each is worth: the most worth wins, the nearest among those. ]]
+--[[ The nearest of some NPCs the data has a spot for: its id and the yards to it, or its id and nil when none is on
+     this continent or the game won't say where the character is. count, when given, says how much each is worth: the
+     most worth wins, the nearest among those. Whose side each is on is the caller's to have seen to. ]]
 function G.Nearest(ids, count)
-  local side = G.Side()
   local cont, x, y = G.Here()
   local best, bestD, bestN, other, otherN
   for _, id in ipairs(ids) do
     local s = D.spots[id]
-    if s and (s[2] == "N" or s[2] == side) then
+    if s then
       local n = count and count[id] or 1
       if cont and s[6] == cont then
         local d = math.sqrt((s[7] - x) ^ 2 + (s[8] - y) ^ 2)
@@ -444,8 +460,12 @@ function G.Mark(id, title)
   local s = D.spots[id]
   if not s then return nil end
   if TomTom and TomTom.AddWaypoint then
-    local ok, uid = pcall(TomTom.AddWaypoint, TomTom, s[3], s[4], s[5], { title = title or s[1], persistent = false, from = "Forever Armoury" })
-    if ok and uid then return "tomtom" end
+    -- the one before goes: one mark of this part's at a time; crazy has TomTom's arrow point at it whatever its settings
+    if G.tomLast and TomTom.RemoveWaypoint then pcall(TomTom.RemoveWaypoint, TomTom, G.tomLast) end
+    G.tomLast = nil
+    local ok, uid = pcall(TomTom.AddWaypoint, TomTom, s[3], s[4], s[5],
+      { title = title or s[1], persistent = false, crazy = true, from = "Forever Armoury" })
+    if ok and uid then G.tomLast = uid; return "tomtom" end
   end
   local M = C_Map
   if M and M.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
@@ -455,6 +475,10 @@ function G.Mark(id, title)
     end
     local ok = pcall(function() M.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(s[3], s[4], s[5])) end)
     if not ok then return nil end
+    if M.HasUserWaypoint then
+      local okH, has = pcall(M.HasUserWaypoint)
+      if okH and has == false then return nil end   -- the game didn't take it
+    end
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
     return "map"
   end
@@ -466,7 +490,7 @@ end
 function G.Go(ids, what, count)
   local id, yards = G.Nearest(ids or {}, count)
   if not id then
-    FA.Print("No " .. what .. " with a known spot" .. (#(ids or {}) > 0 and " for your side" or "") .. ".")
+    FA.Print("No " .. what .. " with a known spot for your side.")
     return false
   end
   local s = D.spots[id]
@@ -492,15 +516,31 @@ local function spotsOf(t, out)
   return out
 end
 
---[[ The trainers to go to for a profession: the next rank's when the skill is about to stop, else those of the rank
-     the character has; a trainer of a higher rank teaches the lower ones' recipes too. ]]
+--[[ Who to go to for a profession. The skill about to stop: whoever gives the next rank, its trainer (or one of a
+     higher rank, who teaches it too), its book's seller or its quest's giver. Else, for recipes: the trainers of the
+     rank the character has and of the higher ones. A rank had from a book or a quest has no trainer: its seller or
+     giver is nobody to learn recipes from, nor anybody to go to for another rank. ]]
+local function taught(t) return type(t) == "table" and not t.book and not t.quest end
 function G.TrainerIds(key, skill, cap)
   local p, out = D.profs[key], {}
   if p.trainers.any then return spotsOf(p.trainers.any, out) end
   local rank = G.NextRank(key, skill, cap)
-  local from = rank and rank.near and rank.cap or cap
+  if rank and rank.near then
+    spotsOf(p.trainers[rank.name], out)
+    if taught(p.trainers[rank.name]) then
+      for _, r in ipairs(p.ranks) do
+        if r[3] > rank.cap and taught(p.trainers[r[1]]) then spotsOf(p.trainers[r[1]], out) end
+      end
+    end
+    return out
+  end
   for _, r in ipairs(p.ranks) do
-    if r[3] >= from then spotsOf(p.trainers[r[1]], out) end
+    if r[3] >= cap and taught(p.trainers[r[1]]) then spotsOf(p.trainers[r[1]], out) end
+  end
+  if #out == 0 then
+    for _, r in ipairs(p.ranks) do
+      if taught(p.trainers[r[1]]) then spotsOf(p.trainers[r[1]], out) end
+    end
   end
   return out
 end
@@ -518,12 +558,15 @@ end
 --[[ The vendors selling a supply the profession's stretch is still short of, and how many of those supplies each
      sells: the one with the most is the one to go to. ]]
 function G.ShopIds(key, skill, cap)
-  local out, count = {}, {}
-  for _, n in ipairs(G.Needs(key, skill, G.Reach(key, skill, cap))) do
+  local out, count, side = {}, {}, G.Side()
+  for _, n in ipairs(G.NeedsOf(key, skill, cap)) do
     if n.short > 0 and n.vendor then
       for _, id in ipairs(D.shops[n.id] or {}) do
-        if not count[id] then count[id] = 0; out[#out + 1] = id end
-        count[id] = count[id] + 1
+        local s = D.spots[id]
+        if s and (s[2] == "N" or s[2] == side) then
+          if not count[id] then count[id] = 0; out[#out + 1] = id end
+          count[id] = count[id] + 1
+        end
       end
     end
   end
@@ -646,21 +689,23 @@ function G.Ahead()
       out[r.name] = { key = mine.key, r = r, from = from }
       if depth < 3 then
         for _, g in ipairs(r.reagents) do
-          for _, m in ipairs(p.recipes) do if m.out == g[1] and m ~= r then add(m, from, depth + 1) end end
+          for _, m in ipairs(p.recipes) do if m.out == g[1] and m ~= r and not m.raw then add(m, from, depth + 1) end end
         end
       end
     end
+    local goal = G.Goal(mine.key)
     for _, st in ipairs(G.Steps(mine.key)) do
-      if st.r and st.to > mine.skill then add(G.Recipe(mine.key, st.r), st.from, 0) end
+      if st.r and st.to > mine.skill and (not goal or st.from < goal) then add(G.Recipe(mine.key, st.r), st.from, 0) end
     end
   end
   return out
 end
 
 --[[ The trainer who is open: now, the route's recipes to learn this minute { index, name, cost }, their cost, and later,
-     the route's recipes this trainer teaches at a skill still to come { name, at }. marks[name] = "now" or "later". ]]
+     the route's recipes this trainer teaches at a skill still to come { name, at }. marks[name] = "now" or "later".
+     can and canCost: how many of now the character's money learns, as Learn would, and what those cost. ]]
 function G.Trainer()
-  local out = { now = {}, later = {}, cost = 0, marks = {} }
+  local out = { now = {}, later = {}, cost = 0, marks = {}, can = 0, canCost = 0 }
   if not (GetNumTrainerServices and GetTrainerServiceInfo) then return out end
   local ahead = G.Ahead()
   for i = 1, GetNumTrainerServices() or 0 do
@@ -679,6 +724,11 @@ function G.Trainer()
     end
   end
   table.sort(out.later, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.name < b.name end)
+  local purse = GetMoney and GetMoney() or 0
+  for i = #out.now, 1, -1 do
+    local s = out.now[i]
+    if s.cost <= purse then purse = purse - s.cost; out.can = out.can + 1; out.canCost = out.canCost + s.cost end
+  end
   return out
 end
 
@@ -731,20 +781,24 @@ local function onTheWay(id)
 end
 
 --[[ What to buy from the vendor who is open, for every profession of the character's as far as the reach goes:
-       lines   { id, name, total, have, buy, cost, at, per }: a supply sold here, buy what is still missing in whole
-               bundles of the vendor's (0 when nothing is)
+       lines   { id, name, total, have, short, buy, cost, at, per, out }: a supply sold here, short what is still
+               missing, buy what of it to buy in whole bundles of the vendor's (0 when nothing is, or the vendor has
+               none left: out)
        cost    what the lot costs
-       patterns { name, key, from, to, price, at, limited, alt }: a pattern sold here for a recipe still ahead on a route,
-               alt for one the route only names as an alternative
+       patterns { name, key, from, to, price, at, limited, alt, unsure }: a pattern sold here for a recipe ahead on a
+               route as far as the lists look (and the step that begins where they end; never past a skill of the
+               player's own to stop at), alt for one the route only names as an alternative, unsure while the
+               profession's window hasn't been read and the recipe may be known already
        away    { name, short }: supplies a vendor sells, not this one
      nil away from a vendor. ]]
 function G.Vendor()
   local wares = G.Wares()
   if not wares then return nil end
   local out = { lines = {}, cost = 0, patterns = {}, away = {} }
-  local byId, order = {}, {}
+  local byId, order, stock = {}, {}, {}
   for _, mine in ipairs(G.Mine()) do
-    for _, n in ipairs(G.Needs(mine.key, mine.skill, G.Reach(mine.key, mine.skill, mine.cap))) do
+    local reach = G.Reach(mine.key, mine.skill, mine.cap)
+    for _, n in ipairs(G.Needs(mine.key, mine.skill, reach, stock)) do
       if n.vendor or wares[n.id] then
         if not byId[n.id] then byId[n.id] = { id = n.id, name = n.name, total = 0, short = 0 }; order[#order + 1] = n.id end
         byId[n.id].total = byId[n.id].total + n.total
@@ -757,13 +811,15 @@ function G.Vendor()
       for i, index in ipairs(list) do
         local r = G.Recipe(mine.key, index or nil)
         local goal = G.Goal(mine.key)
-        local w = r and r.pattern and st.to > mine.skill and (not goal or st.from < goal) and wares[r.pattern]
-        if w and G.Knows(mine.key, r) ~= true and G.Have(r.pattern) == 0 and onTheWay(r.pattern) == 0 then
+        local ahead = st.to > mine.skill and (goal and st.from < goal and goal > mine.skill or not goal and st.from <= reach)
+        local w = r and r.pattern and ahead and wares[r.pattern]
+        local knows = r and G.Knows(mine.key, r)
+        if w and knows ~= true and G.Have(r.pattern) == 0 and onTheWay(r.pattern) == 0 then
           local seen
           for _, pat in ipairs(out.patterns) do if pat.id == r.pattern then seen = true end end
           if not seen then
             out.patterns[#out.patterns + 1] = { id = r.pattern, name = r.name, key = mine.key, from = st.from, to = st.to, price = w.price,
-                                                at = w.at, limited = w.stock >= 0, alt = i > 1 }
+                                                at = w.at, limited = w.stock >= 0, alt = i > 1, unsure = knows == nil }
           end
         end
       end
@@ -776,6 +832,7 @@ function G.Vendor()
       local times = math.ceil(short / w.per)
       if w.stock >= 0 then times = math.min(times, w.stock) end
       n.have, n.buy, n.cost, n.at, n.per = G.Have(id), times * w.per, times * w.price, w.at, w.per
+      n.short, n.out = short, short > 0 and times == 0
       out.lines[#out.lines + 1] = n
       out.cost = out.cost + n.cost
     elseif n.short > 0 then
@@ -816,13 +873,14 @@ function G.BuySupplies()
   return spent
 end
 
---[[ Buys the patterns sold here for the route's own recipes still ahead (an alternative's is yours to choose). Returns how many. ]]
+--[[ Buys the patterns sold here for the route's own recipes still ahead (an alternative's is yours to choose, and so
+     is one that may be known already: unsure). Returns how many. ]]
 function G.BuyPatterns()
   local v = G.Vendor()
   if not v or not BuyMerchantItem then return 0 end
   local purse, n = GetMoney and GetMoney() or 0, 0
   for _, pat in ipairs(v.patterns) do
-    if not pat.alt and pat.price <= purse then
+    if not pat.alt and not pat.unsure and pat.price <= purse then
       buyAt(pat.at, pat.id, 1, 1)
       purse = purse - pat.price
       n = n + 1
@@ -837,7 +895,7 @@ end
 --[[ What is still to get for a profession that no vendor always sells: { name, n }. ]]
 function G.ToBuy(key, skill, cap)
   local out = {}
-  for _, n in ipairs(G.Needs(key, skill, G.Reach(key, skill, cap))) do
+  for _, n in ipairs(G.NeedsOf(key, skill, cap)) do
     if n.short > 0 and not n.vendor then out[#out + 1] = { name = n.name, n = n.short } end
   end
   return out
@@ -904,7 +962,7 @@ end
 ------------------------------------------------------------------------
 local EVENTS = { "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "NEW_RECIPE_LEARNED",
   "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "BAG_UPDATE_DELAYED",
-  "PLAYER_MONEY" }
+  "PLAYER_MONEY", "UPDATE_TRADESKILL_CAST_STOPPED" }
 local frame, hearing, pending
 
 --[[ The windows drawn again, once a frame however many events came. ]]
@@ -918,7 +976,7 @@ end
 local function heard(_, event)
   if event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "NEW_RECIPE_LEARNED" then G.ReadKnown() end
   if event == "SKILL_LINES_CHANGED" then G.Watch(); G.CraftWatch() end
-  if event == "TRADE_SKILL_CLOSE" then G.CraftEnd() end
+  if event == "TRADE_SKILL_CLOSE" or event == "UPDATE_TRADESKILL_CAST_STOPPED" then G.CraftEnd() end
   G.Changed()
 end
 
@@ -931,6 +989,12 @@ function G.Sync()
     frame:SetScript("OnEvent", heard)
     hearing = true
     G.Watch(true)
+    -- recipes and trainers' lists are matched by their English names
+    local locale = GetLocale and GetLocale()
+    if type(locale) == "string" and not locale:match("^en") and not G.toldLocale then
+      G.toldLocale = true
+      FA.Print("The Profession Guide knows recipes by their English names: on this client its trainer marks, Craft button and pattern checks will not work.")
+    end
   elseif not on and hearing then
     for _, e in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, e) end
     hearing = false
@@ -948,7 +1012,7 @@ function G.Command(rest)
   elseif rest:match("^(.-)%s+(%S+)$") and G.Named((rest:match("^(.-)%s+%S+$"))) then
     local key, to = G.Named((rest:match("^(.-)%s+%S+$"))), rest:match("(%S+)$")
     local name = D.profs[key].name
-    if tonumber(to) then
+    if tonumber(to) and tonumber(to) >= 1 then
       G.SetGoal(key, to)
       FA.Print(name .. ": the lists look up to " .. G.Goal(key) .. ".")
     elseif to == "clear" or to == "none" then
@@ -957,8 +1021,13 @@ function G.Command(rest)
     else
       FA.Print("/fa prof " .. key .. " 230 sets the skill " .. name .. "'s lists look up to; /fa prof " .. key .. " clear takes it away.")
     end
-  elseif rest:match("^trainer") or rest:match("^vendor") then
+  elseif G.Named(rest) then
+    local key = G.Named(rest)
+    FA.Print("/fa prof " .. key .. " 230 sets the skill " .. D.profs[key].name .. "'s lists look up to; /fa prof trainer " .. key ..
+      " and /fa prof vendor " .. key .. " show the way to one.")
+  elseif rest:match("^trainers?%f[%A]") or rest:match("^vendors?%f[%A]") then
     local what, name = rest:match("^(%a+)%s*(.-)$")
+    what = what:gsub("s$", "")
     local key = G.Named(name)
     if not key then
       local mine = G.Mine()

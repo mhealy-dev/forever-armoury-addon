@@ -32,7 +32,8 @@ GAME = r'''
 local now = 100
 printed, frames, timers, events = {}, {}, {}, {}
 skills = {}        -- skill line -> { skill, cap }
-bags = {}          -- item id -> count, bags and bank
+bags = {}          -- item id -> count, in the bags
+bank = {}          -- item id -> count, in the bank
 money = 1000000
 faction = "Horde"
 services = {}      -- the trainer's: { name, kind, cost, line }
@@ -92,9 +93,17 @@ function texts(f, out)
   if f.shown then for _, c in ipairs(f.made) do texts(c, out) end end
   return table.concat(out, "\n")
 end
-function button(f, label)
-  for _, c in ipairs(f.made) do if c.shown and c.kind == "Button" and c.text == label then return c end end
+-- a shown thing in a frame, however deep, that the test says is the one
+function find(f, is)
+  for _, c in ipairs(f.made) do
+    if c.shown then
+      if is(c) then return c end
+      local deeper = find(c, is)
+      if deeper then return deeper end
+    end
+  end
 end
+function button(f, label) return find(f, function(c) return c.kind == "Button" and c.text == label end) end
 UIParent = obj("UIParent")
 UISpecialFrames = {}
 tinsert = table.insert
@@ -110,7 +119,7 @@ function UnitFactionGroup() return faction end
 function UnitClass() return "Mage", "MAGE" end
 function hooksecurefunc() end
 function GetPhysicalScreenSize() return 1920, 1080 end
-C_Item = { GetItemCount = function(id) return bags[id] or 0 end, GetItemNameByID = function() return nil end }
+C_Item = { GetItemCount = function(id, withBank) return (bags[id] or 0) + (withBank and bank[id] or 0) end, GetItemNameByID = function() return nil end }
 C_TradeSkillUI = {
   GetProfessionInfoBySkillLineID = function(line)
     local s = skills[line]
@@ -254,6 +263,18 @@ eq(#G.Trainer().now, 0, "known: nothing to learn")
 -- no money, no learning
 recipesKnown = { line = 197, names = { "Linen Belt" } }; fire("TRADE_SKILL_SHOW")
 money = 10; learned = {}; eq(G.Learn(), 0, "nothing learned without the money"); eq(#learned, 0, "nothing sent")
+-- the button says what the money learns, as the click would
+G.DB().known.tailoring = nil
+services = { { "Small Silk Pack", "available", 100, "Tailoring" }, { "Bolt of Mageweave", "available", 900000, "Tailoring" } }
+skills[197] = { 131, 225 }; money = 500; fire("TRAINER_UPDATE"); run()
+local t2 = G.Trainer(); eq(#t2.now, 2, "two on the route"); eq(t2.can, 1, "the money reaches one"); eq(t2.canCost, 100, "its cost")
+local b = button(w, "Learn 1"); check(b and b:IsEnabled(), "Learn 1, and it can be clicked"); check(texts(w):find("Your money reaches 1 of 2", 1, true), "said so")
+learned = {}; b:Click(); eq(#learned, 1, "one learned"); eq(learned[1], "Small Silk Pack", "the one in reach")
+money = 50; fire("PLAYER_MONEY"); run(); check(not button(w, "Learn 2"):IsEnabled(), "no money for any: not to be clicked")
+-- a skill of your own to stop at: nothing past it is learned
+money = 10000000; services = { { "Runecloth Belt", "available", 9000, "Tailoring" } }; skills[197] = { 215, 225 }
+eq(#G.Trainer().now, 1, "the belt, of 225 to 240, is on the route"); G.SetGoal("tailoring", 220); eq(#G.Trainer().now, 0, "not with 220 set")
+G.SetGoal("tailoring", nil)
 -- somebody else's trainer: a profession the character hasn't
 skills = {}; fire("TRAINER_UPDATE"); run(); check(not w:IsShown(), "no window for a profession you haven't")
 ''',
@@ -294,8 +315,27 @@ check(texts(w):find("Runecloth Gloves", 1, true), "the gloves' pattern")
 -- a skill of your own short of the gloves: their pattern is left out
 G.SetGoal("tailoring", 238); run(); check(not texts(w):find("Runecloth Gloves", 1, true), "no pattern past the skill set")
 G.SetGoal("tailoring", nil); run(); check(texts(w):find("Runecloth Gloves", 1, true), "back without it")
+-- which recipes are known is read from the profession's window: until it has been, the pattern is not bought for you
+check(not button(w, "Buy the pattern"), "the window not read: no button"); check(texts(w):find("Open your Tailoring window once", 1, true), "and said why")
+eq(G.BuyPatterns(), 0, "nor bought by the call"); eq(boughtOf(14481), 0, "nothing bought")
+recipesKnown = { line = 197, names = { "Bolt of Runecloth", "Runecloth Gloves" } }; fire("TRADE_SKILL_SHOW"); run()
+check(not texts(w):find("Runecloth Gloves", 1, true), "known: not offered")
+recipesKnown = { line = 197, names = { "Bolt of Runecloth" } }; fire("NEW_RECIPE_LEARNED"); G.DB().known.tailoring = { ["Bolt of Runecloth"] = true }; fire("MERCHANT_UPDATE"); run()
+-- as far as the lists look, and the step that begins where they end: never one further on
+G.SetReach("step"); skills[197] = { 100, 300 }; fire("MERCHANT_UPDATE"); run()
+check(not texts(w):find("Runecloth Gloves", 1, true), "next step: no pattern of 240"); eq(G.BuyPatterns(), 0, "none bought")
+skills[197] = { 236, 300 }; fire("MERCHANT_UPDATE"); run(); check(texts(w):find("Runecloth Gloves", 1, true), "the step after this one: its pattern")
+G.SetReach("rank")
+-- at or past a skill of your own: nothing further
+skills[197] = { 245, 300 }; G.SetGoal("tailoring", 243); run(); eq(#G.Vendor().patterns, 0, "past the skill set: no pattern")
+G.SetGoal("tailoring", nil); skills[197] = { 236, 300 }; fire("MERCHANT_UPDATE"); run()
 button(w, "Buy the pattern"):Click(); eq(boughtOf(14481), 1, "the pattern bought")
 bags[14481] = 1; eq(#G.Vendor().patterns, 0, "held: not offered again")
+-- a supply the vendor has run out of is not called done
+wares = { { 2321, 100, 1, 0 } }; bags = {}; skills[197] = { 131, 225 }; fire("MERCHANT_UPDATE"); run()
+local gone = G.Vendor().lines[1]
+eq(gone.buy, 0, "none to buy"); check(gone.short > 0 and gone.out, "but still short, the vendor being out")
+check(texts(w):find("sold out", 1, true) and not texts(w):find("|cff40c040ok|r", 1, true), "said sold out, not ok")
 -- a vendor with nothing for the route: no window
 wares = { { 159, 5 } }; fire("MERCHANT_UPDATE"); run(); check(not w:IsShown(), "nothing sold here for the route")
 -- away from a vendor
@@ -352,7 +392,7 @@ SlashCmdList.FOREVERARMOURY("prof"); check(not w:IsShown(), "and puts it away")
 -- the skill rises: the rank, once
 fire("SKILL_LINES_CHANGED"); printed = {}
 skills[182] = { 142, 150 }; fire("SKILL_LINES_CHANGED")
-check(said and allSaid():find("Herbalism stops at 150. Learn Expert", 1, true), "the rank is said")
+check(allSaid():find("Herbalism stops at 150. Learn Expert", 1, true), "the rank is said")
 local n = #printed
 skills[182] = { 143, 150 }; fire("SKILL_LINES_CHANGED"); eq(#printed, n, "once a session")
 -- a step ends: the next recipe and how it is come by
@@ -371,7 +411,7 @@ recipesKnown = { line = 197, names = { "Bolt of Silk Cloth", "Small Silk Pack" }
 fire("TRADE_SKILL_SHOW"); run()
 local w = ForeverArmouryProfWindow
 local pack = R("tailoring", "Small Silk Pack")
-local function craftButton() for _, c in ipairs(w.made) do if c.shown and c.kind == "Button" and type(c.text) == "string" and c.text:find("^Craft ") then return c end end end
+local function craftButton() return find(w, function(c) return c.kind == "Button" and type(c.text) == "string" and c.text:find("^Craft ") end) end
 check(not craftButton(), "nothing in the bags: no button")
 for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * 5 end
 fire("BAG_UPDATE_DELAYED"); run()
@@ -482,6 +522,127 @@ SlashCmdList.FOREVERARMOURY("prof trainer alchemy"); eq(#marks, 6, "not a profes
 -- neither TomTom nor a pin: the spot is said
 C_Map.SetUserWaypoint = nil
 check(not G.GoSeller(gloves), "nothing to mark with"); check(allSaid():find(": at %d", 1) , "the spot said")
+''',
+
+"what an adversarial review found": START + r'''
+-- a leather is got, not made of the leather below it
+skills[165] = { 150, 225 }
+local lw = G.Needs("leatherworking", 150, 185)
+check(need(lw, "Heavy Leather"), "heavy leather asked for as itself"); check(not need(lw, "Medium Leather") or need(lw, "Medium Leather").total < need(lw, "Heavy Leather").total * 5, "not as five medium each")
+local early = G.Needs("leatherworking", 30, 55)
+check(need(early, "Light Leather") and not need(early, "Ruined Leather Scraps"), "light leather, not scraps")
+for _, key in ipairs(G.ORDER) do for _, r in ipairs(D.profs[key].recipes) do
+  if r.raw then for _, n in ipairs(G.Needs(key, 1, 300)) do for _, g in ipairs(r.reagents) do
+    local used; for _, o in ipairs(D.profs[key].recipes) do if o ~= r then for _, x in ipairs(o.reagents) do if x[1] == g[1] then used = true end end end end
+    local step; for _, st in ipairs(G.Steps(key)) do if G.Recipe(key, st.r) == r then step = true end end
+    check(n.id ~= g[1] or used or step, key .. ": nothing is asked for only to make " .. r.name)
+  end end end
+end end
+-- two professions sharing a supply don't both count the same held ones
+skills[197] = { 60, 150 }; skills[165] = { 60, 150 }
+local a, b = G.Needs("tailoring", 60, 150), G.Needs("leatherworking", 60, 150)
+local shared
+for _, n in ipairs(a) do if n.vendor and need(b, n.name) then shared = n end end
+check(shared, "a supply both use")
+local both = shared.total + need(b, shared.name).total
+bags[shared.id] = 40; check(both > 80, "more than is held, twice over")
+local stock = {}
+local sa, sb = need(G.Needs("tailoring", 60, 150, stock), shared.name), need(G.Needs("leatherworking", 60, 150, stock), shared.name)
+eq(sa.short + sb.short, both - 40, "the forty taken off once")
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show(); wares = { { shared.id, 100 } }
+eq(G.Vendor().lines[1].buy, both - 40, "the vendor buys what both still need")
+-- leatherworking comes before tailoring in the guide's order: it takes its share first
+eq(need(G.NeedsOf("leatherworking", 60, 150), shared.name).short, math.max(0, need(b, shared.name).total - 40), "the first profession's list: the forty off")
+eq(need(G.NeedsOf("tailoring", 60, 150), shared.name).short, shared.total - math.max(0, 40 - need(b, shared.name).total), "the second's: what the first left")
+MerchantFrame:Hide(); bags = {}; skills[197] = nil; skills[165] = nil
+-- the bank's materials are counted for lists, not for crafting
+skills[197] = { 131, 225 }
+local pack = R("tailoring", "Small Silk Pack")
+for _, g in ipairs(pack.reagents) do bank[g[1]] = g[2] * 9 end
+eq(G.CanMake(pack), 9, "held for nine, in the bank"); eq(G.InBags(pack.reagents[1][1]), 0, "none in the bags")
+C_TradeSkillUI.CraftRecipe = function() end
+recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW")
+eq(G.CraftPlan("tailoring", 131, 225), nil, "nothing to craft from the bank")
+bank = {}
+-- crafting of this part's that ended is forgotten: the player's own crafting afterwards is not stopped
+local stops = 0
+C_TradeSkillUI.StopRecipeRepeat = function() stops = stops + 1 end
+C_TradeSkillUI.GetRemainingRecasts = function() return 17 end
+for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * 50 end
+check(G.Craft("tailoring"), "crafting started"); fire("UPDATE_TRADESKILL_CAST_STOPPED")
+local to = G.StepAt("tailoring", 131).to
+skills[197] = { to, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 0, "ended before: nothing stopped at the step's end")
+skills[197] = { 131, 225 }; C_TradeSkillUI.CraftRecipe = function() error("no") end
+eq(G.Craft("tailoring"), nil, "the game refusing"); check(allSaid():find("The game refused to craft Small Silk Pack.", 1, true), "is said")
+bags = {}
+-- who to go to: a rank had from a book or a quest is nobody's to teach
+skills[197] = nil; skills[185] = { 141, 150 }
+local function names(ids) local t = {}; for _, id in ipairs(ids) do t[D.spots[id][1]] = true end; return t end
+local ranks = D.profs.cooking.trainers
+local function rows(t) local out = {}; for _, list in ipairs({ t.H or false, t.both or false }) do if list then for _, w in ipairs(list) do out[w[2]] = true end end end; return out end
+local near = names(G.TrainerIds("cooking", 141, 150))
+for name in pairs(near) do check(rows(ranks.Expert)[name], name .. " gives Expert") end
+for rank, t in pairs(ranks) do if rank ~= "Expert" and (t.book or t.quest) then for name in pairs(rows(t)) do
+  check(not near[name] or rows(ranks.Expert)[name], name .. " of " .. rank .. " is not who gives Expert")
+end end end
+local far = names(G.TrainerIds("cooking", 100, 150))
+for rank, t in pairs(ranks) do if t.book or t.quest then for name in pairs(rows(t)) do
+  local teaches; for other, o in pairs(ranks) do if not (o.book or o.quest) and rows(o)[name] then teaches = true end end
+  check(not far[name] or teaches, name .. ", a book's seller or quest's giver, is no recipe trainer")
+end end end
+skills[185] = { 240, 300 }; check(#G.TrainerIds("cooking", 240, 300) > 0, "past the trained ranks: the trainers there are")
+skills[185] = nil
+-- a trainer for both sides is offered to both, whatever side its spot is marked
+skills[171] = { 10, 75 }
+local seen = names(G.TrainerIds("alchemy", 10, 75))
+for _, w in ipairs(D.profs.alchemy.trainers.Apprentice.both or {}) do if w[3] then check(seen[w[2]], w[2] .. " is offered to the Horde") end end
+skills[171] = nil
+-- vendors of the other side are not counted as somewhere to go
+skills[197] = { 131, 225 }
+local marks = 0
+UnitPosition = function() return 0, 0, 0, 0 end
+C_Map = { SetUserWaypoint = function() marks = marks + 1 end, HasUserWaypoint = function() return true end }
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+for _, id in ipairs((G.ShopIds("tailoring", 131, 225))) do check(D.spots[id][2] ~= "A", "no Alliance vendor for the Horde") end
+-- the commands
+SlashCmdList.FOREVERARMOURY("prof trainers tailoring"); eq(marks, 1, "/fa prof trainers: a trainer")
+check(allSaid():find("marked on your map", 1, true), "marked"); check(not allSaid():find("Nothing a vendor sells", 1, true), "not taken for a vendor")
+SlashCmdList.FOREVERARMOURY("prof vendors tailoring"); eq(marks, 2, "/fa prof vendors")
+SlashCmdList.FOREVERARMOURY("prof tailoring -5"); eq(G.Goal("tailoring"), nil, "no skill below 1"); SlashCmdList.FOREVERARMOURY("prof tailoring 0"); eq(G.Goal("tailoring"), nil, "nor 0")
+SlashCmdList.FOREVERARMOURY("prof tailoring"); check(allSaid():find("/fa prof tailoring 230 sets the skill", 1, true), "a profession alone: how to use it")
+check(not (ForeverArmouryProfessions and ForeverArmouryProfessions:IsShown()), "and no window opened by it")
+-- the game not taking the pin is not called marked
+C_Map.HasUserWaypoint = function() return false end
+local before = #printed; check(not G.GoTrainer("tailoring"), "the pin refused")
+check(not printed[#printed]:find("marked on your map", 1, true) and #printed > before, "the spot is said, not that it was marked")
+-- TomTom's arrow is asked for, and the mark before is taken away
+local added, removed = {}, {}
+TomTom = { AddWaypoint = function(self, m, x, y, o) added[#added + 1] = o; return { n = #added } end, RemoveWaypoint = function(self, uid) removed[#removed + 1] = uid.n end }
+G.GoTrainer("tailoring"); G.GoTrainer("tailoring")
+eq(added[1].crazy, true, "the arrow asked for"); eq(#removed, 1, "the first mark removed"); eq(removed[1], 1, "the one before")
+TomTom = nil
+-- the box of a skill to stop at
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local box = find(w, function(c) return c.kind == "EditBox" end)
+check(box, "the box"); local text, focus = "", false
+box.GetText = function() return text end; box.SetText = function(_, t) text = t end; box.HasFocus = function() return focus end
+box.Hide = function(self) self.shown = false; if focus then focus = false; self.scripts.OnEditFocusLost(self) end end
+box.ClearFocus = function(self) if focus then focus = false; self.scripts.OnEditFocusLost(self) end end
+local function click() focus = true; box.scripts.OnEditFocusGained(box) end
+-- clicked into and out of with nothing typed: nothing set
+click(); box:ClearFocus(); eq(G.Goal("tailoring"), nil, "in and out: no skill set")
+-- typing survives the window being drawn again
+click(); text = "2"; fire("BAG_UPDATE_DELAYED"); run(); check(focus, "still being typed into"); eq(G.Goal("tailoring"), nil, "nothing set half way")
+text = "230"; box.scripts.OnEnterPressed(box); eq(G.Goal("tailoring"), 230, "Enter sets it")
+-- Escape leaves things as they were
+G.SetReach("rank", "tailoring"); run(); eq(G.Goal("tailoring"), nil, "put aside")
+click(); text = "150"; box.scripts.OnEscapePressed(box); eq(G.Goal("tailoring"), nil, "Escape: still aside"); eq(text, "230", "the number back")
+-- the window's own page of professions: the route is put away
+ProfessionsFrame.BookPage = CreateFrame("Frame", nil, ProfessionsFrame); ProfessionsFrame.BookPage:Hide()
+fire("BAG_UPDATE_DELAYED"); run(); check(w:IsShown(), "shown by the crafting page")
+ProfessionsFrame.BookPage:Show(); fire("BAG_UPDATE_DELAYED"); run(); check(not w:IsShown(), "away by the page of professions")
 ''',
 
 "the list for Auctionator: handed over, or as text to paste": START + r'''

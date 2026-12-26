@@ -47,6 +47,10 @@ local function newWindow(name, parent)
   f.sub = fontString(f, "GameFontHighlightSmall")
   f.sub:SetPoint("TOPRIGHT", -30, -6)
   f.lefts, f.rights, f.buttons, f.picks = {}, {}, {}, {}
+  -- the rows stand on a frame of their own above the window's art, whatever layers the game's template draws in
+  f.body = CreateFrame("Frame", nil, f)
+  f.body:SetAllPoints()
+  f.body:SetFrameLevel((tonumber(f:GetFrameLevel()) or 1) + 10)
   if f.CloseButton and f.CloseButton.SetScript then
     f.CloseButton:SetScript("OnClick", function() f.away = true; f:Hide() end)
   end
@@ -66,7 +70,7 @@ local function newWindow(name, parent)
     nl = nl + 1
     local l, r = f.lefts[nl], f.rights[nl]
     if not l then
-      l, r = fontString(f, font), fontString(f, "GameFontHighlightSmall")
+      l, r = fontString(f.body, font), fontString(f.body, "GameFontHighlightSmall")
       r:SetJustifyH("RIGHT")
       f.lefts[nl], f.rights[nl] = l, r
     end
@@ -112,8 +116,8 @@ local function newWindow(name, parent)
     nb = nb + 1
     local b = self.buttons[nb]
     if not b then
-      b = CreateFrame("Button", nil, self, "UIPanelButtonTemplate")
-      b.money = fontString(self, "GameFontHighlightSmall")
+      b = CreateFrame("Button", nil, self.body, "UIPanelButtonTemplate")
+      b.money = fontString(self.body, "GameFontHighlightSmall")
       self.buttons[nb] = b
     end
     y = y + 4
@@ -141,12 +145,14 @@ local function newWindow(name, parent)
     end
     -- a skill of your own to stop at, typed into the box after it: for the one profession the window is about
     if key then choices[#choices + 1] = { "goal", "up to" } end
-    if self.goalBox then self.goalBox:Hide() end
+    -- the box is left alone while it is being typed into: hiding it would take the typing away half done
+    local typing = self.goalBox and self.goalBox.HasFocus and self.goalBox:HasFocus()
+    if self.goalBox and not (typing and key) then self.goalBox:Hide() end
     for i = #choices + 1, #self.picks do self.picks[i]:Hide() end
     for i, c in ipairs(choices) do
       local b = self.picks[i]
       if not b then
-        b = CreateFrame("Button", nil, self)
+        b = CreateFrame("Button", nil, self.body)
         b.dot = b:CreateTexture(nil, "ARTWORK")
         b.dot:SetTexture("Interface\\Buttons\\UI-RadioButton")
         b.dot:SetSize(14, 14); b.dot:SetPoint("LEFT", 0, 0)
@@ -184,24 +190,29 @@ local function newWindow(name, parent)
     local box = self.goalBox
     if box then return box end
     local ok
-    ok, box = pcall(CreateFrame, "EditBox", nil, self, "InputBoxTemplate")
-    if not ok or not box then box = CreateFrame("EditBox", nil, self) end
+    ok, box = pcall(CreateFrame, "EditBox", nil, self.body, "InputBoxTemplate")
+    if not ok or not box then box = CreateFrame("EditBox", nil, self.body) end
     box:SetSize(32, 16)
     box:SetAutoFocus(false)
     box:SetNumeric(true)
     box:SetMaxLetters(3)
     box:SetFontObject("GameFontHighlightSmall")
+    -- what was typed is taken as the box is left, unless it was left by Escape or nothing in it was changed
     local function set()
-      if not box.key then return end
-      local n = tonumber(box:GetText())
+      local text = tostring(box:GetText() or "")
+      local same, cancelled = text == box.before, box.cancelled
+      box.before, box.cancelled = nil, nil
+      if not box.key or cancelled or same then return end
+      local n = tonumber(text)
       if n and n > 0 then
-        if n ~= G.Goal(box.key) then G.SetGoal(box.key, n) end
+        G.SetGoal(box.key, n)
       elseif G.Goal(box.key) then
         G.SetGoal(box.key, nil)
       end
     end
+    box:SetScript("OnEditFocusGained", function() box.before = tostring(box:GetText() or "") end)
     box:SetScript("OnEnterPressed", function() box:ClearFocus() end)
-    box:SetScript("OnEscapePressed", function() box:SetText(tostring(G.GoalSet(box.key) or "")); box:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function() box.cancelled = true; box:SetText(tostring(G.GoalSet(box.key) or "")); box:ClearFocus() end)
     box:SetScript("OnEditFocusLost", set)
     self.goalBox = box
     return box
@@ -275,7 +286,10 @@ local function drawTrainer()
   if #t.now == 0 then f:Note("Nothing on your route to learn here now") end
   for _, s in ipairs(t.now) do f:Line(s.name, G.Money(s.cost)) end
   if #t.now > 0 then
-    f:Act("Learn " .. #t.now, G.Money(t.cost), function() G.Learn() end, (GetMoney and GetMoney() or 0) >= t.now[#t.now].cost)
+    -- what your money learns, as the click would: all of them, or the ones it reaches
+    local some = t.can > 0 and t.can < #t.now
+    f:Act("Learn " .. (t.can > 0 and t.can or #t.now), G.Money(some and t.canCost or t.cost), function() G.Learn() end, t.can > 0)
+    if some then f:Note("Your money reaches " .. t.can .. " of " .. #t.now) end
   end
   if #t.later > 0 then
     f:Head("Later, from this trainer")
@@ -339,17 +353,22 @@ local function drawVendor()
   f:Reach(cap, #mine == 1 and mine[1].key or nil)
   if #v.lines > 0 then
     f:Head("Sold here" .. DOT .. "need" .. DOT .. "have")
-    for _, n in ipairs(v.lines) do f:Line(n.name, n.total .. DOT .. n.have .. (n.buy == 0 and " " .. OK or "")) end
+    for _, n in ipairs(v.lines) do
+      f:Line(n.name, n.total .. DOT .. n.have .. (n.short == 0 and " " .. OK or n.out and " |cffff6060sold out|r" or ""))
+    end
     f:Act("Buy what's missing", v.cost > 0 and G.Money(v.cost) or "", function() G.BuySupplies() end, v.cost > 0 and (GetMoney and GetMoney() or 0) > 0)
   end
   if #v.patterns > 0 then
-    local own = 0
+    local own, unsure = 0, nil
     f:Head(#v.patterns == 1 and "Pattern on your route" or "Patterns on your route")
     for _, pat in ipairs(v.patterns) do
-      if not pat.alt then own = own + 1 end
+      if not pat.alt and not pat.unsure then own = own + 1 end
+      if pat.unsure then unsure = unsure or pat.key end
       f:Line(pat.name, G.Money(pat.price))
       f:Note(D.profs[pat.key].name .. " " .. pat.from .. " to " .. pat.to .. (pat.alt and DOT .. "an alternative" or "") .. (pat.limited and DOT .. "limited stock" or ""))
     end
+    -- which recipes are known is read from the profession's own window: until it has been opened, none is bought for you
+    if unsure then f:Note("Open your " .. D.profs[unsure].name .. " window once: you may know " .. (#v.patterns == 1 and "it" or "some") .. " already", true) end
     if own > 0 then f:Act(own == 1 and "Buy the pattern" or "Buy the patterns", "", function() G.BuyPatterns() end) end
   end
   if #v.away > 0 then
@@ -401,6 +420,17 @@ local function openProf()
   if T.IsTradeSkillLinked and T.IsTradeSkillLinked() or T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil end
   local ok, base = pcall(T.GetBaseProfessionInfo)
   if not (ok and type(base) == "table") then return nil end
+  -- the window's book page, the list of professions, shows with a profession still open: the route isn't its business
+  for _, page in ipairs({ host.BookPage or false }) do
+    if page then
+      if not page.ForeverArmouryHooked and page.HookScript then
+        page.ForeverArmouryHooked = true
+        page:HookScript("OnShow", function() G.Changed() end)
+        page:HookScript("OnHide", function() G.Changed() end)
+      end
+      if page.IsShown and page:IsShown() then return nil end
+    end
+  end
   return G.ByLine(base.professionID) or G.ByLine(base.parentProfessionID)
 end
 
@@ -457,7 +487,7 @@ local function drawProf()
       for i = at + 1, math.min(#steps, at + THEN_MAX) do stepRows(f, key, steps[i], skill, false) end
     end
     local to = G.Reach(key, skill, cap)
-    local needs, shown, more, any = G.Needs(key, skill, to), 0, 0, false
+    local needs, shown, more, any = G.NeedsOf(key, skill, cap), 0, 0, false
     f:Head("Still to get")
     f:Reach(math.max(cap, 1), key)
     for _, n in ipairs(needs) do
@@ -480,9 +510,14 @@ local function drawProf()
   end
   rankRows(f, key, skill, cap)
   f:End()
-  -- past the page's own side tab; at the left when Cooking Buddy stands at the right
-  local tab = host.ProfessionsOverviewTab
-  local dx = (tab and tab.IsShown and tab:IsShown() and tonumber(tab:GetWidth()) or 0) + 4
+  -- past the window's own side tabs, the widest of them; at the left when Cooking Buddy stands at the right
+  local dx = 0
+  local tabs = { host.ProfessionsOverviewTab or false }
+  for _, tab in ipairs(host.rightProfessionTabs or {}) do tabs[#tabs + 1] = tab end
+  for _, tab in ipairs(tabs) do
+    if tab and tab.IsShown and tab:IsShown() then dx = math.max(dx, tonumber(tab:GetWidth()) or 0) end
+  end
+  dx = dx + 4
   place(f, host, dx, key == "cooking" and FA.PartOn("fishing"))
   f:Show()
 end

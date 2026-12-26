@@ -156,6 +156,8 @@ def write(site, routes, root):
                 out["cost"] = r[COST]
             if len(r) > SIDE and r[SIDE]:
                 out["side"] = r[SIDE]
+            if NOT_MADE.match(r[NAME]) or GATHERED.match(r[NAME]):
+                out["raw"] = 1          # what it makes is got, not made: never counted as what makes it
             if r[TIP] and str(r[TIP]).startswith("i"):
                 out["out"] = int(str(r[TIP])[1:])
                 items[out["out"]] = r[NAME]
@@ -219,6 +221,8 @@ def write(site, routes, root):
              "-- The Profession Guide's routes. Which recipe over which skills follows the WoW Forever guides of wow-professions.com (credit);",
              "-- reagents, skills, trainers, sellers and prices are the game's. items: names by item id; vendor: what a vendor always",
              "-- sells, copper each; a recipe's sold: { who, zone, side, copper, 1 for limited stock, the NPC where spots has it }.",
+             "-- A recipe with raw = 1 makes something that is gathered or made on a cooldown (a leather, a transmute): the lists ask",
+             "-- for the thing itself, not for what the recipe takes.",
              "-- spots: where an NPC stands, by its id: { name, side (A, H, N both), zone map, x, y on that map (0 to 1), continent,",
              "-- world x, world y }; a trainer's or quest giver's row { place, name } has the id after it where one is known.",
              "-- shops: who always sells each supply, of the NPCs in spots.",
