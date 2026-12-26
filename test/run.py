@@ -330,6 +330,13 @@ L = Lua()
 PICKS = "0101010202021c1c"   # eight well-formed points; the code reader checks their shape, not the trees
 
 
+def code_of(name):
+    """A Lua file of the addon without its comments: what the code itself is written with."""
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        src = f.read()
+    return re.sub(r"--[^\n]*", "", re.sub(r"--\[\[.*?\]\]", "", src, flags=re.S))
+
+
 class BuildCode(unittest.TestCase):
     def read(self, text):
         return L.eval("function(t) local b, e, n = FA.Code.Read(t); return b, e, n end")(text)
@@ -394,6 +401,9 @@ class BuildCode(unittest.TestCase):
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
+        # The loop proves nothing where the Lua's own classes ignore the locale, as LuaJIT's do and every Lua's on Windows:
+        # %w in the code passes it there. What holds everywhere is that the code has no class that follows the locale.
+        self.assertEqual(re.findall(r"%[walsup]", code_of("BuildCode.lua")), [])
 
     def test_errors(self):
         def say(text):
@@ -425,6 +435,7 @@ class BuildCode(unittest.TestCase):
         # characters, not bytes: 50 of a two-byte one, and of a three-byte one, cut between characters
         self.assertEqual(cut("FAT2-70170-rogue-" + "%C3%A9" * 50 + "-0a")[0], "é" * 40)
         self.assertEqual(cut("FAT2-70170-rogue-" + "%E5%90%8D" * 50 + "-0a")[0], "名" * 40)
+        self.assertEqual(cut("FAT2-70170-rogue-" + "%F0%9F%99%82" * 50 + "-0a")[0], "🙂" * 40)   # and of a four-byte one
         # the cut keeps no space at its end, as the site's trim does
         self.assertEqual(cut("FAT2-70170-rogue-" + "a" * 39 + "%20" + "b" * 5 + "-0a")[0], "a" * 39)
         # the note names the build: the second here, after one with no points
@@ -460,7 +471,7 @@ class BuildCode(unittest.TestCase):
 
     def test_a_name_that_isnt_utf8_is_refused(self):
         read = L.eval("function(t) local b, e = FA.Code.Read(t); return b and b[1].name, e end")
-        for bad in ["%FF%FE", "%80", "%C3", "%E2%82", "%C0%80", "%C1%BF", "%E0%80%80", "%ED%A0%80", "%ED%BF%BF", "%F4%90%80%80", "%F5%80%80%80", "%F0%9F%99", "a%C3%28", "%C3%A9%A9"]:
+        for bad in ["%FF%FE", "%80", "%C3", "%E2%82", "%C0%80", "%C1%BF", "%E0%80%80", "%ED%A0%80", "%ED%BF%BF", "%F4%90%80%80", "%F5%80%80%80", "%F0%9F%99", "a%C3%28", "%C3%FF", "%C3%A9%A9"]:
             name, err = read("FAT2-70170-warrior-A" + bad + "-0a")
             self.assertIsNone(name, bad)
             self.assertRegex(err, r"name of build 1 .* cut off", bad)
@@ -569,6 +580,8 @@ class BuildCode(unittest.TestCase):
     def test_points(self):
         points = L.eval("function(p) local t = FA.Code.Points(p); if not t then return nil end local out = {} for i, x in ipairs(t) do out[i] = x.tab .. ':' .. x.cell end return table.concat(out, ' ') end")
         self.assertEqual(points("0001121r"), "1:0 1:1 2:2 2:27")
+        self.assertEqual(len(points("0a" * 51).split()), 51)   # every point of a level 60 build
+        self.assertIsNone(points("0a" * 52))
         self.assertIsNone(points("0"))
         self.assertIsNone(points("3a"))
         self.assertIsNone(points("0s"))
@@ -692,6 +705,8 @@ class Talents(unittest.TestCase):
         self.assertEqual(dropped(2), "")
         self.assertEqual(dropped(3), "Deep: row 8, below the seventh")
         self.assertIn("3 talents didn't sort into the trees, so builds can't use them. /fa debug lists them.", L.eval("PRINTED"))
+        L.run("FA.Talents.Forget(); FA.Talents.View(); FA.Talents.Forget(); FA.Talents.View()")
+        self.assertEqual(L.eval("PRINTED").count("didn't sort into the trees"), 1)   # once, not at every read
         lines = list(L.eval("FA.Talents.Dump()").values())
         self.assertEqual(lines[0], "1. Arms")
         self.assertEqual(lines[1], "   columns 600 apart from x 300 (a full tree's leftmost talent), rows 600 apart from y 1500")
@@ -704,6 +719,15 @@ class Talents(unittest.TestCase):
         L.run("RESET('traits')")
         lines = list(L.eval("FA.Talents.Dump()").values())
         self.assertEqual(lines[-1], "Every talent has a cell of its own.")
+
+    def test_a_tree_three_columns_wide_doesnt_start_at_its_leftmost_talent(self):
+        L.run("RESET('traits')")
+        L.eval("EXTRA(2, 4300 + 3 * 600, 2100, 'Wide')")   # Fury, row 2 column 4: it has columns 2 to 4 now, and no first
+        L.run("FA.Talents.Forget()")
+        self.assertIsNone(self.at(2, 0))
+        self.assertRegex(self.at(2, 1), r"^Booming Voice 1,2")
+        self.assertRegex(self.at(2, 7), r"^Wide 2,4")
+        L.run("RESET('traits')")
 
 
 # The warrior's three trees as the site lays them out (public/data/talents.js in forever-armoury, client build 1.60.1.70425): each
@@ -941,6 +965,7 @@ class Unplaced(unittest.TestCase):
     def test_progress_lists_what_it_cant_place_and_keeps_the_rest(self):
         self.assertEqual(self.progress("01" + "00" + "01" + "0c"), "2@1:0/11 4@1:12/13|1 3|1|2|4|0")
         self.assertEqual(self.progress("0101"), "|1 2|1|-|2|0")
+        self.assertEqual(self.progress("00"), "1@1:0/10||-|1|1|0")   # a build of one such pick: no next, and it is the blocked one
 
     def test_several_unplaced_picks_and_taken_points(self):
         L.run("TREE[1][1][4] = 1; FA.Talents.Forget()")   # Deflection 1/5
@@ -984,11 +1009,6 @@ class Unplaced(unittest.TestCase):
         self.assertEqual(text("00" + "0c" + "0d" + "0e" + "0e"), "5 points on 4 talents of this build aren't in your trees: Arms row 1, column 1; Arms row 4, column 1; Arms row 4, column 2; and 1 more")
         self.assertIsNone(text("0101"))
 
-    def test_every_pick_placed_is_unchanged(self):
-        ok, said = L.eval("function() return FA.Apply({ picks = '0101' }) end")()    # two answers, not three
-        self.assertEqual((ok, said), (True, "Deflection x2"))
-        L.run("FA.Talents.Committed(7)")
-
     def test_the_strip_plan_has_the_unplaced_picks_in_their_place(self):
         L.run("TREE[1][1][4] = 1; FA.Talents.Forget()")
         plan = L.eval("""function(picks, offset, count)
@@ -1017,6 +1037,7 @@ class Builds(unittest.TestCase):
 
     def test_add_find_forget_and_export(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
+        self.assertIsNone(L.eval("FA.ExportCode()"))   # no builds: no code
         self.assertEqual(add("FAT1-warrior-Arms-0101.warrior-Fury-1a1a.mage-Frost-2b"), (2, 1))
         names = L.eval("function() local out = {} for _, b in ipairs(FA.BuildsFor('warrior')) do out[#out + 1] = b.id .. '=' .. b.name .. ':' .. b.picks end return table.concat(out, ' ') end")
         self.assertEqual(names(), "1=Arms:0101 2=Fury:1a1a")
@@ -1033,6 +1054,10 @@ class Builds(unittest.TestCase):
         self.assertIsNone(L.eval("FA.ActiveBuild()"))
         self.assertEqual(names(), "1=Arms:0101 4=Arms:010102")
         self.assertFalse(L.eval("FA.ForgetBuild('warrior', 9)"))
+        # forgetting a build the character doesn't follow leaves it on the one it does
+        L.run("FA.SetActive(1)")
+        self.assertTrue(L.eval("FA.ForgetBuild('warrior', 4)"))
+        self.assertEqual(L.eval("FA.ActiveBuild().picks"), "0101")
 
     def test_builds_with_one_name_keep_each_their_picks(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
@@ -1049,6 +1074,9 @@ class Builds(unittest.TestCase):
         self.assertEqual(add("FAT1-warrior--0a0a.warrior--0b0b"), (2, 0))
         self.assertEqual(add("FAT1-warrior--0a0a"), (1, 0))
         self.assertEqual(names(), "1=Arms:0101@70170 2=Arms:0202@70200 3=Arms:0303@70170 4=:0a0a@false 5=:0b0b@false")
+        # and the same points under another name are another build, not the first one again
+        self.assertEqual(add("FAT2-70170-warrior-Fury-0101"), (1, 0))
+        self.assertEqual(names(), "1=Arms:0101@70170 2=Arms:0202@70200 3=Arms:0303@70170 4=:0a0a@false 5=:0b0b@false 6=Fury:0101@70170")
 
     def test_import_keeps_each_builds_game_build(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
@@ -1195,12 +1223,18 @@ class Builds(unittest.TestCase):
         L.run("FA.AddBuilds(assert(FA.Code.Read('FAT2-70170-warrior-Arms-" + GATED + "'))); FA.SetActive(1)")
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; FA.HookWipe()")
         accept = lambda: L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
-        L.run("PLAYER.level = 12; TALENTED = 5")
-        accept()
-        self.assertIn("it spends 8 points as Arms says", L.eval("PRINTED"))
-        L.run("PRINTED = ''; TALENTED = 0")
-        accept()
-        self.assertIn("it spends 3 points as Arms says", L.eval("PRINTED"))
+        # the game doesn't say how many points there are, so the count is the addon's own, by level and Talented (with the
+        # game's count the stub would be doing the sum)
+        L.run("C_Traits.GetTreeCurrencyInfo, KEEP = function() end, C_Traits.GetTreeCurrencyInfo")
+        try:
+            L.run("PLAYER.level = 12; TALENTED = 5")
+            accept()
+            self.assertIn("it spends 8 points as Arms says", L.eval("PRINTED"))
+            L.run("PRINTED = ''; TALENTED = 0")
+            accept()
+            self.assertIn("it spends 3 points as Arms says", L.eval("PRINTED"))
+        finally:
+            L.run("C_Traits.GetTreeCurrencyInfo = KEEP")
 
     def accept_wipe(self):
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
@@ -1305,11 +1339,6 @@ class Builds(unittest.TestCase):
         self.assertEqual(L.eval("PRINTED"), "")
         self.assertEqual(L.eval("#FA.BuildsFor('warrior')"), 4)
 
-    def test_a_cell_with_no_talent_is_marked_not_fatal(self):
-        p, why = L.eval("function() local p, why = FA.Progress({ picks = '00' }); return p, why end")()
-        self.assertIsNone(why)
-        self.assertEqual(L.eval("function(p) return #p.unplaced, p.unplaced[1].n, p.unplaced[1].tab, p.unplaced[1].cell, p.blocked == p.unplaced[1], p.points, p.next end")(p), (1, 1, 1, 0, True, 1, None))
-
     def test_extra_names_the_points_the_build_lacks(self):
         L.run("TREE[1][1][4] = 1; TREE[3][1][4] = 2; FA.Talents.Forget()")
         extra = L.eval("function() local p = FA.Progress({ picks = '010101' }); local out = {} for i, x in ipairs(p.extra) do out[i] = x.talent.name .. ' ' .. x.over end return table.concat(out, ', ') end")()
@@ -1382,8 +1411,7 @@ class Apply(unittest.TestCase):
         self.assertEqual(L.eval("FA.Talents.Spent()"), 0)
 
     def test_the_game_is_asked_whether_talents_can_change_once_a_point_is_staged(self):
-        # CanChangeTalents is false with nothing staged, as the client's docs say: Apply doesn't ask it then
-        self.assertEqual(L.eval("C_ClassTalents.CanChangeTalents()"), (False, False, None))
+        # CanChangeTalents is false with nothing staged, as the client's docs say (and the stub): Apply doesn't ask it then
         self.assertTrue(L.eval("FA.Talents.CanChange()"))
         ok, said = self.apply(GATED)
         self.assertTrue(ok, said)
@@ -1400,6 +1428,10 @@ class Apply(unittest.TestCase):
         L.run("FAIL_COMMIT = 'late'")
         ok, _ = self.apply(GATED)
         self.assertTrue(ok)
+        self.assertTrue(L.eval("next(STAGED) ~= nil"))
+        # another config's failure or success (the other spec's, a Legacy tree's) is not this commit's
+        L.run("EVENT('CONFIG_COMMIT_FAILED', 8); EVENT('TRAIT_CONFIG_UPDATED', 8)")
+        self.assertNotIn("rollback", self.log())
         self.assertTrue(L.eval("next(STAGED) ~= nil"))
         L.run("EVENT('CONFIG_COMMIT_FAILED', 7)")
         self.assertEqual(self.log()[-1], "rollback")
@@ -1438,6 +1470,14 @@ class Apply(unittest.TestCase):
         names, why = self.plan(GATED)
         self.assertIsNone(names)
         self.assertEqual(why, "Your next point comes at level 11.")
+
+    def test_apply_counts_by_level_when_the_game_wont_say_its_points(self):
+        L.run("PLAYER.level = 14; TREE[1][1][4] = 3; FA.Talents.Forget(); C_Traits.GetTreeCurrencyInfo, KEEP = function() end, C_Traits.GetTreeCurrencyInfo")
+        try:
+            self.assertIsNone(L.eval("FA.Talents.Unspent()"))
+            self.assertEqual(self.plan(GATED)[0], "Deflection,Deflection")   # five points by level 14, three of them spent
+        finally:
+            L.run("C_Traits.GetTreeCurrencyInfo = KEEP")
 
     def test_apply_refuses_in_combat_and_over_staged_changes(self):
         L.run("COMBAT = true")
@@ -1486,6 +1526,9 @@ class Events(unittest.TestCase):
                   "ACTIVE_COMBAT_CONFIG_CHANGED", "CHARACTER_POINTS_CHANGED", "CONFIG_COMMIT_FAILED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED"]:
             self.assertTrue(L.eval("REGISTERED." + e), e)
         self.assertNotIn("The game has no event", L.eval("PRINTED"))
+        # and the trainer's reset dialog is hooked: accepting it says what Apply spends
+        L.run("FA.AddBuilds(assert(FA.Code.Read('FAT2-70170-warrior-Arms-0101'))); FA.SetActive(1); PRINTED = ''; StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
+        self.assertIn("After the reset, open your talents and press Apply: it spends 2 points as Arms says.", L.eval("PRINTED"))
 
     def test_an_event_the_game_refuses_is_named_in_chat(self):
         L.run("BAD_EVENTS = { ACTIVE_COMBAT_CONFIG_CHANGED = true, PLAYER_REGEN_ENABLED = true }; StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; EVENT('PLAYER_LOGIN')")
@@ -1666,6 +1709,21 @@ SAMPLE = "FAL1-71427-Gatherer%27s%20Path-150000000051000000030001000"   # foreve
 SAMPLE_RANKS = "150000000051000000030001000"
 SAMPLE_2 = "FAL1-71427-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
 GATHERER = {"Master Chef": 1, "Working Overtime": 5, "Well Rested": 5, "Talented": 1, "Gourmand": 3, "The Quick and the Dead": 1}
+# The 27 perks as the site has them (forever-armoury public/data/legacy.js, client build 1.60.1.71427), read from that file and
+# not from Legacy.lua: (node, tree, most ranks, row, column, the place in its tree of the perk to fill first or 0, points on
+# the tree first, 1 for one the game doesn't sell yet). The stub's Legacy trees are made from Legacy.lua's own table, so
+# nothing else here would notice a wrong number in it.
+SITE_LEGACY = [
+    (110289, 1187, 5, 1, 2, 0, 5, 0), (110290, 1187, 5, 2, 1, 0, 0, 0), (110286, 1187, 2, 2, 2, 0, 5, 0), (110284, 1187, 1, 2, 3, 3, 10, 0),
+    (110291, 1187, 5, 3, 1, 0, 0, 0), (110292, 1187, 3, 3, 2, 5, 5, 0), (113508, 1187, 1, 3, 3, 0, 0, 1), (113506, 1187, 1, 3, 4, 7, 0, 1),
+    (110293, 1187, 2, 4, 2, 0, 5, 0),
+    (110305, 1188, 2, 1, 2, 0, 5, 0), (110301, 1188, 5, 2, 1, 0, 0, 0), (110298, 1188, 5, 2, 2, 2, 5, 0), (113511, 1188, 1, 2, 3, 0, 0, 1),
+    (113510, 1188, 1, 2, 4, 4, 0, 1), (110296, 1188, 5, 3, 1, 0, 0, 0), (110304, 1188, 3, 3, 2, 0, 5, 0), (110300, 1188, 1, 3, 3, 7, 10, 0),
+    (110303, 1188, 2, 4, 2, 0, 5, 0),
+    (110319, 1189, 5, 1, 2, 0, 5, 0), (110313, 1189, 3, 2, 1, 0, 0, 0), (110316, 1189, 2, 2, 2, 2, 5, 0), (113513, 1189, 1, 2, 3, 0, 0, 1),
+    (113512, 1189, 1, 2, 4, 4, 0, 1), (110315, 1189, 2, 3, 1, 0, 0, 0), (110309, 1189, 1, 3, 3, 6, 10, 0), (110318, 1189, 5, 4, 1, 0, 0, 0),
+    (110314, 1189, 5, 4, 2, 0, 5, 0),
+]
 
 
 class LegacyCode(unittest.TestCase):
@@ -1732,6 +1790,8 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(notes, "The name of plan 1 was cut to 40 characters.")
         self.assertEqual(self.plans("FAL1-71427-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(self.plans("FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
+        # the cut keeps no space at its end
+        self.assertEqual(self.plans("FAL1-71427-" + "a" * 39 + "%20" + "b" * 5 + "-" + SAMPLE_RANKS)[0], ["a" * 39 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(self.write("a" * 60), "FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)
 
     def test_a_paste_around_the_code(self):
@@ -1757,6 +1817,7 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(err, "Plan 1 of that code has more ranks of Master Chef than the perk takes (5). Copy the whole code again.")
         # Bartering (the third) takes 2; the most of every perk is fine
         self.assertIn("Bartering", self.error("FAL1-71427-Over-00" + "3" + "0" * 24))
+        self.assertIn("Master Chef", self.error("FAL1-70425-Over-" + "6" + "0" * 26))   # and for an older build with the same perks
         full = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = string.format('%d', p.max) end return table.concat(out) end")()
         self.assertEqual(self.plans("FAL1-71427-Full-" + full)[0], ["Full|%s|71427" % full])
 
@@ -1771,6 +1832,7 @@ class LegacyCode(unittest.TestCase):
         self.assertIn("isn't a Legacy plan code", say("FAL0-71427--" + SAMPLE_RANKS))
         self.assertIn("newer version", say("FAL2-71427--" + SAMPLE_RANKS))
         self.assertIn("newer version", say("FAL999-71427--" + SAMPLE_RANKS))
+        self.assertIn("isn't a Legacy plan code", say("FAL1234-71427--" + SAMPLE_RANKS))   # a version has three digits at most
         for bad in ["FAL1-", "FAL1-71427", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
                     "FAL1-71427-Gatherer", "FAL1-71427-" + SAMPLE_RANKS]:
             self.assertRegex(say(bad), r"doesn't read.*cut off", bad)
@@ -1820,6 +1882,8 @@ class LegacyCode(unittest.TestCase):
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
+        # as BuildCode's test says: the loop can't fail where the Lua ignores the locale, so the code is checked as well
+        self.assertEqual(re.findall(r"%[walsup]", code_of("LegacyCode.lua")), [])
 
 
 class Legacy(unittest.TestCase):
@@ -1863,7 +1927,9 @@ class Legacy(unittest.TestCase):
         node = lambda i: L.eval("FA.Legacy.PERKS[%d].node" % i)
         self.assertEqual([node(1), node(2), node(12), node(19), node(27)], [110289, 110290, 110298, 110319, 110314])
         self.assertEqual(L.eval("FA.Legacy.PERKS[12].node"), L.eval("FA.TALENTED_NODE"))   # the perk the addon reads for the first level
-        self.assertEqual(sum(L.eval("FA.Legacy.PERKS[%d].max" % i) for i in range(1, 28)), 5 + 5 + 2 + 1 + 5 + 3 + 1 + 1 + 2 + 2 + 5 + 5 + 1 + 1 + 5 + 3 + 1 + 2 + 5 + 3 + 2 + 1 + 1 + 2 + 1 + 5 + 5)
+        # every perk's numbers, as the site has them
+        rows = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = table.concat({ p.node, p.tree, p.max, p.row, p.col, p.after, p.need, p.locked and 1 or 0 }, ',') end return out end")()
+        self.assertEqual([rows[i] for i in range(1, 28)], [",".join(str(n) for n in row) for row in SITE_LEGACY])
         self.assertEqual([i for i in range(1, 28) if L.eval("FA.Legacy.PERKS[%d].locked" % i)], [7, 8, 13, 14, 22, 23])
         # a perk's prerequisite is another perk of its tree
         self.assertEqual(L.eval("FA.Legacy.PERKS[4].afterIndex"), 3)    # Dedicated Study after Bartering
@@ -1952,6 +2018,14 @@ class Legacy(unittest.TestCase):
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
         self.assertFalse(L.eval("FA.Legacy.Forget(99)"))
         self.assertEqual(L.eval("FA.Legacy.Plans()[2].name"), "C")
+        # a name again with other ranks is another plan too: the first keeps its ranks
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ Gourmand = 1 }), build = 71427 } })")
+        self.assertEqual(L.eval("#FA.Legacy.Plans()"), 3)
+        self.assertEqual(L.eval("FA.Legacy.Plans()[1].ranks"), "05" + "0" * 25)
+        # forgetting a plan the account doesn't follow leaves it on the one it does
+        L.run("FA.Legacy.SetActive(1)")
+        self.assertTrue(L.eval("FA.Legacy.Forget(3)"))
+        self.assertEqual(L.eval("FA.Legacy.Active().name"), "A")
 
     def test_plans_are_account_wide_not_a_classes(self):
         L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 71427 } }); FA.class = 'mage'")
@@ -2015,6 +2089,9 @@ class Legacy(unittest.TestCase):
         lines = steps.split("\n")
         self.assertEqual(lines[lines.index("Pro Bountiful Harvest 3") + 1:], ["Pro Dedicated Study 1", "Pro Bountiful Harvest 4", "Pro Bountiful Harvest 5"])
         self.assertEqual(blocked, 0)
+        # in a row the columns go left to right: Reinforce before Diplomat, with both ready
+        steps, _, _ = self.steps({"Gourmand": 3, "The Quick and the Dead": 2, "Reinforce": 1, "Diplomat": 1})
+        self.assertEqual(steps.split("\n")[-2:], ["Res Reinforce 1", "Res Diplomat 1"])
 
     def test_a_part_done_plan_lists_what_is_left(self):
         L.run("LSET({ ['Working Overtime'] = 5, ['Well Rested'] = 2 })")
@@ -2028,6 +2105,7 @@ class Legacy(unittest.TestCase):
         steps, over, blocked = self.steps(GATHERER)
         self.assertEqual(over, 4)
         self.assertEqual(len(steps.split("\n")), 9)
+        self.assertEqual(L.eval("FA.Legacy.Progress({ ranks = LPLAN(%s), build = 71427 }).had" % lua_table(GATHERER)), 7)   # the plan's own ranks, not the others
         # a plan that is done has no steps
         L.run("LSET({ ['Master Chef'] = 1, ['Well Rested'] = 5, ['Talented'] = 1, ['Gourmand'] = 3, ['The Quick and the Dead'] = 1 })")
         self.assertEqual(self.steps(GATHERER)[0], "")
@@ -2042,6 +2120,12 @@ class Legacy(unittest.TestCase):
         ranks = "0" * 6 + "1" + "0" * 20
         blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 71427 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
         self.assertEqual(blocked, (113508, "the game doesn't sell it yet", 0))
+        # Dedicated Study has its 10 points on the tree, and a Bartering the plan leaves half full: it has no step
+        got = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Working Overtime'] = 5, ['Bountiful Harvest'] = 5, ['Bartering'] = 1, ['Dedicated Study'] = 1 }), build = 71427 })
+          local has = false
+          for _, s in ipairs(p.steps) do if s.name == 'Dedicated Study' then has = true end end
+          return #p.steps, has, FA.Legacy.PERKS[p.blocked[1].perk].name .. ': ' .. p.blocked[1].why end""")()
+        self.assertEqual(got, (11, False, "Dedicated Study: the plan doesn't fill Bartering first"))
 
     def test_a_plan_from_another_build_is_shown_and_never_followed(self):
         steps, why = self.steps(GATHERER, 70001)
@@ -2128,8 +2212,10 @@ class Legacy(unittest.TestCase):
                          ["buy Gourmand"] * 3 + ["buy The Quick and the Dead", "commit 1189"])
         self.assertEqual(self.account(), GATHERER)
         self.assertEqual(L.eval("LAVAILABLE()"), 0)
-        # the plan is done: nothing more to buy
+        # the plan is done: nothing more to buy, and the game isn't asked
+        L.run("LOG = {}")
         self.assertEqual(self.apply(GATHERER), (False, "Every rank of this plan is bought."))
+        self.assertEqual(self.log(), [])
 
     def test_apply_buys_what_a_part_done_plan_still_needs(self):
         L.run("LSET({ ['Working Overtime'] = 5, ['Well Rested'] = 2 }); LPOINTS = 9")
@@ -2166,7 +2252,7 @@ class Legacy(unittest.TestCase):
         self.assertIn("commit 1187", log)
         self.assertIn("commit 1189", log)
         self.assertIsNone(L.eval("LSTAGED[202]"))
-        # a rank counted in the message: the second of a perk with more than one
+        # a perk with more than one rank has the rank in the message
         L.run("LEG = {}; LOG = {}; LPOINTS = 16; LREFUSE = 110301")   # Well Rested
         ok, said = self.apply(GATHERER)
         self.assertIn("The game wouldn't take Well Rested rank 1 (Adventure)", said)
@@ -2248,15 +2334,13 @@ class Legacy(unittest.TestCase):
         self.assertEqual(self.log(), [])
         self.assertEqual(L.eval("LSTAGED[202][110301]"), 1)   # and not rolled back
 
-    def test_apply_with_no_plan_to_buy_buys_nothing(self):
-        ok, said = self.apply({})
-        self.assertEqual((ok, said), (False, "Every rank of this plan is bought."))
-        self.assertEqual(self.log(), [])
-
-    def test_a_missing_trait_function_is_said_not_an_error(self):
-        L.run("SAVED = C_Traits.ConfigHasStagedChanges; C_Traits.ConfigHasStagedChanges = nil")
-        self.assertFalse(L.eval("FA.Legacy.HasStaged()"))   # nothing to ask: the game's own refusals roll back
-        L.run("C_Traits.ConfigHasStagedChanges = SAVED")
+    def test_a_client_without_the_staged_check_is_done_without_and_nothing_is_said(self):
+        L.run("SAVED = C_Traits.ConfigHasStagedChanges; C_Traits.ConfigHasStagedChanges = nil; PRINTED = ''")
+        try:
+            self.assertFalse(L.eval("FA.Legacy.HasStaged()"))   # nothing to ask: the game's own refusals roll back
+            self.assertEqual(L.eval("PRINTED"), "")             # by design, so no line in chat about a missing function
+        finally:
+            L.run("C_Traits.ConfigHasStagedChanges = SAVED")
 
 
 class UI(unittest.TestCase):
