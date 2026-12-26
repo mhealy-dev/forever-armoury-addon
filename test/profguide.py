@@ -304,6 +304,11 @@ ProfessionsFrame.scripts.OnHide(ProfessionsFrame); fire("TRADE_SKILL_SHOW"); run
 -- near the cap the rank is asked for
 skills[197] = { 220, 225 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
 check(texts(w):find("your skill stops at 225", 1, true), "the skill is about to stop")
+-- at the last rank the rank's cap is the route's end: that choice is there once
+skills[197] = { 250, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+local choices = texts(w):match("\nnext step\n(.*)") or ""
+local n = 0; for line in (choices .. "\n"):gmatch("(.-)\n") do if line == "to 300" then n = n + 1 end end
+eq(n, 1, "to 300 once among the choices")
 -- a gathering profession has its own words
 skills[182] = { 141, 150 }; recipesKnown = { line = 182, names = {} }; fire("TRADE_SKILL_SHOW"); run()
 check(texts(w):find("Herbalism route", 1, true), "herbalism")

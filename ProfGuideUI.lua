@@ -130,7 +130,14 @@ local function newWindow(name, parent)
   --[[ how far ahead the lists look: three choices in a row, the game's radio dots ]]
   function f:Reach(cap)
     local x, chosen = PAD, G.DB().reach
-    for i, c in ipairs({ { "step", "next step" }, { "rank", "to " .. tostring(cap or "cap") }, { "all", "to " .. G.TOP } }) do
+    local choices = { { "step", "next step" }, { "rank", "to " .. tostring(cap or "cap") }, { "all", "to " .. G.TOP } }
+    -- at the last rank its cap is the end of the route: one choice, not the same one twice
+    if (tonumber(cap) or 0) >= G.TOP then
+      table.remove(choices, 2)
+      if chosen == "rank" then chosen = "all" end
+    end
+    for i = #choices + 1, #self.picks do self.picks[i]:Hide() end
+    for i, c in ipairs(choices) do
       local b = self.picks[i]
       if not b then
         b = CreateFrame("Button", nil, self)
