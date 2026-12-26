@@ -204,14 +204,17 @@ function water()
   for _, p in pairs(playing) do if p[2] == "Dialog" then t[#t + 1] = p[1] end end
   return table.concat(t, ",")
 end
-function SetOverrideBinding(_, _, key, action) binding = action end
-function SetOverrideBindingClick(_, _, key, btn) binding = btn end
-function ClearOverrideBindings() binding = nil end
+-- the key that is bound (boundKey) and what it does (binding); the game refuses a binding made in a fight: counted in blocked
+boundKey, blocked = nil, 0
+function SetOverrideBinding(_, _, key, action) if combat then blocked = blocked + 1 return end binding, boundKey = action, key end
+function SetOverrideBindingClick(_, _, key, btn) if combat then blocked = blocked + 1 return end binding, boundKey = btn, key end
+function ClearOverrideBindings() binding, boundKey = nil, nil end
 function IsAltKeyDown() end function IsControlKeyDown() end function IsShiftKeyDown() end
 function GetNumLootItems() return #loot end
 function GetLootSlotLink(i) return "|Hitem:" .. loot[i][1] .. "|h[" .. items[loot[i][1]][1] .. "]|h" end
 function GetLootSlotInfo(i) return 134400, items[loot[i][1]][1], loot[i][2] end
-function LootSlot() end
+looted = 0           -- how many slots were looted for you
+function LootSlot() looted = looted + 1 end
 function IsFishingLoot() return fishingLoot end
 function GetLootSourceInfo() return "GameObject-0-1" end
 function GetCoinTextureString(c) return c .. "c" end
