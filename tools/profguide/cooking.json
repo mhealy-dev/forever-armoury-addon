@@ -1,0 +1,24 @@
+{
+  "prof": "cooking",
+  "source": "https://www.wow-professions.com/forever/cooking-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 50, "recipe": "Brilliant Smallfish", "alts": ["Slitherskin Mackerel"], "guideCount": 55 },
+    { "from": 50, "to": 100, "recipe": "Longjaw Mud Snapper", "alts": ["Rainbow Fin Albacore"], "guideCount": 55 },
+    { "from": 100, "to": 150, "recipe": "Bristle Whisker Catfish", "guideCount": 53 },
+    { "from": 150, "to": 175, "recipe": "Goblin Deviled Clams", "guideCount": 28 },
+    { "from": 175, "to": 225, "recipe": "Roast Raptor", "alts": ["Mithril Headed Trout"], "guideCount": 55 },
+    { "from": 225, "to": 285, "recipe": "Spotted Yellowtail", "alts": ["Filet of Redgill"], "guideCount": 72 },
+    { "from": 285, "to": 300, "recipe": "Nightfin Soup", "alts": ["Filet of Redgill"], "guideCount": 18 }
+  ],
+  "notes": [
+    "Every step's range, recipe name and reagents match the client; no boundary moved.",
+    "50-100: the guide's recipes-to-buy table lists Longjaw Mud Snapper for Horde and Rainbow Fin Albacore for Alliance, but its step offers both to both sides and the client has sellers of both on both sides, so no side split.",
+    "285-300: guideCount is for Nightfin Soup; for the alternative Filet of Redgill the guide says 69.",
+    "Artisan: guide says Cooking 225 and level 35 for the quest Clamlette Surprise; the client ranks table says from skill 200 and gives no level.",
+    "Artisan quest items (guide): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss; not in the client file, unchecked.",
+    "Trainers, Expert Cookbook sellers and the Artisan quest giver: same names and places on both lists. The client file gives no price for the Expert Cookbook.",
+    "Sellers only in the client file: Brilliant Smallfish, Slitherskin Mackerel and Longjaw Mud Snapper: Nyalah Brightfire (Zephras Isle); Rainbow Fin Albacore: Gritta Chumwater (Riverglades); Bristle Whisker Catfish: Sewa Mistrunner (Thunder Bluff), Gritta Chumwater (Riverglades); Roast Raptor: Corporal Bluth (Stranglethorn Vale, A), Vendor-Tron 1000 (Desolace, limited).",
+    "Recipe prices the guide gives agree with the client in number; the coin icons were lost in the text copy (40, 4, 12, 50 = 40c, 4s, 12s, 50s).",
+    "Campfire: guide has the Basic Campfire Kit learned with Cooking, from Simple Wood with Flint and Tinder; the client file has Basic Campfire at skill 25, from Simple Wood."
+  ]
+}

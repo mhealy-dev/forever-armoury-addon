@@ -1,0 +1,32 @@
+{
+  "prof": "herbalism",
+  "source": "https://www.wow-professions.com/forever/herbalism-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 70, "what": ["Peacebloom", "Silverleaf", "Earthroot"],
+      "where": { "H": ["Durotar", "Mulgore", "Tirisfal Glades"], "A": ["Elwynn Forest", "Dun Morogh", "Teldrassil"], "both": ["Zephras Isle"] } },
+    { "from": 70, "to": 115, "what": ["Mageroyal", "Briarthorn", "Stranglekelp"],
+      "where": { "H": ["Silverpine Forest"], "A": ["Loch Modan", "Darkshore"] } },
+    { "from": 115, "to": 170, "what": ["Bruiseweed", "Wild Steelbloom", "Stranglekelp", "Kingsblood", "Liferoot"],
+      "where": { "both": ["Hillsbrad Foothills", "Stonetalon Mountains"] } },
+    { "from": 170, "to": 205, "what": ["Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker"],
+      "where": { "both": ["Stranglethorn Vale", "Arathi Highlands"] } },
+    { "from": 205, "to": 230, "what": ["Purple Lotus", "Firebloom"],
+      "where": { "both": ["Tanaris", "Searing Gorge"] } },
+    { "from": 230, "to": 270, "what": ["Sungrass", "Purple Lotus", "Ghost Mushroom", "Golden Sansam"],
+      "where": { "both": ["The Hinterlands"] } },
+    { "from": 270, "to": 300, "what": ["Sungrass", "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom"],
+      "where": { "both": ["Felwood"] } }
+  ],
+  "notes": [
+    "Stretches, herbs and zones are the guide's, unchanged. Every herb skill the guide states matches the client file's Gathered list (which labels itself Classic values).",
+    "Herbs that open after their step starts: Earthroot 15, Stranglekelp 85, Kingsblood 125, Liferoot 150, Khadgar's Whisker 185, Purple Lotus 210, Ghost Mushroom 245, Golden Sansam 260, Mountain Silversage 280, Plaguebloom 285.",
+    "70-115: the guide's text copy names no faction for the three zones; Silverpine Forest put under H, Loch Modan and Darkshore under A, as in the site's own stretches.",
+    "115-170: the guide's text copy names no faction, so Stonetalon Mountains is under both; the site's own stretches list it for H only.",
+    "Ranks: the guide's skills for Journeyman 50, Expert 125 and Artisan 200 match the client. The guide gives no character levels or costs.",
+    "Trainers: the client file's trainer list for herbalism is empty, so none of the guide's trainers could be checked.",
+    "Guide trainers, H: Jandi (Orgrimmar), Martha Alliestar (Undercity), Komin Winterhoof (Thunder Bluff), Mishiki (Sen'jin Village), Faruza (Brill), Aranae Venomblood (Tarren Mill), Angrun (Grom'gol Base Camp); to 75 only: Zor'la (Valley of Trials), Garan Sunstrider (Camp Narache), Florence Nightshade (Deathknell).",
+    "Guide trainers, A: Tannysa (Stormwind City), Reyna Stonebranch (Ironforge), Firodren Mooncaller (Darnassus), Herbalist Pomeroy (Elwynn Forest), Malorne Bladeleaf (Dolanaar), Kali Healtouch (Thelsamar); to 75 only: Nancy Songflower (Elwynn Forest), Emrys Flintbeard (Dun Morogh), Eleyna Duskbreeze (Shadowglen).",
+    "Guide trainers, both: Syriel Nightrain (Valanaar), Halassa Fernbreeze (Shen'dar Village), Flora Silverwind (Booty Bay). Zephras Isle start: item 247841 Wild Harvest teaches Herbalism; not in the client file.",
+    "Client herbs the guide's route doesn't use: Grave Moss, Wintersbite, Arthas' Tears, Blindweed, Icecap, Black Lotus."
+  ]
+}

@@ -208,6 +208,22 @@ The part began as an addon of its own, ForeverArmoury Fishing. While that addon 
 
 Not yet tried in the game as a part of this addon.
 
+## Profession Guide
+
+A part that is off until you turn it on: `/fa prof on`, or the settings. It follows a route for each of your professions, primary and secondary, and takes what is in your bags and bank off every list.
+
+- **At a profession trainer** the recipes on your route carry a gold mark in the trainer's list: bright for one to learn now, faint for one that comes at a later skill. A window at the trainer's side names them with their cost, and Learn teaches the ones you can afford.
+- **At a vendor** a window at the vendor's side lists the supplies sold there that your route still needs, with how many the stretch uses and how many you hold. Buy what's missing buys them in the vendor's bundles. A pattern sold there for a recipe on your route is named with the skills it is crafted over, and bought in a click; one the route only names as an alternative is named and left to you.
+- **At the profession window** a window at its side says what to craft now, how many and to what skill, what you hold the materials for, the steps after it and how each recipe is come by, and what is still to get. Send to Auctionator makes a shopping list of what no vendor sells (without Auctionator it gives the list as text to import).
+- **Professions** (`/fa prof`, or the minimap icon) is a window with the next step of every profession, gathering ones and Fishing included: what to gather and where.
+- A line in chat says when a rank is about to stop your skill, with the level, cost and where to learn it, and what comes next on the route as a step ends.
+
+Next step, to your rank's cap, or to 300: the three choices on the windows (and `/fa prof step`, `rank`, `all`) set how far ahead the lists of materials look. Up to, with a box to type a skill into, is a stop of your own for that one profession: 230 Tailoring, 275 Alchemy (`/fa prof tailoring 230`; `/fa prof tailoring clear` takes it away). Its lists then look no further, and a vendor's patterns for recipes past it are left out. A material your profession makes itself (a bolt, a bar) is counted as what it is made from, unless you hold it.
+
+Which recipe to craft over which skills follows the WoW Forever guides of [wow-professions.com](https://www.wow-professions.com/forever/), with thanks. The reagents, the skills a recipe is learned at and fades, the trainers, the sellers and the prices are the game's, and how many to craft is worked out from the game's chance of a skill-up, so it holds from any skill. Where a guide and the game's data disagree the game's is used; `tools/profguide/<profession>.json` has each route with notes on where.
+
+Not in it: marks in the profession window's own recipe list, which trainer teaches which recipe (the game's data doesn't say), prices from the auction house, and arrows on the map.
+
 ## The code
 
 ```
@@ -248,6 +264,10 @@ A client that still has the old API gets the same trees from it, so the rest of 
 - `LedgerUI.lua`: the Ledger window and its pages (`FA.LedgerRows` builds a page's rows, `FA.LedgerLayout` places them).
 - `Fishing.lua`: the Fishing part, whole: the key, the window, the session, the fishing gear (`FA.Fishing`). Nothing in it runs until the part is on (`FA.Fishing.Sync`).
 - `Minimap.lua`: the minimap icon and its menu of the tools.
+- `ProfGuide.lua`: the Profession Guide without its windows: skills, steps, the crafts to expect, materials after bags and bank, the trainer, the vendor, the list for Auctionator (`FA.ProfGuide`). Nothing in it runs until the part is on (`FA.ProfGuide.Sync`).
+- `ProfGuideUI.lua`: its windows at the side of the trainer's, the vendor's and the profession window, and Professions.
+- `Data/ProfGuide.lua`: the routes and the game's facts for them, written by `tools/profguide.py build --site PATH` from `tools/profguide/*.json` and the site's profession files; `check` holds a route to the game's recipes. Not part of the release zip: the tools.
+- `test/profguide.py`: the Profession Guide's checks, against a game stub of its own. `python test/run.py` runs them with the rest.
 - `Campfire.lua`: Cooking Buddy, the Fishing part's Cooking window: what there is to cook, the cooking, and the campfire it is drawn as.
 - `Waterline.lua`: the Fishing part's window, drawn as water; `Textures/` and `Fonts/` are its art and type (`tools/waterline_art.py` makes both; Barlow Semi Condensed is under the SIL Open Font License, `Fonts/OFL-BarlowSemiCondensed.txt`).
 - `test/draw.py`: a picture of what the addon draws in the test game, to look at a window without the game.

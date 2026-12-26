@@ -1,0 +1,39 @@
+{
+  "prof": "tailoring",
+  "source": "https://www.wow-professions.com/forever/tailoring-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 30, "recipe": "Bolt of Linen Cloth", "guideCount": 30 },
+    { "from": 30, "to": 55, "recipe": "Linen Belt", "guideCount": 28 },
+    { "from": 55, "to": 80, "recipe": "Bolt of Woolen Cloth", "guideCount": 37 },
+    { "from": 80, "to": 95, "recipe": "Woolen Cape", "guideCount": 22 },
+    { "from": 95, "to": 100, "recipe": "Double-stitched Woolen Shoulders", "guideCount": 5 },
+    { "from": 100, "to": 120, "recipe": "Bolt of Silk Cloth", "guideCount": 55 },
+    { "from": 120, "to": 125, "recipe": "Azure Silk Hood", "guideCount": 5 },
+    { "from": 125, "to": 140, "recipe": "Small Silk Pack", "guideCount": 15 },
+    { "from": 140, "to": 150, "recipe": "Bolt of Mageweave", "guideCount": 23 },
+    { "from": 150, "to": 171, "recipe": "Crimson Silk Vest", "alts": ["Azure Silk Cloak"], "guideCount": 21 },
+    { "from": 171, "to": 185, "recipe": "Crimson Silk Pantaloons", "guideCount": 16 },
+    { "from": 185, "to": 200, "recipe": "Black Mageweave Leggings", "guideCount": 22 },
+    { "from": 200, "to": 205, "recipe": "Black Mageweave Shoulders", "guideCount": 5 },
+    { "from": 205, "to": 215, "recipe": "Bolt of Runecloth", "guideCount": 23 },
+    { "from": 215, "to": 225, "recipe": "Red Mageweave Bag", "alts": ["Runecloth Belt"], "guideCount": 17 },
+    { "from": 225, "to": 240, "recipe": "Runecloth Belt", "guideCount": 24 },
+    { "from": 240, "to": 250, "recipe": "Runecloth Gloves", "alts": ["Brightcloth Cloak"], "guideCount": 11 },
+    { "from": 250, "to": 260, "recipe": "Runecloth Headband", "alts": ["Runecloth Cuffs", "Runecloth Gloves"] },
+    { "from": 260, "to": 270, "recipe": "Runecloth Headband", "alts": ["Runecloth Cuffs", "Runecloth Shoulders"] },
+    { "from": 270, "to": 300, "recipe": "Runecloth Shoulders", "alts": ["Wizardweave Turban"], "guideCount": 68 }
+  ],
+  "notes": [
+    "250-270 is one stretch in the guide (21 Runecloth Headband, or 21 Runecloth Cuffs). Split at 260 because its third option is Runecloth Gloves 250-260 (19) then Runecloth Shoulders 260-270 (10), and Shoulders are learned at 260. No guideCount on the two halves: the guide gives only the total.",
+    "Reagents: Red Mageweave Bag: guide 5 Bolt of Mageweave each (85 for 17), client 4. Every other recipe in the route agrees.",
+    "Trainers: the guide lists Othesia Evengale and Taleen Shimmerthread (Zephras Isle) for Journeyman too; the client file has them for Apprentice only. All other trainers agree.",
+    "Ranks: the guide gives Apprentice no level requirement, the client's ranks table says level 5. Levels and costs of Journeyman, Expert and Artisan agree.",
+    "Trainers by recipe: the guide says Bolt of Mageweave (140) and the recipes from there to 200 need the Expert trainers, and Black Mageweave Shoulders (200) and on need the Artisan trainers. The client file only says a recipe is trained, not by whom, so this is unconfirmed.",
+    "Pattern: Azure Silk Cloak: the guide names Jun'ha and Norvin Alderman; the client file also has Brienna Starglow (Feralas, Alliance). Jun'ha and Brienna have limited stock.",
+    "Pattern: Runecloth Gloves: seller Qia and price 1g 60s agree; the client file marks it limited stock.",
+    "Pattern: Runecloth Cuffs: seller Pexmit and price 10g agree. The quest Threading a Solution is Horde only by the guide; the client file has the quest without a side.",
+    "No seller in the client file, drops only: Runecloth Headband, Runecloth Shoulders, Brightcloth Cloak, Wizardweave Turban. The guide sends players to the Auction House for them. The client file has a dropper only for the Turban (Dark Caster, Eastern Plaguelands). The main recipes of 250-300 all depend on these; Runecloth Cuffs is the only 250-270 choice with a sure source, and 270-300 has none.",
+    "Left out of alts: Swarmtender's / Venomspew Gloves (285-290), Cord (290-295) and Footpads (295-300). The guide says they need a Loom, itself made at Tailoring 300, plus Cenarion Circle Friendly / Honored / Honored; the client file shows Mishta (Silithus) selling all six at 7g 50s but neither the Loom nor the reputation.",
+    "Guide counts of the alternatives: Azure Silk Cloak 26, Runecloth Belt 10 (215-225), Brightcloth Cloak 11, Wizardweave Turban 68."
+  ]
+}
