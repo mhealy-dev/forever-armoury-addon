@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The Legacy panel folds to its title bar: the sign at its top right corner, and again to open it. The strip of ranks stays.
 - A click on the build you follow lets it go again, as the Legacy panel's plans do; it did nothing.
 - The Ledger's Price movers section no longer fails when two of your prices have moved.
 - New in the price rule: Undercut by can be "Nothing: match the lowest", which posts at the lowest price itself.

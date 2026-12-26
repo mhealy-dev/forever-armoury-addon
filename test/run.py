@@ -4594,6 +4594,28 @@ class UI(unittest.TestCase):
         L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
         self.assertEqual(header()[0], "A||cffFF0000Red||r")
 
+    def test_the_panel_folds_to_its_title_bar_and_opens_again(self):
+        MINUS, PLUS = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
+        P = "ForeverArmouryLegacyPanel"
+        press = lambda: L.run("local b = %s.fold; b.scripts.OnClick(b)" % P)
+        parts = lambda: tuple(L.eval("%s.%s.shown" % (P, k)) for k in ("status", "apply", "plansHeader", "import", "export"))
+        rows = lambda: L.eval("function() local n = 0 for _, r in ipairs(%s.rows) do if r.shown then n = n + 1 end end for _, r in ipairs(%s.perks) do if r.shown then n = n + 1 end end return n end" % (P, P))()
+        L.run("FA.ImportText('FAL1-71427-A-%s'); FA.db.legacyPlansOpen = true; FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); FA.RefreshLegacy()" % SAMPLE_RANKS)
+        open_height = L.eval(P + ".height")
+        self.assertEqual((parts(), L.eval(P + ".fold.sign.texture")), ((True,) * 5, MINUS))
+        self.assertGreater(rows(), 1)
+        press()
+        self.assertEqual(L.eval("FA.db.legacySmall"), True)                       # kept for the account
+        self.assertEqual((parts(), rows(), L.eval(P + ".fold.sign.texture")), ((False,) * 5, 0, PLUS))
+        self.assertEqual(L.eval(P + ".height"), 44)
+        self.assertTrue(L.eval(P + ".shown"))                                     # its title bar is still there, with the way back
+        L.run("FA.RefreshLegacy()")                                               # a redraw leaves it folded
+        self.assertEqual((parts(), rows()), ((False,) * 5, 0))
+        press()
+        self.assertIsNone(L.eval("FA.db.legacySmall"))
+        self.assertEqual((parts(), L.eval(P + ".height"), L.eval(P + ".fold.sign.texture")), ((True,) * 5, open_height, MINUS))
+        self.assertGreater(rows(), 1)
+
     def test_the_closed_plans_list_leaves_the_arrows_and_the_wheel_alone(self):
         L.run("FA.db.legacyPlansOpen = true")
         L.run("FA.ImportText('" + " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
