@@ -402,6 +402,88 @@ check(allSaid():find("your rank's cap", 1, true), "said so"); run(); check(not c
 eq(G.CraftPlan("enchanting", 5, 75), nil, "no button for an enchant")
 ''',
 
+"the way to the nearest trainer, vendor or seller": START + r'''
+-- the data: every spot is on its map, every row's NPC has a spot
+for id, s in pairs(D.spots) do
+  check(type(s[1]) == "string" and (s[2] == "A" or s[2] == "H" or s[2] == "N"), "spot " .. id .. ": a name and a side")
+  check(s[4] >= 0 and s[4] <= 1 and s[5] >= 0 and s[5] <= 1 and s[3] > 0, "spot " .. id .. ": on its map")
+end
+for item, ids in pairs(D.shops) do
+  check(D.vendor[item], "a shop's item is a vendor's supply")
+  for _, id in ipairs(ids) do check(D.spots[id], "a shop has a spot") end
+end
+for item in pairs(D.vendor) do check(D.shops[item] and #D.shops[item] > 0, "somebody sells supply " .. item) end
+-- where the character stands, and what the game is told
+local here, marks, tom = { 1, 0, 0 }, {}, {}
+function UnitPosition() return here[2], here[3], 0, here[1] end
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map, x, y } end }
+C_Map = { SetUserWaypoint = function(p) marks[#marks + 1] = p end, CanSetUserWaypointOnMap = function() return true end,
+          GetMapInfo = function(map) return { name = "Zone " .. map } end }
+local tracked; C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) tracked = on end }
+skills[197] = { 215, 225 }
+-- trainers: the next rank's when the skill is about to stop, the nearest of them, the character's side only
+local ids = G.TrainerIds("tailoring", 215, 225)
+check(#ids > 0, "trainers with a spot")
+for _, id in ipairs(ids) do check(D.spots[id][2] ~= "A", "none of the other side") end
+local far = ids[#ids]; local s = D.spots[far]
+here = { s[6], s[7] + 30, s[8] + 40 }
+local id, yards = G.Nearest(ids); eq(id, far, "the one stood by"); eq(yards, 50, "fifty yards off")
+check(G.GoTrainer("tailoring"), "the way is shown"); eq(#marks, 1, "one mark")
+eq(marks[1][1], s[3], "on its map"); eq(marks[1][2], s[4], "at its x"); eq(marks[1][3], s[5], "at its y"); eq(tracked, true, "and followed")
+check(allSaid():find(s[1] .. ", Zone " .. s[3], 1, true) and allSaid():find("marked on your map, 50 yards.", 1, true), "said who, where and how far")
+-- on another continent: still shown, with no distance
+here = { 9999, 0, 0 }
+id, yards = G.Nearest(ids); check(id and yards == nil, "one all the same, no yards")
+-- the game won't say where: the same
+UnitPosition = function() return nil end
+id, yards = G.Nearest(ids); check(id and yards == nil, "nowhere: one all the same")
+UnitPosition = function() return here[2], here[3], 0, here[1] end
+-- a vendor of what is missing: the one selling the most of it
+bags = {}
+local shops, count = G.ShopIds("tailoring", 215, 225)
+check(#shops > 0, "vendors of what is missing")
+local most = 0; for _, n in pairs(count) do most = math.max(most, n) end
+local pick = G.Nearest(shops, count); eq(count[pick], most, "the one with the most of it")
+check(G.GoVendor("tailoring"), "the way to a vendor"); eq(#marks, 2, "marked")
+-- holding everything a vendor sells: nothing to go for
+for item in pairs(D.vendor) do bags[item] = 100000 end
+eq(#G.ShopIds("tailoring", 215, 225), 0, "nothing missing"); check(not G.GoVendor("tailoring"), "nowhere to go"); eq(#marks, 2, "no mark")
+bags = {}
+-- a pattern's seller
+local gloves = R("tailoring", "Runecloth Gloves")
+local spotted = 0
+for _, key in ipairs(G.ORDER) do for _, r in ipairs(D.profs[key].recipes) do
+  for _, row in ipairs(r.sold or {}) do if row[6] then spotted = spotted + 1; check(D.spots[row[6]], "a seller's spot is there") end end
+end end
+check(spotted > 40, "the data has sellers with a spot")
+eq(#G.SellerIds(gloves), 0, "the map has no spot for the gloves' seller: no way to show")
+D.spots[99999] = { gloves.sold[1][1], "N", 1452, 0.5, 0.5, 1, 6700, -4600 }; gloves.sold[1][6] = 99999   -- say it had one
+local sellers = G.SellerIds(gloves)
+check(#sellers > 0, "the gloves' seller, with a spot"); check(G.GoSeller(gloves), "the way to the seller"); eq(#marks, 3, "marked")
+eq(#G.SellerIds(R("tailoring", "Bolt of Silk Cloth")), 0, "a trainer's recipe has no seller")
+-- TomTom, when it is there, gets it
+TomTom = { AddWaypoint = function(self, map, x, y, opts) tom[#tom + 1] = { map, x, y, opts.title }; return {} end }
+check(G.GoSeller(gloves), "by TomTom"); eq(#tom, 1, "TomTom has it"); eq(#marks, 3, "the game's pin is left alone")
+eq(tom[1][4], D.spots[G.Nearest(sellers)][1], "under the seller's name"); check(allSaid():find("TomTom points the way", 1, true), "said so")
+TomTom = nil
+-- the buttons beside the profession window
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }
+fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(button(w, "Way to a vendor"), "a vendor's button"); check(button(w, "Way to the trainer"), "the trainer's, the skill about to stop")
+button(w, "Way to the trainer"):Click(); eq(#marks, 4, "the trainer's click marks")
+skills[197] = { 236, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(button(w, "Way to the seller"), "the seller's, a pattern being wanted"); check(not button(w, "Way to the trainer"), "no trainer's away from the cap")
+-- by command
+SlashCmdList.FOREVERARMOURY("prof vendor tailoring"); eq(#marks, 5, "/fa prof vendor tailoring")
+SlashCmdList.FOREVERARMOURY("prof trainer"); eq(#marks, 6, "/fa prof trainer, the one profession")
+SlashCmdList.FOREVERARMOURY("prof trainer alchemy"); eq(#marks, 6, "not a profession of the character's")
+-- neither TomTom nor a pin: the spot is said
+C_Map.SetUserWaypoint = nil
+check(not G.GoSeller(gloves), "nothing to mark with"); check(allSaid():find(": at %d", 1) , "the spot said")
+''',
+
 "the list for Auctionator: handed over, or as text to paste": START + r'''
 skills[197] = { 131, 225 }
 local list = G.ToBuy("tailoring", 131, 225)

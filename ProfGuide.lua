@@ -384,6 +384,166 @@ function G.CraftWatch()
 end
 function G.CraftEnd() crafting = nil end
 
+------------------------------------------------------------------------
+-- the way to a trainer, a vendor, a seller
+------------------------------------------------------------------------
+--[[ Where the character stands: continent, world x, world y, as the data's spots have them; nil where the game
+     won't say (inside a dungeon). ]]
+function G.Here()
+  local M = C_Map
+  if M and M.GetBestMapForUnit and M.GetPlayerMapPosition and M.GetWorldPosFromMapPos then
+    local ok, cont, x, y = pcall(function()
+      local map = M.GetBestMapForUnit("player")
+      local pos = map and M.GetPlayerMapPosition(map, "player")
+      if not pos then return nil end
+      local c, w = M.GetWorldPosFromMapPos(map, pos)
+      if not (c and w) then return nil end
+      local wx, wy = w:GetXY()
+      return c, wx, wy
+    end)
+    if ok and cont and x and y then return cont, x, y end
+  end
+  if UnitPosition then
+    local ok, x, y, _, cont = pcall(UnitPosition, "player")
+    if ok and x and y and cont then return cont, x, y end
+  end
+  return nil
+end
+
+--[[ The nearest of some NPCs the data has a spot for, of the character's side: its id and the yards to it, or its id
+     and nil when none is on this continent or the game won't say where the character is. count, when given, says how
+     much each is worth: the most worth wins, the nearest among those. ]]
+function G.Nearest(ids, count)
+  local side = G.Side()
+  local cont, x, y = G.Here()
+  local best, bestD, bestN, other, otherN
+  for _, id in ipairs(ids) do
+    local s = D.spots[id]
+    if s and (s[2] == "N" or s[2] == side) then
+      local n = count and count[id] or 1
+      if cont and s[6] == cont then
+        local d = math.sqrt((s[7] - x) ^ 2 + (s[8] - y) ^ 2)
+        if not best or n > bestN or n == bestN and d < bestD then best, bestD, bestN = id, d, n end
+      elseif not other or n > otherN then
+        other, otherN = id, n
+      end
+    end
+  end
+  if best then return best, math.floor(bestD + 0.5) end
+  return other, nil
+end
+
+function G.ZoneName(map)
+  local ok, info = pcall(function() return C_Map.GetMapInfo(map) end)
+  return ok and type(info) == "table" and info.name or nil
+end
+
+--[[ A spot marked for the player to go to: TomTom's arrow when TomTom is there, else the game's own map pin, followed
+     on the screen. "tomtom", "map", or nil when neither took it. ]]
+function G.Mark(id, title)
+  local s = D.spots[id]
+  if not s then return nil end
+  if TomTom and TomTom.AddWaypoint then
+    local ok, uid = pcall(TomTom.AddWaypoint, TomTom, s[3], s[4], s[5], { title = title or s[1], persistent = false, from = "Forever Armoury" })
+    if ok and uid then return "tomtom" end
+  end
+  local M = C_Map
+  if M and M.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+    if M.CanSetUserWaypointOnMap then
+      local okC, can = pcall(M.CanSetUserWaypointOnMap, s[3])
+      if okC and can == false then return nil end
+    end
+    local ok = pcall(function() M.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(s[3], s[4], s[5])) end)
+    if not ok then return nil end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+    return "map"
+  end
+  return nil
+end
+
+--[[ The way shown to the nearest of some NPCs, and a line in chat saying who, where and how far. what: "trainer",
+     "vendor", "seller", for the line when there is nobody to show. True when somebody was marked. ]]
+function G.Go(ids, what, count)
+  local id, yards = G.Nearest(ids or {}, count)
+  if not id then
+    FA.Print("No " .. what .. " with a known spot" .. (#(ids or {}) > 0 and " for your side" or "") .. ".")
+    return false
+  end
+  local s = D.spots[id]
+  local zone = G.ZoneName(s[3])
+  local who = s[1] .. (zone and ", " .. zone or "")
+  local at = math.floor(s[4] * 1000 + 0.5) / 10 .. ", " .. math.floor(s[5] * 1000 + 0.5) / 10
+  local how = G.Mark(id, s[1])
+  if not how then
+    FA.Print(who .. ": at " .. at .. ".")
+    return false
+  end
+  FA.Print(who .. " (" .. at .. "): " .. (how == "tomtom" and "TomTom points the way" or "marked on your map") ..
+    (yards and ", " .. yards .. " yards" or "") .. ".")
+  return true
+end
+
+local function spotsOf(t, out)
+  local side = G.Side()
+  if type(t) ~= "table" then return out end
+  for _, list in ipairs({ t[side] or false, t.both or false }) do
+    if list then for _, w in ipairs(list) do if w[3] and D.spots[w[3]] then out[#out + 1] = w[3] end end end
+  end
+  return out
+end
+
+--[[ The trainers to go to for a profession: the next rank's when the skill is about to stop, else those of the rank
+     the character has; a trainer of a higher rank teaches the lower ones' recipes too. ]]
+function G.TrainerIds(key, skill, cap)
+  local p, out = D.profs[key], {}
+  if p.trainers.any then return spotsOf(p.trainers.any, out) end
+  local rank = G.NextRank(key, skill, cap)
+  local from = rank and rank.near and rank.cap or cap
+  for _, r in ipairs(p.ranks) do
+    if r[3] >= from then spotsOf(p.trainers[r[1]], out) end
+  end
+  return out
+end
+
+--[[ Who a recipe is had from, of those with a spot: its pattern's sellers, or its quest giver. ]]
+function G.SellerIds(r)
+  local side, out = G.Side(), {}
+  for _, s in ipairs(r.sold or {}) do
+    if s[6] and D.spots[s[6]] and (s[3] == side or s[3] ~= "A" and s[3] ~= "H") then out[#out + 1] = s[6] end
+  end
+  if #out == 0 and r.at then spotsOf(r.at, out) end
+  return out
+end
+
+--[[ The vendors selling a supply the profession's stretch is still short of, and how many of those supplies each
+     sells: the one with the most is the one to go to. ]]
+function G.ShopIds(key, skill, cap)
+  local out, count = {}, {}
+  for _, n in ipairs(G.Needs(key, skill, G.Reach(key, skill, cap))) do
+    if n.short > 0 and n.vendor then
+      for _, id in ipairs(D.shops[n.id] or {}) do
+        if not count[id] then count[id] = 0; out[#out + 1] = id end
+        count[id] = count[id] + 1
+      end
+    end
+  end
+  return out, count
+end
+
+function G.GoTrainer(key)
+  local skill, cap = G.Skill(key)
+  if not skill then return false end
+  return G.Go(G.TrainerIds(key, skill, cap), "trainer")
+end
+function G.GoVendor(key)
+  local skill, cap = G.Skill(key)
+  if not skill then return false end
+  local ids, count = G.ShopIds(key, skill, cap)
+  if #ids == 0 then FA.Print("Nothing a vendor sells is missing for this stretch.") return false end
+  return G.Go(ids, "vendor", count)
+end
+function G.GoSeller(r) return G.Go(G.SellerIds(r), "seller") end
+
 --[[ How a recipe is come by, in a line: a trainer's cost, the nearest seller of its pattern for the character's side,
      or that it drops. nil for one that comes with the profession. ]]
 function G.Source(r)
@@ -797,10 +957,21 @@ function G.Command(rest)
     else
       FA.Print("/fa prof " .. key .. " 230 sets the skill " .. name .. "'s lists look up to; /fa prof " .. key .. " clear takes it away.")
     end
+  elseif rest:match("^trainer") or rest:match("^vendor") then
+    local what, name = rest:match("^(%a+)%s*(.-)$")
+    local key = G.Named(name)
+    if not key then
+      local mine = G.Mine()
+      if name == "" and #mine == 1 then key = mine[1].key end
+    end
+    if not key or not G.Skill(key) then
+      FA.Print("/fa prof " .. what .. " tailoring  the way to the nearest " .. what .. " for one of your professions")
+    elseif what == "trainer" then G.GoTrainer(key) else G.GoVendor(key) end
   elseif rest == "help" then
     FA.Print("/fa prof  the Professions window: the next step of each of your professions")
     FA.Print("/fa prof step | rank | all  how far ahead the lists of materials look")
     FA.Print("/fa prof tailoring 230  a skill of your own for one profession's lists to stop at; clear takes it away")
+    FA.Print("/fa prof trainer tailoring | vendor tailoring  the way to the nearest trainer, or vendor of what is missing")
     FA.Print("/fa prof on | off  the Profession Guide part")
     FA.Print("Routes after the WoW Forever guides of " .. D.credit .. ".")
   elseif FA.ToggleProfGuide then

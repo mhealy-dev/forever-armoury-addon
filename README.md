@@ -220,11 +220,13 @@ A part that is off until you turn it on: `/fa prof on`, or the settings. It foll
 
 Craft makes the step's recipe from what is in your bags and ends where your skill should stop: the step's end, your rank's cap, or the skill you set with Up to. Where the game lets an addon stop a repeated craft it makes the crafts to expect and stops as the skill gets there, with a line in chat; where it doesn't, it makes no more than the points still to go, so nothing is made past the end and a second click carries on. An enchant, which wants an item to go on, is left to you.
 
+Way to the trainer, Way to a vendor and Way to the seller mark the nearest one on your map (TomTom's arrow when TomTom is installed, else the game's own pin, followed on the screen) and say in chat who, where and how far: the trainer of your next rank when your skill is about to stop, the vendor selling the most of what your stretch is still short of, the seller of a pattern on your route. `/fa prof trainer tailoring` and `/fa prof vendor tailoring` do the same from anywhere. The spots are the site's map's: nearly every trainer and a vendor for every supply, but only some two thirds of the pattern sellers; one without a spot is named with its zone and has no button.
+
 Next step, to your rank's cap, or to 300: the three choices on the windows (and `/fa prof step`, `rank`, `all`) set how far ahead the lists of materials look. Up to, with a box to type a skill into, is a stop of your own for that one profession: 230 Tailoring, 275 Alchemy (`/fa prof tailoring 230`; `/fa prof tailoring clear` takes it away). Its lists then look no further, and a vendor's patterns for recipes past it are left out. A material your profession makes itself (a bolt, a bar) is counted as what it is made from, unless you hold it.
 
 Which recipe to craft over which skills follows the WoW Forever guides of [wow-professions.com](https://www.wow-professions.com/forever/), with thanks. The reagents, the skills a recipe is learned at and fades, the trainers, the sellers and the prices are the game's, and how many to craft is worked out from the game's chance of a skill-up, so it holds from any skill. Where a guide and the game's data disagree the game's is used; `tools/profguide/<profession>.json` has each route with notes on where.
 
-Not in it: marks in the profession window's own recipe list, which trainer teaches which recipe (the game's data doesn't say), prices from the auction house, and arrows on the map.
+Not in it: marks in the profession window's own recipe list, which trainer teaches which recipe (the game's data doesn't say), and prices from the auction house.
 
 ## The code
 

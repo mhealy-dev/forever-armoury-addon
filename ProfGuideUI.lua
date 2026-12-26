@@ -54,6 +54,7 @@ local function newWindow(name, parent)
   local y, nl, nb
   function f:Begin(title, sub)
     y, nl, nb = TOP, 0, 0
+    self.ways = 0
     self.title:SetText(title)
     self.sub:SetText(sub or "")
     for _, s in ipairs(self.lefts) do s:Hide() end
@@ -241,6 +242,9 @@ local function rankRows(f, key, skill, cap)
   if rank.near then f:Note((rank.can and "Learn it now: " or "") .. "your skill stops at " .. cap, true) end
   local line = G.RankLine(rank)
   if line ~= "" then f:Note(line) end
+  if rank.near and #G.TrainerIds(key, skill, cap) > 0 then
+    f:Act("Way to the trainer", "", function() G.GoTrainer(key) end, true)
+  end
 end
 
 ------------------------------------------------------------------------
@@ -425,6 +429,11 @@ local function stepRows(f, key, st, skill, big)
   if G.Knows(key, r) ~= true and (st.from > skill or r.src ~= "T") then
     local how = G.Source(r)
     if how then f:Note(how) end
+    -- the way to whoever has it, for the first two steps that want one
+    if how and (f.ways or 0) < 2 and #G.SellerIds(r) > 0 then
+      f.ways = (f.ways or 0) + 1
+      f:Act("Way to the seller", "", function() G.GoSeller(r) end, true)
+    end
   end
 end
 
@@ -467,6 +476,7 @@ local function drawProf()
       f:Note(to <= skill and G.Goal(key) and ("Your skill is at the " .. to .. " you set") or #needs > 0 and "You hold everything for this stretch" or "Nothing to buy for this stretch")
     end
     if any then f:Act("Send to Auctionator", "", function() send(key, skill, cap) end) end
+    if #G.ShopIds(key, skill, cap) > 0 then f:Act("Way to a vendor", "", function() G.GoVendor(key) end, true) end
   end
   rankRows(f, key, skill, cap)
   f:End()
