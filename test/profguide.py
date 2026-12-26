@@ -37,14 +37,40 @@ bank = {}          -- item id -> count, in the bank
 money = 1000000
 faction = "Horde"
 services = {}      -- the trainer's: { name, kind, cost, line }
-wares = {}         -- the vendor's: { id, price, per, stock }
+wares = {}         -- the vendor's: { id, price, per, stock, cannot =, token =, stack = }
 bought, learned = {}, {}
-recipesKnown = nil -- { line = n, names = { ... } }: the profession window that is open
+refused = 0       -- what the trainer wouldn't teach: not the money for it
+hooked = {}       -- the game's functions hooked, by name
+recipesKnown = nil -- { line = n, names = { ... } }: the profession window that is open; unlearned = { [name] = true }
+                   -- for the ones it lists without the character having them, sub for a line under the profession's
 function allSaid() return table.concat(printed, "\n") end
 function said(text) for _, l in ipairs(printed) do if l:find(text, 1, true) then return true end end return false end
 
-local function obj(name)
-  local o = { scripts = {}, shown = true, name = name, heard = {}, made = {} }
+-- The game's own method names, by what a thing is: a call of any other name is a call of nothing, and raises as it
+-- would in the game. A name here that the stub does nothing for does nothing; a field it hasn't got is nil.
+local function names(...)
+  local set = {}
+  for _, list in ipairs({ ... }) do for word in list:gmatch("%S+") do set[word] = true end end
+  return set
+end
+local REGION = "Show Hide SetShown IsShown IsVisible SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetHeight GetWidth GetHeight "
+  .. "GetLeft GetRight GetTop GetBottom GetCenter GetName GetParent SetParent SetAlpha GetAlpha GetEffectiveScale SetScale GetScale"
+local TEXT = " SetText GetText SetFontObject SetTextColor SetJustifyH SetJustifyV SetWordWrap GetStringWidth GetStringHeight"
+local FRAME = REGION .. " SetScript GetScript HookScript RegisterEvent UnregisterEvent CreateFontString CreateTexture SetFrameStrata "
+  .. "SetFrameLevel GetFrameLevel EnableMouse SetMovable RegisterForDrag StartMoving StopMovingOrSizing SetClampedToScreen "
+  .. "SetUserPlaced SetAttribute GetAttribute Raise Lower SetID GetID"
+local BUTTON = FRAME .. " SetText GetText GetTextWidth Enable Disable IsEnabled Click RegisterForClicks SetHighlightTexture "
+  .. "GetHighlightTexture SetNormalTexture SetPushedTexture GetFontString SetNormalFontObject LockHighlight UnlockHighlight"
+local KINDS = {
+  FontString = names(REGION, TEXT),
+  Texture = names(REGION, "SetTexture SetColorTexture SetTexCoord SetRotation SetBlendMode SetVertexColor SetDesaturated SetAtlas SetDrawLayer"),
+  Frame = names(FRAME),
+  Button = names(BUTTON),
+  EditBox = names(FRAME, TEXT, "SetAutoFocus SetNumeric SetMaxLetters SetFocus ClearFocus HasFocus HighlightText GetNumber SetNumber"),
+}
+local function nothing() return nil end
+local function obj(name, kind)
+  local o = { scripts = {}, shown = true, name = name, heard = {}, made = {}, kind = kind or "Frame" }
   local own = {
     SetScript = function(self, n, f) self.scripts[n] = f end,
     GetScript = function(self, n) return self.scripts[n] end,
@@ -59,27 +85,27 @@ local function obj(name)
     GetHeight = function(self) return self.h end,
     SetWidth = function(self, w) self.w = w end,
     GetWidth = function(self) return self.w or 300 end,
+    SetAlpha = function(self, a) self.alpha = a end,
+    GetAlpha = function(self) return self.alpha or 1 end,
     Enable = function(self) self.off = false end,
     Disable = function(self) self.off = true end,
     IsEnabled = function(self) return not self.off end,
     RegisterEvent = function(self, e) self.heard[e] = true; events[e] = self end,
     UnregisterEvent = function(self, e) self.heard[e] = nil; if events[e] == self then events[e] = nil end end,
-    CreateFontString = function(self) local s = obj(); self.made[#self.made + 1] = s; return s end,
-    CreateTexture = function(self) local t = obj(); self.made[#self.made + 1] = t; return t end,
+    CreateFontString = function(self) local s = obj(nil, "FontString"); self.made[#self.made + 1] = s; return s end,
+    CreateTexture = function(self) local t = obj(nil, "Texture"); self.made[#self.made + 1] = t; return t end,
     Click = function(self) if self.scripts.OnClick and not self.off then self.scripts.OnClick(self) end end,
   }
-  -- a method the stub hasn't got does nothing; a field it hasn't got is nil
-  local verbs = { "Set", "Get", "Clear", "Register", "Unregister", "Enable", "Is", "Start", "Stop", "Highlight" }
+  local real = KINDS[o.kind] or KINDS.Frame
   return setmetatable(o, { __index = function(_, k)
-    if own[k] then return own[k] end
-    for _, v in ipairs(verbs) do if type(k) == "string" and k:sub(1, #v) == v then return function() return nil end end end
+    if real[k] then return own[k] or nothing end
     return nil
   end })
 end
 function CreateFrame(kind, name, parent, template)
-  local f = obj(name)
-  f.kind, f.parent, f.template = kind, parent, template
-  if template == "BasicFrameTemplateWithInset" then f.TitleText = obj(); f.CloseButton = obj() end
+  local f = obj(name, kind)
+  f.parent, f.template = parent, template
+  if template == "BasicFrameTemplateWithInset" then f.TitleText = obj(nil, "FontString"); f.CloseButton = obj(nil, "Button") end
   if name then _G[name] = f end
   if parent and parent.made then parent.made[#parent.made + 1] = f end
   frames[#frames + 1] = f
@@ -104,10 +130,15 @@ function find(f, is)
   end
 end
 function button(f, label) return find(f, function(c) return c.kind == "Button" and c.text == label end) end
-UIParent = obj("UIParent")
+UIParent = obj("UIParent", "Frame")
 UISpecialFrames = {}
 tinsert = table.insert
-DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) printed[#printed + 1] = t end }
+-- a window that couldn't be drawn says so in chat: kept apart, so a scenario emptying the chat doesn't lose it
+undrawn = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, t)
+  printed[#printed + 1] = t
+  if tostring(t):find("couldn't draw", 1, true) then undrawn[#undrawn + 1] = t end
+end }
 SlashCmdList = {}
 C_AddOns = { GetAddOnMetadata = function() return "@project-version@" end }
 C_Timer = { After = function(_, f) timers[#timers + 1] = f end }
@@ -117,7 +148,7 @@ function wait(s) now = now + s end
 function GetMoney() return money end
 function UnitFactionGroup() return faction end
 function UnitClass() return "Mage", "MAGE" end
-function hooksecurefunc() end
+function hooksecurefunc(a, b, c) if type(a) == "string" then hooked[a] = b else hooked[b] = c end end
 function GetPhysicalScreenSize() return 1920, 1080 end
 C_Item = { GetItemCount = function(id, withBank) return (bags[id] or 0) + (withBank and bank[id] or 0) end, GetItemNameByID = function() return nil end }
 C_TradeSkillUI = {
@@ -125,20 +156,30 @@ C_TradeSkillUI = {
     local s = skills[line]
     return { skillLevel = s and s[1] or 0, maxSkillLevel = s and s[2] or 0 }
   end,
-  GetBaseProfessionInfo = function() return { professionID = recipesKnown and recipesKnown.line } end,
+  GetBaseProfessionInfo = function()
+    local k = recipesKnown
+    return { professionID = k and (k.sub or k.line), parentProfessionID = k and k.sub and k.line or nil }
+  end,
   GetAllRecipeIDs = function() local ids = {}; for i in ipairs(recipesKnown and recipesKnown.names or {}) do ids[i] = i end; return ids end,
-  GetRecipeInfo = function(i) return { name = recipesKnown.names[i], learned = true } end,
+  GetRecipeInfo = function(i)
+    local name = recipesKnown.names[i]
+    return { name = name, learned = not (recipesKnown.unlearned and recipesKnown.unlearned[name]) }
+  end,
 }
 function GetNumTrainerServices() return #services end
 function GetTrainerServiceInfo(i) local s = services[i]; return s[1], s[2] end
 function GetTrainerServiceCost(i) return services[i][3] end
 function GetTrainerServiceSkillLine(i) return services[i][4] end
 function IsTradeskillTrainer() return true end
-function BuyTrainerService(i) learned[#learned + 1] = services[i][1]; money = money - services[i][3] end
+function BuyTrainerService(i)
+  if services[i][3] > money then refused = refused + 1 return end
+  learned[#learned + 1] = services[i][1]; money = money - services[i][3]
+end
 function GetMerchantNumItems() return #wares end
 function GetMerchantItemID(i) return wares[i] and wares[i][1] end
-function GetMerchantItemInfo(i) local w = wares[i]; return "x", 1, w[2], w[3] or 1, w[4] or -1, true end
-function GetMerchantItemMaxStack(i) return 20 end
+-- a ware with cannot = true is not for this character, one with token = true costs more than money
+function GetMerchantItemInfo(i) local w = wares[i]; return "x", 1, w[2], w[3] or 1, w[4] or -1, not w.cannot, nil, w.token end
+function GetMerchantItemMaxStack(i) return wares[i].stack or 20 end
 function BuyMerchantItem(i, n) bought[#bought + 1] = { wares[i][1], n } end
 function boughtOf(id) local n = 0; for _, b in ipairs(bought) do if b[1] == id then n = n + b[2] end end return n end
 function fire(event, ...) local f = events[event]; if f and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end
@@ -232,10 +273,23 @@ G.SetGoal("tailoring", 999); eq(G.Goal("tailoring"), 300, "no further than the r
 SlashCmdList.FOREVERARMOURY("prof first aid 275"); eq(G.Goal("firstaid"), 275, "/fa prof first aid 275")
 SlashCmdList.FOREVERARMOURY("prof Tailoring 230"); eq(G.Goal("tailoring"), 230, "/fa prof tailoring 230")
 SlashCmdList.FOREVERARMOURY("prof tailoring clear"); eq(G.Goal("tailoring"), nil, "/fa prof tailoring clear")
--- what a step makes is there for the steps after it
 bags = {}
 local all = G.Needs("tailoring", 1, 300)
 check(need(all, "Linen Cloth").short > 0 and need(all, "Runecloth").short > 0, "the whole route's cloth")
+-- a material made two at a time: 150 to 166 is 16 Elixirs of Fire Power, two Fire Oil each; the 32 oil are 16 crafts
+-- of 2 Firefin Snapper and a vial
+local oil = G.Needs("alchemy", 150, 166)
+eq(need(oil, "Firefin Snapper").total, 32, "snapper for 16 crafts of oil, not 32"); eq(need(oil, "Empty Vial").total, 16, "a vial a craft of oil")
+eq(need(oil, "Kingsblood").total, 16, "the elixirs' own"); check(not need(oil, "Fire Oil"), "no line for the oil")
+-- held oil comes off before the crafts are counted: 29 still to make is 15 crafts
+bags[6371] = 3; oil = G.Needs("alchemy", 150, 166)
+eq(need(oil, "Firefin Snapper").total, 30, "three oil held: a craft less"); eq(need(oil, "Empty Vial").total, 15, "and its vial"); bags = {}
+-- what a step makes is there for the steps after it: 130 to 150 is 20 crafts of Fire Oil, 40 oil, more than the 32
+-- the elixirs take
+oil = G.Needs("alchemy", 130, 166)
+eq(need(oil, "Firefin Snapper").total, 40, "the oil step's snapper and no more for the elixirs"); eq(need(oil, "Empty Vial").total, 20, "nor vials")
+-- 170 to 195: two crafts of Gold Power Core make six, five go into Gyrochronatoms, the three after want one craft more
+eq(need(G.Needs("engineering", 170, 195), "Gold Bar").total, 3, "the cores a step made are used before more are made")
 ''',
 
 "a trainer: the route's recipes marked and learned in a click": START + r'''
@@ -274,9 +328,11 @@ money = 50; fire("PLAYER_MONEY"); run(); check(not button(w, "Learn 2"):IsEnable
 -- a skill of your own to stop at: nothing past it is learned
 money = 10000000; services = { { "Runecloth Belt", "available", 9000, "Tailoring" } }; skills[197] = { 215, 225 }
 eq(#G.Trainer().now, 1, "the belt, of 225 to 240, is on the route"); G.SetGoal("tailoring", 220); eq(#G.Trainer().now, 0, "not with 220 set")
+G.SetGoal("tailoring", 225); eq(#G.Trainer().now, 0, "nor with 225, where the belt begins")
 G.SetGoal("tailoring", nil)
 -- somebody else's trainer: a profession the character hasn't
 skills = {}; fire("TRAINER_UPDATE"); run(); check(not w:IsShown(), "no window for a profession you haven't")
+skills[197] = { 215, 225 }; fire("TRAINER_UPDATE"); run(); check(w:IsShown(), "back at a trainer of your own profession")
 ''',
 
 "a vendor: what is missing bought in a click, in the vendor's bundles, and the route's pattern": START + r'''
@@ -300,10 +356,10 @@ local w = ForeverArmouryProfVendor
 check(w and w:IsShown(), "the window at the vendor's side")
 local said = texts(w)
 check(said:find("Fine Thread", 1, true) and said:find("Azure Silk Cloak", 1, true) and said:find("Not sold here", 1, true), "its lines")
-check(said:find("an alternative", 1, true) and not button(w, "Buy the pattern"), "an alternative's pattern is named, not bought for you")
+check(said:find("an alternative", 1, true), "an alternative's pattern is named as one")
 local wanted = line("Fine Thread").buy
 button(w, "Buy what's missing"):Click()
-eq(boughtOf(2321), wanted, "the thread bought"); eq(boughtOf(159), 0, "nothing the route doesn't use"); eq(boughtOf(7089), 0, "nor the alternative's pattern")
+eq(boughtOf(2321), wanted, "the thread bought"); eq(boughtOf(159), 0, "nothing the route doesn't use"); eq(boughtOf(7089), 0, "nor a pattern")
 for _, b in ipairs(bought) do check(b[2] <= 20, "no more than a stack at a time") end
 -- a second click before the bags have it buys nothing more
 G.BuySupplies(); eq(boughtOf(2321), wanted, "not bought twice")
@@ -393,12 +449,14 @@ SlashCmdList.FOREVERARMOURY("prof"); check(not w:IsShown(), "and puts it away")
 fire("SKILL_LINES_CHANGED"); printed = {}
 skills[182] = { 142, 150 }; fire("SKILL_LINES_CHANGED")
 check(allSaid():find("Herbalism stops at 150. Learn Expert", 1, true), "the rank is said")
+check(not allSaid():find("next on your route", 1, true), "a point within a step: no next step said")
 local n = #printed
 skills[182] = { 143, 150 }; fire("SKILL_LINES_CHANGED"); eq(#printed, n, "once a session")
 -- a step ends: the next recipe and how it is come by
 local st = G.StepAt("tailoring", 131)
 skills[197] = { st.to, 225 }; fire("SKILL_LINES_CHANGED")
 check(allSaid():find("Tailoring " .. st.to .. ": next on your route", 1, true), "the next step is said")
+check(allSaid():find("Bolt of Mageweave", 1, true) and allSaid():find("Learn at 140 from a trainer", 1, true), "its recipe, and how it is come by")
 SlashCmdList.FOREVERARMOURY("prof step"); eq(G.DB().reach, "step", "/fa prof step")
 ''',
 
@@ -428,7 +486,7 @@ G.SetGoal("tailoring", 131); run(); check(not craftButton(), "at the skill set: 
 C_TradeSkillUI.StopRecipeRepeat = function() stops = stops + 1 end
 C_TradeSkillUI.GetRemainingRecasts = function() return 4 end
 G.SetGoal("tailoring", 134); run()
-eq(craftButton().text, "Craft " .. math.min(50, G.Crafts(pack, 131, 134)), "the crafts to expect")
+eq(craftButton().text, "Craft 3", "the crafts to expect: orange, one a point")
 craftButton():Click()
 skills[197] = { 133, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 0, "not yet")
 skills[197] = { 134, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 1, "stopped at the skill set")
@@ -438,8 +496,6 @@ skills[197] = { 135, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 1, "once")
 G.SetGoal("tailoring", nil); skills[197] = { 137, 138 }; fire("SKILL_LINES_CHANGED"); run()
 craftButton():Click(); skills[197] = { 138, 138 }; fire("SKILL_LINES_CHANGED"); eq(stops, 2, "stopped at the cap")
 check(allSaid():find("your rank's cap", 1, true), "said so"); run(); check(not craftButton(), "no button at the cap")
--- an enchant wants an item to go on: left to the player
-eq(G.CraftPlan("enchanting", 5, 75), nil, "no button for an enchant")
 ''',
 
 "the way to the nearest trainer, vendor or seller": START + r'''
@@ -482,8 +538,6 @@ UnitPosition = function() return here[2], here[3], 0, here[1] end
 bags = {}
 local shops, count = G.ShopIds("tailoring", 215, 225)
 check(#shops > 0, "vendors of what is missing")
-local most = 0; for _, n in pairs(count) do most = math.max(most, n) end
-local pick = G.Nearest(shops, count); eq(count[pick], most, "the one with the most of it")
 check(G.GoVendor("tailoring"), "the way to a vendor"); eq(#marks, 2, "marked")
 -- holding everything a vendor sells: nothing to go for
 for item in pairs(D.vendor) do bags[item] = 100000 end
@@ -513,12 +567,17 @@ fire("TRADE_SKILL_SHOW"); run()
 local w = ForeverArmouryProfWindow
 check(button(w, "Way to a vendor"), "a vendor's button"); check(button(w, "Way to the trainer"), "the trainer's, the skill about to stop")
 button(w, "Way to the trainer"):Click(); eq(#marks, 4, "the trainer's click marks")
+button(w, "Way to a vendor"):Click(); eq(#marks, 5, "the vendor's click marks")
+-- the cap far off, a rank still to come: no trainer's button
+skills[197] = { 131, 225 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(texts(w):find("Artisan", 1, true) and not button(w, "Way to the trainer"), "no trainer's away from the cap")
 skills[197] = { 236, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
-check(button(w, "Way to the seller"), "the seller's, a pattern being wanted"); check(not button(w, "Way to the trainer"), "no trainer's away from the cap")
+check(button(w, "Way to the seller"), "the seller's, a pattern being wanted")
+button(w, "Way to the seller"):Click(); eq(#marks, 6, "the seller's click marks"); eq(marks[6][1], 1452, "at the seller's spot")
 -- by command
-SlashCmdList.FOREVERARMOURY("prof vendor tailoring"); eq(#marks, 5, "/fa prof vendor tailoring")
-SlashCmdList.FOREVERARMOURY("prof trainer"); eq(#marks, 6, "/fa prof trainer, the one profession")
-SlashCmdList.FOREVERARMOURY("prof trainer alchemy"); eq(#marks, 6, "not a profession of the character's")
+SlashCmdList.FOREVERARMOURY("prof vendor tailoring"); eq(#marks, 7, "/fa prof vendor tailoring")
+SlashCmdList.FOREVERARMOURY("prof trainer"); eq(#marks, 8, "/fa prof trainer, the one profession")
+SlashCmdList.FOREVERARMOURY("prof trainer alchemy"); eq(#marks, 8, "not a profession of the character's")
 -- neither TomTom nor a pin: the spot is said
 C_Map.SetUserWaypoint = nil
 check(not G.GoSeller(gloves), "nothing to mark with"); check(allSaid():find(": at %d", 1) , "the spot said")
@@ -635,10 +694,16 @@ local function click() focus = true; box.scripts.OnEditFocusGained(box) end
 click(); box:ClearFocus(); eq(G.Goal("tailoring"), nil, "in and out: no skill set")
 -- typing survives the window being drawn again
 click(); text = "2"; fire("BAG_UPDATE_DELAYED"); run(); check(focus, "still being typed into"); eq(G.Goal("tailoring"), nil, "nothing set half way")
+eq(text, "2", "and what was typed is still there")
 text = "230"; box.scripts.OnEnterPressed(box); eq(G.Goal("tailoring"), 230, "Enter sets it")
 -- Escape leaves things as they were
 G.SetReach("rank", "tailoring"); run(); eq(G.Goal("tailoring"), nil, "put aside")
 click(); text = "150"; box.scripts.OnEscapePressed(box); eq(G.Goal("tailoring"), nil, "Escape: still aside"); eq(text, "230", "the number back")
+-- clicked into and out of with the old number left as it was: still aside
+click(); box:ClearFocus(); eq(G.Goal("tailoring"), nil, "in and out, the number untouched: not put back on")
+-- emptied, the skill set is taken away
+click(); text = "240"; box.scripts.OnEnterPressed(box); eq(G.Goal("tailoring"), 240, "a new number sets it")
+click(); text = ""; box:ClearFocus(); eq(G.Goal("tailoring"), nil, "emptied: taken away")
 -- the window's own page of professions: the route is put away
 ProfessionsFrame.BookPage = CreateFrame("Frame", nil, ProfessionsFrame); ProfessionsFrame.BookPage:Hide()
 fire("BAG_UPDATE_DELAYED"); run(); check(w:IsShown(), "shown by the crafting page")
@@ -658,15 +723,249 @@ Auctionator = { API = { v1 = { ConvertToSearchString = function(_, term) return 
   CreateShoppingList = function(_, name, terms) got = { name, terms } end } } }
 how, text = G.SendList("tailoring", 131, 225)
 eq(how, "made", "handed over"); eq(got[1], "Forever Armoury: Tailoring", "under its name"); eq(#got[2], #list, "every line")
+-- 131 to 225 takes 684 Silk Cloth; with 84 held, 600 are asked for
+eq(got[2][1], "Silk Cloth=684", "how many, handed over")
+bags[4306] = 84
+G.SendList("tailoring", 131, 225); eq(got[2][1], "Silk Cloth=600", "less what is held")
+Auctionator = nil
+how, text = G.SendList("tailoring", 131, 225)
+check(text:find('^Forever Armoury: Tailoring%^"Silk Cloth";;;;;;;;;;;;;600%^'), "and so in the text: " .. text)
+Auctionator = { API = { v1 = { ConvertToSearchString = function() return "x" end, CreateShoppingList = function() end } } }
 setmetatable(bags, { __index = function() return 100000 end })
 eq((G.SendList("tailoring", 131, 200)), "none", "everything held: nothing to send")
 ''',
 
 "an Alliance character gets its own trainers and sellers": START + r'''
+check(G.Source(R("tailoring", "Azure Silk Cloak")):find("Jun'ha, Arathi Highlands", 1, true), "the Horde's seller for the Horde")
 faction = "Alliance"
 skills[197] = { 131, 225 }
 check(G.NextRank("tailoring", 131, 225).where:find("Timothy Worthington", 1, true), "the Alliance's Artisan trainer")
 check(not G.Source(R("tailoring", "Azure Silk Cloak")):find("Jun'ha", 1, true), "not the Horde's seller")
+check(G.Source(R("tailoring", "Azure Silk Cloak")):find("Norvin Alderman", 1, true), "of the Alliance's two, the one who always has it")
+''',
+
+"a vendor's click buys the bundles whole, as far as the money goes, and leaves an alternative's pattern": START + r'''
+skills[197] = { 131, 225 }
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW")
+-- 131 to 225 uses 69 Fine Thread (6 held), 102 Red Dye (sold in fives, stacking to 12) and 93 Silken Thread (two left)
+wares = { { 2321, 100 }, { 2604, 250, 5, stack = 12 }, { 4291, 500, 1, 2 }, { 7089, 1500, 1, 1 } }
+bags[2321] = 6
+local v = G.Vendor()
+eq(v.lines[1].name, "Fine Thread", "thread first"); eq(v.lines[1].buy, 63, "63 thread")
+eq(v.lines[2].buy, 105, "21 fives of dye"); eq(v.lines[2].cost, 5250, "at 2s 50c the five"); eq(v.lines[3].buy, 2, "the two silken thread")
+eq(v.cost, 12550, "63 x 1s + 21 x 2s 50c + 2 x 5s")
+fire("MERCHANT_SHOW"); run()
+local w = ForeverArmouryProfVendor
+check(texts(w):find("1|cffffd100g|r 25|cffc7c7cfs|r 50|cffeda55fc|r", 1, true), "the cost beside the button")
+-- the window has been read and the cloak isn't known: its pattern is an alternative's, named and left to the player
+eq(#v.patterns, 1, "the cloak's pattern"); check(v.patterns[1].alt and not v.patterns[1].unsure, "an alternative, and not known")
+check(texts(w):find("an alternative", 1, true), "named as one")
+check(not button(w, "Buy the pattern") and not button(w, "Buy the patterns"), "no button for an alternative's pattern")
+eq(G.BuyPatterns(), 0, "nor bought by the call"); eq(boughtOf(7089), 0, "none bought")
+-- no money: the button is not to be clicked
+money = 0; fire("PLAYER_MONEY"); run(); check(not button(w, "Buy what's missing"):IsEnabled(), "no money: not to be clicked")
+-- ten silver: ten thread from the top line, and nothing of the next
+money = 1000; fire("PLAYER_MONEY"); run()
+eq(G.BuySupplies(), 1000, "what was spent"); eq(boughtOf(2321), 10, "ten thread"); eq(boughtOf(2604), 0, "no dye: the money is gone")
+-- the thread arrives; with money the rest is bought, the dye in its fives
+bags[2321] = 16; bought = {}; money = 1000000; fire("PLAYER_MONEY"); run()
+button(w, "Buy what's missing"):Click()
+eq(boughtOf(2321), 53, "the rest of the thread"); eq(boughtOf(2604), 105, "105 dye"); eq(boughtOf(4291), 2, "the vendor's two"); eq(boughtOf(7089), 0, "no pattern")
+for _, b in ipairs(bought) do check(b[1] ~= 2604 or b[2] == 10 or b[2] == 5, "dye by whole fives, two to a stack of 12") end
+wait(4); bags = {}; bought = {}
+-- what isn't for this character, or costs more than money, is not sold here as far as the lists go
+wares = { { 2321, 100, token = true }, { 2604, 250, 5, cannot = true }, { 4291, 500 } }
+v = G.Vendor()
+eq(#v.lines, 1, "one line"); eq(v.lines[1].name, "Silken Thread", "the one sold for money")
+local away = {}; for _, n in ipairs(v.away) do away[n.name] = true end
+check(away["Fine Thread"] and away["Red Dye"], "the others are to be had elsewhere")
+eq(G.BuySupplies(), 46500, "93 silken thread"); eq(boughtOf(2321), 0, "no thread"); eq(boughtOf(2604), 0, "no dye")
+wait(4); bought = {}
+-- a pattern for a step gone by is not offered: the gloves are crafted from 240 to 250 and an alternative to 270
+wares = { { 14481, 16000, 1, 1 } }
+skills[197] = { 275, 300 }; eq(#G.Vendor().patterns, 0, "past the gloves: no pattern")
+-- the route's own pattern: not without its price, and once
+skills[197] = { 236, 300 }
+money = 15999; eq(G.BuyPatterns(), 0, "a copper short: not bought"); eq(boughtOf(14481), 0, "nothing sent")
+money = 16000; eq(G.BuyPatterns(), 1, "with its price: bought"); eq(G.BuyPatterns(), 0, "a second click before it is in the bags buys nothing")
+eq(boughtOf(14481), 1, "one pattern")
+''',
+
+"a trainer: nothing for steps gone by, a material's recipe, the money for one of two, and the gold marks": START + r'''
+skills[197] = { 131, 225 }
+recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW")
+ClassTrainerFrame = CreateFrame("Frame", "ClassTrainerFrame"); ClassTrainerFrame:Show()
+function ClassTrainerFrame_InitServiceButton() end
+-- the hood's step (120 to 125) is behind; the bolts are what the pack (125 to 140) is made of; the vest comes at 150
+services = { { "Azure Silk Hood", "available", 300, "Tailoring" }, { "Bolt of Silk Cloth", "available", 300, "Tailoring" },
+  { "Bolt of Mageweave", "available", 400, "Tailoring" }, { "Crimson Silk Vest", "unavailable", 2500, "Tailoring" } }
+local t = G.Trainer()
+eq(#t.now, 2, "two to learn"); eq(t.now[1].name, "Bolt of Silk Cloth", "the bolts a step ahead is made of"); eq(t.now[2].name, "Bolt of Mageweave", "and the next step's")
+eq(t.marks["Azure Silk Hood"], nil, "a step gone by: no mark")
+-- money for either, not for both: one is learned and the trainer is not asked for the other
+money = 500; t = G.Trainer()
+eq(t.can, 1, "the money reaches one"); eq(t.canCost, 400, "its cost")
+eq(G.Learn(), 1, "one learned"); eq(#learned, 1, "one sent"); eq(refused, 0, "none asked for without the money")
+-- the marks in the trainer's own list: bright, faint, none
+money = 1000000; learned = {}
+local rows = {}
+for i, name in ipairs({ "Bolt of Silk Cloth", "|cff808080Crimson Silk Vest|r", "Azure Silk Hood" }) do
+  rows[i] = CreateFrame("Button"); rows[i].name = rows[i]:CreateFontString(); rows[i].name:SetText(name)
+end
+ClassTrainerFrame.ScrollBox = { ForEachFrame = function(_, fn) for _, b in ipairs(rows) do fn(b) end end }
+fire("TRAINER_SHOW"); run()
+local function mark(i) local m = rows[i].ForeverArmouryMark; return m and m:IsShown() and m:GetAlpha() or nil end
+eq(mark(1), 1, "bright on one to learn now"); eq(mark(2), 0.4, "faint on one for later, whatever colour its name"); eq(mark(3), nil, "none off the route")
+-- the game filling a row again asks for its mark again
+check(hooked.ClassTrainerFrame_InitServiceButton, "the game's row-filling is followed")
+rows[1].name:SetText("Azure Silk Hood"); hooked.ClassTrainerFrame_InitServiceButton(rows[1]); eq(mark(1), nil, "the row is another recipe's now: its mark is gone")
+''',
+
+"crafting a recipe gone yellow, crafting that is over, and an enchant": START + r'''
+local crafted, stops = {}, 0
+C_TradeSkillUI.CraftRecipe = function(id, n) crafted[#crafted + 1] = { id, n } end
+skills[197] = { 181, 225 }
+recipesKnown = { line = 197, names = { "Crimson Silk Pantaloons" } }; fire("TRADE_SKILL_SHOW")
+for _, g in ipairs(R("tailoring", "Crimson Silk Pantaloons").reagents) do bags[g[1]] = g[2] * 50 end
+-- the pantaloons are yellow from 180 and grey at 200; the step ends at 185. From 181: 20/19 + 20/18 + 20/17 + 20/16 =
+-- 4.6, five crafts to expect for the four points
+eq(G.CraftPlan("tailoring", 181, 225).n, 4, "the game can't be told to stop: the four points and no more")
+C_TradeSkillUI.StopRecipeRepeat = function() stops = stops + 1 end
+eq(G.CraftPlan("tailoring", 181, 225).n, 5, "it can: the five crafts to expect")
+-- the game's own count of what can be made is believed
+C_TradeSkillUI.GetCraftableCount = function() return 2 end
+eq(G.CraftPlan("tailoring", 181, 225).n, 2, "the game says two can be made")
+C_TradeSkillUI.GetCraftableCount = nil
+-- the last craft of the run gave the point: nothing is left to stop, and nothing is said
+C_TradeSkillUI.GetRemainingRecasts = function() return 0 end
+eq(G.Craft("tailoring"), 5, "five started"); eq(crafted[1][2], 5, "five asked of the game")
+skills[197] = { 185, 225 }; fire("SKILL_LINES_CHANGED")
+eq(stops, 0, "none left: not stopped"); check(not said("crafting stopped"), "and not said")
+-- the profession window shut: the crafting is over, and what the player crafts next is theirs
+C_TradeSkillUI.GetRemainingRecasts = function() return 3 end
+skills[197] = { 181, 225 }; fire("SKILL_LINES_CHANGED")
+eq(G.Craft("tailoring"), 5, "started again"); fire("TRADE_SKILL_CLOSE")
+skills[197] = { 185, 225 }; fire("SKILL_LINES_CHANGED"); eq(stops, 0, "the window shut before: nothing stopped")
+-- an enchant wants an item to go on: left to the player, though its recipe is known and its dust is in the bags
+skills[333] = { 5, 75 }; bags[247786] = 50; bags[6217] = 5
+recipesKnown = { line = 333, names = { "Enchant Bracer - Inferior Stamina", "Runed Copper Rod" } }; fire("TRADE_SKILL_SHOW")
+check(G.ids.enchanting["Enchant Bracer - Inferior Stamina"], "the enchant's number is read")
+eq(G.CraftPlan("enchanting", 5, 75), nil, "no crafting of an enchant")
+check(G.CraftPlan("enchanting", 1, 75), "the rod, a thing made, is crafted like any other")
+''',
+
+"the nearest of several, the one worth most, and nobody of the other side": START + r'''
+local here = { 1, 0, 0 }
+function UnitPosition() return here[2], here[3], 0, here[1] end
+D.spots[90001] = { "Near", "N", 11, 0.1, 0.2, 1, 100, 0 }
+D.spots[90002] = { "Far", "H", 12, 0.3, 0.4, 1, 500, 0 }
+D.spots[90003] = { "Abroad", "N", 13, 0.5, 0.6, 0, 0, 0 }
+D.spots[90004] = { "Abroad too", "A", 14, 0.7, 0.8, 0, 0, 0 }
+local id, yards = G.Nearest({ 90002, 90001, 90003 }); eq(id, 90001, "the nearest, last in the list or not"); eq(yards, 100, "a hundred yards")
+eq((G.Nearest({ 90001, 90002, 90003 })), 90001, "or first")
+id, yards = G.Nearest({ 90001, 90002 }, { [90001] = 1, [90002] = 2 }); eq(id, 90002, "the one worth more, though further"); eq(yards, 500, "its yards")
+eq((G.Nearest({ 90002, 90001 }, { [90001] = 2, [90002] = 2 })), 90001, "worth the same: the nearer")
+here = { 5, 0, 0 }
+id, yards = G.Nearest({ 90003, 90004 }, { [90003] = 1, [90004] = 3 }); eq(id, 90004, "none on this continent: the one worth most"); eq(yards, nil, "and no yards")
+eq((G.Nearest({ 90004, 90003 }, { [90003] = 1, [90004] = 3 })), 90004, "whichever comes first")
+here = { 1, 0, 0 }
+-- a pattern's sellers: the character's side and both sides', never the other's
+local gloves = R("tailoring", "Runecloth Gloves")
+gloves.sold = { { "Ally", "X", "A", 100, 0, 90004 }, { "Hordie", "Y", "H", 100, 0, 90002 }, { "Anyone", "Z", "N", 100, 0, 90003 } }
+eq(table.concat(G.SellerIds(gloves), ","), "90002,90003", "the Horde's seller and the one for both")
+-- recipes' trainers away from the cap: those of the character's rank and above (Expert and Artisan), no beginner's
+skills[197] = { 131, 225 }
+local ids = G.TrainerIds("tailoring", 131, 225); table.sort(ids)
+eq(table.concat(ids, ","), "2399,4576", "Daryl Stack and Josef Gregorian")
+-- TomTom is given the spot's map and place
+local tom = {}
+TomTom = { AddWaypoint = function(self, map, x, y, opts) tom[#tom + 1] = { map, x, y }; return {} end }
+eq(G.Mark(90001), "tomtom", "by TomTom"); eq(tom[1][1], 11, "its map"); eq(tom[1][2], 0.1, "its x"); eq(tom[1][3], 0.2, "its y")
+TomTom = nil
+-- a map the game takes no pin on: not marked, and not said to be
+local marks = 0
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map, x, y } end }
+C_Map = { SetUserWaypoint = function() marks = marks + 1 end, CanSetUserWaypointOnMap = function(map) return map ~= 11 end }
+eq(G.Mark(90001), nil, "no pin on that map"); eq(marks, 0, "none set")
+check(not G.Go({ 90001 }, "trainer"), "nothing marked"); check(said("Near: at 10, 20.") and not said("marked on your map"), "the spot is said instead")
+eq(G.Mark(90002), "map", "a pin where the game takes one"); eq(marks, 1, "set")
+''',
+
+"the window's choices and buttons do what they say": START + r'''
+skills[197] = { 131, 225 }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Small Silk Pack", "Bolt of Silk Cloth" } }
+fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local function pick(label) return find(w, function(c) return c.kind == "Button" and c.label and c.label.text == label end) end
+-- how far the lists look: each choice sets its own
+pick("next step"):Click(); eq(G.DB().reach, "step", "next step"); run()
+pick("to 300"):Click(); eq(G.DB().reach, "all", "to 300"); run()
+pick("to 225"):Click(); eq(G.DB().reach, "rank", "to the rank's cap"); run()
+-- up to: the skill typed before is put back on; another choice puts it aside
+G.SetGoal("tailoring", 200); run(); pick("to 225"):Click(); run(); eq(G.Goal("tailoring"), nil, "another choice: aside")
+pick("up to"):Click(); eq(G.Goal("tailoring"), 200, "up to: the 200 again"); run()
+G.SetGoal("tailoring", nil); run()
+-- Send to Auctionator without Auctionator: the list as text to copy
+find(w, function(c) return c.kind == "Button" and c.text == "Send to Auctionator" end):Click()
+local copy = ForeverArmouryProfCopy
+check(copy and copy:IsShown(), "a window to copy from")
+local edit = find(copy, function(c) return c.kind == "EditBox" end)
+check(edit and tostring(edit.text):find('^Forever Armoury: Tailoring%^"Silk Cloth";;;;;;;;;;;;;%d+'), "holding the list: " .. tostring(edit and edit.text))
+-- with it: handed over, and said
+local got
+Auctionator = { API = { v1 = { ConvertToSearchString = function(_, term) return term.searchString end,
+  CreateShoppingList = function(_, name, terms) got = { name, terms } end } } }
+button(w, "Send to Auctionator"):Click()
+check(got and got[2][1] == "Silk Cloth", "Auctionator has it"); check(said('Auctionator has the shopping list "Forever Armoury: Tailoring".'), "and it is said")
+-- a shorter window leaves no line of the longer one behind: at 300 there is no step after and no rank
+check(texts(w):find("\nThen\n", 1, true) and texts(w):find("Next rank", 1, true), "what follows and the next rank, at 131")
+skills[197] = { 280, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(not texts(w):find("\nThen\n", 1, true) and not texts(w):find("Next rank", 1, true), "neither at 280 of 300")
+check(not texts(w):find("Small Silk Pack", 1, true), "nor the step that was")
+''',
+
+"the game's other ways of saying the same": START + r'''
+skills[197] = { 131, 225 }
+local pack, cloak = R("tailoring", "Small Silk Pack"), R("tailoring", "Azure Silk Cloak")
+-- a recipe the profession window lists without the character having it is not known
+recipesKnown = { line = 197, names = { "Small Silk Pack", "Azure Silk Cloak" }, unlearned = { ["Azure Silk Cloak"] = true } }; fire("TRADE_SKILL_SHOW")
+eq(G.Knows("tailoring", pack), true, "the pack is known"); eq(G.Knows("tailoring", cloak), false, "the cloak is listed, not learned")
+-- somebody else's window, linked in chat, is not read as the character's
+C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+recipesKnown = { line = 197, names = { "Azure Silk Cloak" } }; fire("TRADE_SKILL_SHOW")
+eq(G.Knows("tailoring", cloak), false, "a linked window's recipes are not the character's"); eq(G.Knows("tailoring", pack), true, "whose own stay")
+C_TradeSkillUI.IsTradeSkillLinked = nil
+-- the window open on a line under the profession's: read for the profession
+recipesKnown = { line = 197, sub = 2540, names = { "Azure Silk Cloak" } }; fire("TRADE_SKILL_SHOW")
+eq(G.Knows("tailoring", cloak), true, "read by the profession above the line")
+-- the vendor's wares from the game's newer table
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+bags[2321] = 6
+wares = { { 2321 }, { 2604 }, { 4291 }, { 8343 }, { 6260 } }
+local rows = { { price = 100, stackCount = 1, numAvailable = -1, isPurchasable = true }, { price = 250, stackCount = 5, numAvailable = -1, isPurchasable = true },
+  { price = 500, stackCount = 1, numAvailable = 2, isPurchasable = true }, { price = 2000, stackCount = 1, numAvailable = -1, isPurchasable = true, hasExtendedCost = true },
+  { price = 50, stackCount = 1, numAvailable = -1, isPurchasable = false } }
+C_MerchantFrame = { GetItemInfo = function(i) return rows[i] end }
+local ware = G.Wares()
+eq(ware[2604].per, 5, "the bundle"); eq(ware[2604].price, 250, "its price"); eq(ware[4291].stock, 2, "what is left"); eq(ware[2321].stock, -1, "no limit")
+eq(ware[8343], nil, "not what costs more than money"); eq(ware[6260], nil, "nor what the character can't buy")
+local v = G.Vendor()
+eq(#v.lines, 3, "three lines"); eq(v.lines[1].buy, 63, "thread"); eq(v.lines[2].buy, 105, "dye in fives"); eq(v.lines[3].buy, 2, "the two left"); eq(v.cost, 12550, "the cost")
+MerchantFrame:Hide(); C_MerchantFrame = nil
+-- the skill from the game's older list of professions
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
+function GetProfessions() return 1, 2 end
+function GetProfessionInfo(i) if i == 1 then return "Tailoring", nil, 131, 225, 0, 0, 197 end return "Herbalism", nil, 10, 75, 0, 0, 182 end
+local skill, cap = G.Skill("tailoring"); eq(skill, 131, "the skill"); eq(cap, 225, "the cap")
+skill, cap = G.Skill("herbalism"); eq(skill, 10, "each its own"); eq(cap, 75, "and its cap"); eq(G.Skill("alchemy"), nil, "none for a profession not had")
+-- where the character stands, from the map
+D.spots[90001] = { "Near", "N", 11, 0.1, 0.2, 1, 100, 0 }
+C_Map = { GetBestMapForUnit = function() return 7 end, GetPlayerMapPosition = function() return {} end,
+  GetWorldPosFromMapPos = function() return 1, { GetXY = function() return 100, 40 end } end }
+local c, x, y = G.Here(); eq(c, 1, "the continent"); eq(x, 100, "x"); eq(y, 40, "y")
+local id, yards = G.Nearest({ 90001 }); eq(yards, 40, "forty yards from the spot")
 ''',
 
 "the part off: nothing made, heard or said": r'''
@@ -682,10 +981,17 @@ FA.RefreshAll(); run()
 check(not ForeverArmouryProfVendor, "no window")
 SlashCmdList.FOREVERARMOURY("prof"); check(said("The Profession Guide is off"), "/fa prof says it is off")
 check(not ForeverArmouryProfessions, "and opens nothing")
+GetLocale = function() return "deDE" end
 SlashCmdList.FOREVERARMOURY("prof on"); run()
 check(events.MERCHANT_SHOW, "on: it hears the game"); check(ForeverArmouryProfVendor and ForeverArmouryProfVendor:IsShown(), "and stands by the vendor")
+check(said("knows recipes by their English names"), "a client in another language is told what won't work")
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW"); run()
+SlashCmdList.FOREVERARMOURY("prof")
+check(ForeverArmouryProfWindow:IsShown() and ForeverArmouryProfessions:IsShown(), "and by the profession window, and Professions opens")
 SlashCmdList.FOREVERARMOURY("prof off"); run()
 check(not events.MERCHANT_SHOW, "off again: nothing heard"); check(not ForeverArmouryProfVendor:IsShown(), "and its window is away")
+check(not ForeverArmouryProfWindow:IsShown(), "the profession's too"); check(not ForeverArmouryProfessions:IsShown(), "and Professions")
 ''',
 }
 
@@ -706,7 +1012,9 @@ class ProfGuidePart(unittest.TestCase):
 
 def _case(code):
     def test(self):
-        fresh().execute(code)
+        lua = fresh()
+        lua.execute(code)
+        lua.execute('if #undrawn > 0 then error("FAILED: a window could not be drawn: " .. table.concat(undrawn, " | "), 0) end')
     return test
 
 
