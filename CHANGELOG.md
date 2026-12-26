@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A click on the build you follow lets it go again, as the Legacy panel's plans do; it did nothing.
+- The Ledger's Price movers section no longer fails when two of your prices have moved.
 - New in the price rule: Undercut by can be "Nothing: match the lowest", which posts at the lowest price itself.
 - Fixed: a Legacy plan copied from the site today was shown in red as from another client build, and Apply refused it. The perks are the same as before; the addon now knows the game's newer builds.
 - Removed: the leveling gear part. Its panel covered the character window's tabs. `/fa gear` and gear route codes are gone with it.
