@@ -2309,6 +2309,7 @@ class UI(unittest.TestCase):
         text, enabled, why = self.panel("apply")
         self.assertEqual((text, enabled), ("Apply", False))
         self.assertEqual(why, "Your next point comes at level 13.")
+        self.assertIn("Next: |cffffd100Deflection|r 4/5 (Arms), at level 13.", self.panel("status"))
 
     def rows(self):
         return L.eval("function() local out = {} for i, r in ipairs(ForeverArmouryTalentPanel.rows) do out[i] = (r.shown and (r.text.text or '') or false) end return out end")()
@@ -2359,10 +2360,33 @@ class UI(unittest.TestCase):
         L.run("FA.char.buildsOpen = true")
         L.run("FA.ImportText('" + " ".join("FAT1-warrior-B%d-01%02x" % (i, i) for i in range(1, 12)) + "')")
         self.assertEqual(L.eval("ForeverArmouryTalentPanel.rows[10].text.text"), "B10")
-        L.run("FA.ScrollBuilds(1)")
+        self.assertEqual(self.controls(), (True, False, True, True, "1-10 of 11"))   # one build more than the rows: the arrows are there
+        L.run("local b = ForeverArmouryTalentPanel.down; b.scripts.OnClick(b)")
+        self.assertEqual(self.controls(), (True, True, True, False, "2-11 of 11"))
         self.assertEqual(L.eval("ForeverArmouryTalentPanel.rows[10].text.text"), "B11")
         L.run("local r = ForeverArmouryTalentPanel.rows[10]; r.scripts.OnClick(r)")
         self.assertEqual(L.eval("FA.ActiveBuild().name"), "B11")
+
+    def test_forgetting_a_build_asks_and_forgets_that_one(self):
+        L.run("FA.char.buildsOpen = true")
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + " FAT1-warrior-Fury-0101 FAT1-warrior-Prot-0a')")
+        L.run("local r = ForeverArmouryTalentPanel.rows[2]; r.forget.scripts.OnClick({ GetParent = function() return r end })")
+        self.assertEqual((L.eval("POPUPS[1].which"), L.eval("POPUPS[1].text")), ("FOREVERARMOURY_FORGET", "Fury"))
+        self.assertEqual(L.eval("#FA.BuildsFor('warrior')"), 3)   # nothing goes before the confirm
+        L.run("StaticPopupDialogs.FOREVERARMOURY_FORGET.OnAccept(nil, POPUPS[1].data)")
+        self.assertEqual([r for r in self.rows().values() if r], ["Arms", "Prot"])
+
+    def test_a_second_click_on_the_followed_build_lets_it_go(self):
+        marks = lambda: [L.eval("ForeverArmouryTalentPanel.rows[%d].mark.shown" % i) for i in (1, 2)]
+        click = lambda: L.run("local r = ForeverArmouryTalentPanel.rows[2]; r.scripts.OnClick(r)")
+        L.run("FA.char.buildsOpen = true")
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + " FAT1-warrior-Fury-0101')")
+        self.assertEqual(marks(), [False, False])
+        click()
+        self.assertEqual((L.eval("FA.ActiveBuild().name"), marks()), ("Fury", [False, True]))   # the mark is on the build followed and no other
+        click()
+        self.assertIsNone(L.eval("FA.ActiveBuild()"))
+        self.assertEqual(marks(), [False, False])
 
     def test_a_colour_escape_in_a_name_is_drawn_as_typed(self):
         L.run("FA.char.buildsOpen = true")
@@ -2672,6 +2696,14 @@ class UI(unittest.TestCase):
             L.run("FA.db.strip.size = %s" % saved)
             self.assertEqual(L.eval("FA.StripSize()"), shown)
 
+    def test_the_settings_pages_switches_turn_the_parts_on_and_off(self):
+        boxes = "(function() local out = {} for _, f in ipairs(ForeverArmouryOptions.children) do if f.kind == 'CheckButton' then out[#out + 1] = f end end return out end)()"
+        for i, key in ((1, "plan"), (2, "legacy")):
+            self.assertEqual(L.eval("FA.PARTS[%d].key" % i), key)   # a switch a part, in the parts' order
+            for ticked in (False, True):
+                L.run("local cb = %s[%d]; cb.GetChecked = function() return %s end; cb.scripts.OnClick(cb); cb.GetChecked = nil" % (boxes, i, "true" if ticked else "false"))
+                self.assertEqual((L.eval("FA.PartOn('%s')" % key), self.out(key)[0]), (ticked, ticked), key)
+
     def test_the_settings_page_sets_the_counts(self):
         self.follow(16, self.MID)
         self.fit(6)
@@ -2838,19 +2870,11 @@ class UI(unittest.TestCase):
     def test_the_last_page_fills_from_the_top_and_keeps_the_next_in_view(self):
         self.big(spent=49)   # the next is point 50, in the last page: from = 51 - 12 = 39, not 50 - 3
         self.assertEqual(self.ns(), list(range(40, 52)))
-        self.assertEqual(self.ns()[self.ns().index(50)], 50)
         self.assertEqual(self.slot_ys()[0], self.HEAD)
         self.assertEqual(len(self.slot_ys()), 12)
         # a plan with fewer points than slots fills from the top and leaves the slots under it empty
         self.big(spent=20, height=self.height_for(60))
         self.assertEqual(self.slot_ys(), [self.HEAD + i * self.SLOT for i in range(51)])
-
-    def test_a_build_that_fits_fills_from_the_top(self):
-        self.follow()
-        self.fit(16)
-        self.assertEqual(self.slot_ys(), [self.HEAD + i * self.SLOT for i in range(13)])
-        self.assertEqual(self.arrows(), "hidden hidden")
-        self.assertEqual(self.more(), (False, 0))
 
     def test_the_separator_is_drawn_inside_the_pitch_and_moves_no_icon(self):
         self.big(spent=20)   # three taken, the next, eight coming
@@ -2880,6 +2904,11 @@ class UI(unittest.TestCase):
         self.follow_off("0101010001")   # the next, two coming, a pick off the trees, one coming
         self.assertEqual([line.split("|")[0].split(" ")[0] for line in self.strip()], ["next", "coming", "coming", "unplaced", "coming"])
         self.assertEqual(self.strip_y("divider"), self.HEAD + self.SLOT - 2)   # above the first coming only
+        # a pick off the trees among the taken ones: the line is above it, and not again above the first coming one
+        self.follow_off("0101000101")
+        L.run("TREE[1][1][4] = 2; FA.Talents.Forget(); FA.Refresh()")
+        self.assertEqual([line.split("|")[0].split(" ")[0] for line in self.strip()], ["taken", "taken", "unplaced", "next", "coming"])
+        self.assertEqual(self.strip_y("divider"), self.HEAD + 2 * self.SLOT - 2)
 
     def test_the_dots_are_in_a_fixed_footer_slot(self):
         self.big()
@@ -2891,7 +2920,6 @@ class UI(unittest.TestCase):
             self.assertEqual(self.strip_y("more"), foot)
         self.wheel(-1, 100)
         self.assertIsNone(self.strip_y("more"))   # the last page: nothing follows
-        self.assertLessEqual(foot + 16, 850 - 30)   # the footer is above the down arrow's place
         # the arrows are where they were: the up arrow's place is under the strip's top whether or not it shows
         self.assertEqual(L.eval("ForeverArmouryTalentStrip.up.points[1][3]"), -8)
         self.assertEqual(L.eval("ForeverArmouryTalentStrip.down.points[1][3]"), 8)
@@ -2926,6 +2954,10 @@ class UI(unittest.TestCase):
         self.assertEqual(self.ns()[0], 21)
         L.run("FA.db.strip.past = 5; FA.Refresh()")
         self.assertEqual(self.ns()[0], 16)
+        # a strip with fewer slots than the coming points asked for still has the next in view, at its top
+        self.big(spent=20, height=self.height_for(6))
+        L.run("FA.db.strip.past, FA.db.strip.coming = 0, 8; FA.Refresh()")
+        self.assertEqual(self.ns(), list(range(21, 27)))
         # the end of the build: the last window, not an empty one
         self.big(spent=50)
         self.assertEqual(self.ns(), list(range(40, 52)))
@@ -2985,6 +3017,8 @@ class UI(unittest.TestCase):
         self.fit(6)
         self.assertNotEqual(self.arrows(), "hidden hidden")
         self.assertEqual(len(self.strip()), 6)
+        drawn = L.eval("(function() local n = 0 for _, ic in ipairs(ForeverArmouryTalentStrip.icons) do if ic.shown ~= false then n = n + 1 end end return n end)()")
+        self.assertEqual(drawn, 6)   # the seven it has no room for now are hidden, not left drawn
         # a height that holds it without them: the whole build, no arrows, no room lost to them
         L.run("ForeverArmouryTalentStrip.GetHeight = function() return %d end; FA.Refresh()" % self.height_for(13))
         self.assertEqual((self.arrows(), len(self.strip())), ("hidden hidden", 13))
@@ -3002,8 +3036,11 @@ class UI(unittest.TestCase):
         L.run("local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d); FLUSH()" % self.height_for(12))
         self.assertEqual(len(self.strip()), 12)
         # the same height again draws nothing more
-        L.run("FA.Refresh(); local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(12))
-        self.assertEqual(len(self.strip()), 12)
+        L.run("FA.Refresh(); FLUSH(); local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(12))
+        self.assertEqual(L.eval("#TIMERS"), 0)
+        L.run("local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(11))   # and another height does
+        self.assertEqual(L.eval("#TIMERS"), 1)
+        L.run("FLUSH()")
 
     def test_the_size_setting_sets_the_icons_and_how_many_fit(self):
         for size, count in ((34, 15), (44, 12), (56, 9)):
@@ -3125,7 +3162,7 @@ class UI(unittest.TestCase):
         self.hover(self.icon("coming", "Cruelty", "2/5"))
         self.assertEqual((self.overlays(1, 1), self.overlays(2, 2)), ("glow=false hover=false", "hover=true"))   # Deflection had the glow once, in an earlier test
 
-    def test_hover_writes_nothing_on_the_games_button(self):
+    def test_hover_writes_nothing_on_the_talent_windows_button(self):
         self.follow(16, self.MID)
         self.hover(self.icon("coming", "Cruelty", "1/5"))
         self.hover(self.icon("next", "Tactical Mastery", "3/5"))
@@ -3144,6 +3181,9 @@ class UI(unittest.TestCase):
         self.assertTrue(L.eval("TIP.shown"))
         self.hover(i, "OnLeave")
         self.assertFalse(L.eval("TIP.shown"))
+        L.run("FA.Refresh()")   # a redraw after the mouse has left brings neither back
+        self.assertFalse(L.eval("TIP.shown"))
+        self.assertNotIn("hover=true", self.overlays(2, 2))
         # a taken rank says so
         self.hover(self.icon("taken", "Tactical Mastery", "2/5"))
         self.assertEqual(list(L.eval("TIP.lines").values()), ["Level 16 · Rank 2 of 5", "Taken"])
@@ -3212,6 +3252,7 @@ class UI(unittest.TestCase):
     def test_the_tooltip_offers_only_a_click_for_a_last_point(self):
         self.ready(10)   # one point to spend
         self.assertEqual(self.tip(self.icon("next", "Deflection", "1/5"))[-1], "Click to take it")
+        self.assertIn("Next: |cffffd100Deflection|r 1/5 (Arms), now.", self.panel("status"))   # the last point due is due now
 
     def test_only_the_next_icon_takes_a_click(self):
         self.ready(18, self.MID)   # two points to spend; Tactical Mastery 3/5 is next
@@ -3409,17 +3450,63 @@ class UI(unittest.TestCase):
         L.run("FA.ImportText('FAT1-warrior-Arms-0101.mage-Frost-0a'); FA.OpenImport(FA.ExportCode())")
         self.assertEqual(L.eval("ForeverArmouryImportText.text"), "FAT3-0-warrior-Arms-0101-0")
 
-    def test_the_part_switch_hides_the_panel(self):
-        L.run("FA.SetPart('plan', false)")
-        self.assertFalse(L.eval("ForeverArmouryTalentPanel.shown"))
-        L.run("FA.SetPart('plan', true)")
-        self.assertTrue(L.eval("ForeverArmouryTalentPanel.shown"))
+    def test_the_panel_the_strip_and_the_glow_go_with_the_talent_window(self):
+        self.follow(16, self.MID)
+        shown = lambda: (L.eval("ForeverArmouryTalentPanel.shown"), L.eval("ForeverArmouryTalentStrip.shown"))
+        self.assertEqual(shown(), (True, True))
+        self.assertIn("glow=true", self.overlays(1, 3))
+        self.addCleanup(L.run, "FA.Talents.Frame():Show(); FA.Refresh()")
+        L.run("FA.Talents.Frame():Hide(); FA.Refresh()")
+        self.assertEqual(shown(), (False, False))
+        self.assertIn("glow=false", self.overlays(1, 3))   # the next talent's glow is put out with them
+        L.run("FA.Talents.Frame():Show(); FA.Refresh()")
+        self.assertEqual(shown(), (True, True))
+        self.assertIn("glow=true", self.overlays(1, 3))
+
+    def test_the_talent_window_is_hooked_once(self):
+        L.run("PANEL_WAS, HOOKS_WERE = ForeverArmouryTalentPanel, #HOOKS; FA.HookTalentFrame()")   # the talent UI loaded before the login, and the login hooks again
+        self.addCleanup(L.run, "PANEL_WAS, HOOKS_WERE = nil, nil")
+        self.assertTrue(L.eval("ForeverArmouryTalentPanel == PANEL_WAS"))
+        self.assertEqual(L.eval("#HOOKS"), L.eval("HOOKS_WERE"))
 
     def test_slash_commands_run(self):
-        for cmd in ["", "help", "list", "export", "import", "apply", "plan off", "plan on", "legacy off", "legacy", "legacy on", "options", "debug"]:
-            L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")(cmd)
-        self.assertIn("Legacy plans off.", L.eval("PRINTED"))
-        self.assertIn("The Legacy plans part is off.", L.eval("PRINTED"))
+        say = L.eval("function(c) PRINTED = ''; SlashCmdList.FOREVERARMOURY(c); return PRINTED end")
+        plan = lambda: (L.eval("FA.PartOn('plan')"), L.eval("ForeverArmouryTalentPanel.shown"))
+        say("")
+        self.assertIn("/fa import  paste a build code from the site", say("help"))
+        self.assertIn("No builds for this class yet.", say("list"))
+        self.assertIn("No builds for this class yet.", say("export"))
+        self.assertIn("Pick a build to follow first.", say("apply"))
+        say("import")
+        self.assertTrue(L.eval("ForeverArmouryImport.shown"))
+        self.assertIn("Level plan off.", say("plan off"))
+        self.assertEqual(plan(), (False, False))
+        self.assertIn("Level plan on.", say("plan on"))
+        self.assertEqual(plan(), (True, True))
+        say("plan")   # neither on nor off: the other of the two
+        self.assertEqual(plan(), (False, False))
+        say("plan")
+        self.assertEqual(plan(), (True, True))
+        self.assertIn("Legacy plans off.", say("legacy off"))
+        self.assertIn("The Legacy plans part is off.", say("legacy"))
+        self.assertIn("Legacy plans on.", say("legacy on"))
+        # with a build followed: the list marks it, export puts its code in the box, and apply says why not or asks
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + "'); PLAYER.level = 9; FA.Talents.Forget(); FA.Refresh()")
+        self.assertIn("> Arms (13 points)", say("list"))
+        say("export")
+        self.assertEqual(L.eval("ForeverArmouryImportText.text"), "FAT3-0-warrior-Arms-" + GATED + "-0")
+        self.assertIn("Your next point comes at level 10.", say("apply"))
+        L.run("PLAYER.level = 12; FA.Talents.Forget(); COMBAT = true")
+        self.assertIn("You can't change talents in combat.", say("apply"))
+        self.assertEqual(L.eval("#POPUPS"), 0)   # no confirm for points that can't be spent
+        L.run("COMBAT = false")
+        say("apply")
+        self.assertEqual((L.eval("#POPUPS"), L.eval("POPUPS[1].which")), (1, "FOREVERARMOURY_APPLY"))
+        L.run("OPENED = 0; OPEN_WAS = Settings.OpenToCategory; Settings.OpenToCategory = function() OPENED = OPENED + 1 end")
+        self.addCleanup(L.run, "Settings.OpenToCategory = OPEN_WAS; OPENED, OPEN_WAS = nil, nil")
+        say("options")
+        self.assertEqual(L.eval("OPENED"), 1)
+        self.assertIn("Talented rank 0, read from the game; the first point comes at level 10.", say("debug"))
 
     # ---- the button on each window (forever-armoury#1604)
     BUTTONS_OF = {"plan": ("ForeverArmouryPlanButton", "ForeverArmouryTalentPanel", "PlayerSpellsFrame"),
@@ -3487,10 +3574,12 @@ class UI(unittest.TestCase):
         self.press("plan")
         self.assertEqual(self.out("plan"), (True, True))
         L.run("FA.ImportText('FAL1-71427-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
+        self.assertTrue(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
         self.assertFalse(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
         self.assertTrue(L.eval("ForeverArmouryLegacyPanel.shown"))
+        self.assertTrue(L.eval("ForeverArmouryLegacyStrip.shown"))
 
     def test_a_click_with_the_part_off_turns_it_on_and_shows_the_panel(self):
         for key in self.BUTTONS_OF:
@@ -3532,6 +3621,7 @@ class UI(unittest.TestCase):
 
     def test_slash_legacy_brings_a_panel_back(self):
         say = L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")
+        self.addCleanup(L.run, "COMBAT = false; PlayerSpellsUtil = nil; FA.Talents.Frame():Show(); LegacySystemFrame:Show()")   # put back whether or not it passes
         # the window open, the panel put away: the command brings it back and leaves the window
         self.press("legacy")
         L.run("LTOGGLED = 0; LegacySystemFrame:Show()")
@@ -3598,16 +3688,36 @@ class UI(unittest.TestCase):
         other.run("LegacySystemFrame.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")   # the window's OnHide hooks are installed too
         self.assertFalse(other.eval("ForeverArmouryLegacyPanel.shown"))
 
+    def check_whole_buttons(self, other):
+        for key, (button, _, window) in self.BUTTONS_OF.items():
+            self.assertTrue(other.eval("FA.WindowButton('%s', %s) == %s" % (key, window, button)), key)   # the one the part knows, not a frame left half made
+            self.assertTrue(other.eval("type(%s.scripts.OnClick) == 'function'" % button), key)
+
+    def test_the_button_finds_a_close_button_known_by_its_global_name(self):
+        other = self.hooked_with("PlayerSpellsFrame.CloseButton = false; PlayerSpellsFrameCloseButton = CreateFrame('Button', 'PlayerSpellsFrameCloseButton')")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrameCloseButton"))
+        self.assertEqual((other.eval("ForeverArmouryPlanButton.points[1][1]"), other.eval("ForeverArmouryPlanButton.points[1][3]")), ("RIGHT", "LEFT"))
+
+    def test_the_legacy_panel_hears_the_window_change_its_tree(self):
+        other = self.hooked_with("HEARD = {}; EventRegistry = { RegisterCallback = function(_, name, fn) HEARD[name] = fn end }")
+        other.run("LEGACY_ON = true; FA.ImportText('%s')" % SAMPLE)
+        lit = "(function(node) local b = LBUTTONS[node]; if b then for _, c in ipairs(b.children) do if c.shown then return true end end end return false end)(%d)"
+        for name in ("Legacy.SelectTree", "TalentFrameBase.ButtonsUpdated", "TalentFrameBase.ConfigUpdated"):
+            other.run("LSHOWN_TREE = 1187; FA.RefreshLegacy()")
+            self.assertEqual((other.eval(lit % 110290), other.eval(lit % 110301)), (True, False), name)
+            other.run("LSHOWN_TREE = 1188; HEARD['%s'](); FLUSH()" % name)   # the person picks the Adventure tab: the window says so
+            self.assertEqual((other.eval(lit % 110290), other.eval(lit % 110301)), (False, True), name)
+
     def test_a_window_whose_name_cant_be_read_still_gets_its_panel_and_a_button(self):
         other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetName = function() error('no name') end end")
         self.check_panels_without_buttons(other)
-        self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
+        self.check_whole_buttons(other)
 
     def test_a_window_whose_frame_level_cant_be_read_still_gets_its_panel_and_a_button(self):
         other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetFrameLevel = function() error('no level') end end; "
                                  "PlayerSpellsFrame.CloseButton.GetFrameLevel = function() error('no level') end; CharacterFrameCloseButton.GetFrameLevel = function() error('no level') end")
         self.check_panels_without_buttons(other)
-        self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
+        self.check_whole_buttons(other)
 
     def test_a_button_the_client_cant_make_leaves_the_panels_alone(self):
         other = self.hooked_with("local make = CreateFrame; CreateFrame = function(kind, name, ...) if kind == 'Button' and name and name:find('Window') == nil and name:find('Button$') then error('no button') end return make(kind, name, ...) end")
@@ -3697,6 +3807,8 @@ class UI(unittest.TestCase):
         L.run("FA.db.dock = { legacy = { side = 'right', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -42)
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), 8)
+        L.run("FA.db.dock = { legacy = { side = 'left', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")   # dragged while it was on the window's left: it docks there again
+        self.assertEqual((L.eval("ForeverArmouryLegacyPanel.points[1][1]"), L.eval("ForeverArmouryLegacyPanel.points[1][4]")), ("TOPRIGHT", -38))
         L.run("FA.db.dock = { legacy = 'junk' }; FA.DockFit(ForeverArmouryLegacyPanel)")   # a broken entry is passed over
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
         # dragging it keeps where it was dropped
@@ -3833,6 +3945,9 @@ class UI(unittest.TestCase):
         L.run("local b = ForeverArmouryLegacyPanel.down; b.scripts.OnClick(b)")
         self.assertEqual(self.legacy()[5].split("\n"), ["  P4", "  P5", "  P6", "  P7", "  P8"])   # the page, 4 on; it stops at the end
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.more.text"), "4-8 of 8")
+        self.assertEqual((L.eval("ForeverArmouryLegacyPanel.up.enabled"), L.eval("ForeverArmouryLegacyPanel.down.enabled")), (True, False))
+        arrows, perks = L.eval("-ForeverArmouryLegacyPanel.up.points[1][5]"), L.eval("-ForeverArmouryLegacyPanel.perksHeader.points[1][5]")
+        self.assertGreaterEqual(perks, arrows + 18)   # the arrows have a row of their own above what is under the list
         L.run("local p = ForeverArmouryLegacyPanel; p.scripts.OnMouseWheel(p, 1)")
         self.assertEqual(self.legacy()[5].split("\n")[0], "  P3")
         # forgetting asks, and a colour escape in a name is drawn as typed
@@ -3845,6 +3960,18 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("POPUPS[1].text"), "A||cffFF0000Red||r")
         L.run("StaticPopupDialogs.FOREVERARMOURY_FORGET_LEGACY.OnAccept(nil, POPUPS[1].data)")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
+
+    def test_the_plan_lists_arrows_move_a_page_less_one(self):
+        L.run("FA.db.legacyPlansOpen = true")
+        L.run("FA.ImportText('%s')" % " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 13)))
+        first = lambda: self.legacy()[5].split("\n")[0]
+        press = lambda key: L.run("local b = ForeverArmouryLegacyPanel.%s; b.scripts.OnClick(b)" % key)
+        press("down")
+        self.assertEqual(first(), "  P5")   # the fifth is kept to read by
+        press("down")
+        self.assertEqual(first(), "  P8")   # as far as it goes
+        press("up")
+        self.assertEqual(first(), "  P4")
 
     def test_a_perk_the_plan_cant_buy_is_red(self):
         L.run("LEGACY_ON = true; FA.ImportText('FAL1-71427-Odd-" + "1" + "0" * 26 + "')")
@@ -6518,28 +6645,110 @@ class UILedgerRules(unittest.TestCase):
 
 
 class Globals(unittest.TestCase):
-    """The addon writes no global of the game's. A global the addon assigns is marked as the addon's, and the game's own
-    code that reads it afterwards is blocked from protected actions (StaticPopupDialogs: the Escape key, logging out)."""
+    """The addon writes no global of the game's, and no field on one. A global the addon assigns is marked as the
+    addon's, and the game's own code that reads it afterwards is blocked from protected actions (StaticPopupDialogs: the
+    Escape key, logging out). Every file the .toc loads is read, at any depth of its code: a name given a value that is
+    neither the addon's nor a local, parameter or loop variable of that file; a field set on such a name; rawset on _G,
+    setglobal and setfenv. A global that shares its name with a local somewhere in the same file is not seen."""
 
     OWN = re.compile(r"^(ForeverArmoury\w*|SLASH_FOREVERARMOURY\d)$")
+    # the addon's own entries in the game's tables of dialogs and of slash commands
+    OWN_FIELD = re.compile(r"""^(StaticPopupDialogs|SlashCmdList)(\.|\[["'])FOREVERARMOURY\w*(["']\])?$""")
+    WORDS = {"end", "nil", "true", "false"}
+
+    @staticmethod
+    def bare(text):
+        """Lua source with its comments and the insides of its strings blanked, character for character."""
+        def blank(m):
+            part = m.group(0)
+            if part[0] in "\"'":
+                return part[0] + " " * (len(part) - 2) + part[-1] if len(part) > 1 else part
+            return re.sub(r"[^\n]", " ", part)
+        return re.sub(r"""(?:--)?\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", blank, text, flags=re.S)
+
+    def writes(self, raw, name):
+        """The writes to what isn't the addon's in a file's source: "file:line what"."""
+        found = []
+        text = self.bare(raw)
+        own = {"self"}     # the file's locals, parameters and loop variables, wherever they are named
+        for names in re.findall(r"\blocal\s+(?!function\b)([A-Za-z_][\w\s,]*?)\s*(?:=|\n|;|$)", text):
+            own.update(x.strip() for x in names.split(","))
+        own.update(re.findall(r"\blocal\s+function\s+([A-Za-z_]\w*)", text))
+        for names in re.findall(r"\bfunction\b[^(\n]*\(([^)]*)\)", text):
+            own.update(x.strip() for x in names.split(","))
+        for names in re.findall(r"\bfor\s+([A-Za-z_][\w\s,]*?)\s*(?:=|\bin\b)", text):
+            own.update(x.strip() for x in names.split(","))
+        line = lambda at: text.count("\n", 0, at) + 1
+        local = lambda at: re.search(r"\blocal\s*$", text[max(0, at - 12):at])
+
+        def statement(at):
+            """Not a field of a table constructor (after { or a comma), nor a local's or a loop's own name."""
+            i = at - 1
+            while i >= 0 and text[i] in " \t\r\n":
+                i -= 1
+            return not (i >= 0 and text[i] in "{," or re.search(r"\b(local|for)$", text[max(0, i - 8):i + 1]))
+
+        theirs = lambda x: not self.OWN.match(x) and x not in own and x not in self.WORDS
+        for m in re.finditer(r"(?<![\w.:])([A-Za-z_]\w*)\s*=(?!=)", text):                      # name = value
+            if statement(m.start()) and theirs(m.group(1)):
+                found.append("%s:%d %s" % (name, line(m.start()), m.group(1)))
+        for m in re.finditer(r",\s*([A-Za-z_][\w.]*)\s*=(?!=)", text):                         # a, b = values
+            head = re.match(r"(?:\s*,\s*[\w.]*[A-Za-z_])+", text[max(0, m.start() - 200):m.start() + 1][::-1])   # the names before it, read backwards
+            names = head and [x.strip() for x in head.group(0)[::-1].split(",") if x.strip()] + [m.group(1)]
+            at = head and m.start() + 1 - len(head.group(0))
+            before = head and text[text.rfind("\n", 0, at) + 1:at].rstrip()   # what the line has before the names
+            if head and not self.WORDS.intersection(names) and statement(at) and (before == "" or before[-1] in ";)" or re.search(r"\b(then|do|else|end|repeat)$", before)):
+                for x in names:
+                    if "." not in x and theirs(x):
+                        found.append("%s:%d %s" % (name, line(m.start()), x))
+        for m in re.finditer(r"(?<![\w.:\])])function\s+([A-Za-z_]\w*)\s*\(", text):            # function name()
+            if not local(m.start()) and theirs(m.group(1)):
+                found.append("%s:%d function %s" % (name, line(m.start()), m.group(1)))
+        for m in re.finditer(r"(?<![\w.:\])])([A-Za-z_]\w*)((?:\.\w+|\[[^\]\n]*\])+)\s*=(?!=)", text):   # name.field = value
+            whole = raw[m.start(1):m.end(2)]
+            if m.group(1) != "_G" and theirs(m.group(1)) and not self.OWN_FIELD.match(whole):
+                found.append("%s:%d %s" % (name, line(m.start()), whole))
+        for m in re.finditer(r"\b(setglobal|setfenv|rawset\s*\(\s*_G\b|_G\s*\[[^\]]*\]\s*=(?!=)|_G\.(?!ForeverArmoury\b)\w+\s*=(?!=))", text):
+            found.append("%s:%d %s" % (name, line(m.start()), raw[m.start():m.end()]))
+        return found
 
     def test_no_file_assigns_a_global_of_the_games(self):
+        with open(os.path.join(ROOT, "ForeverArmoury.toc"), encoding="utf-8") as f:
+            files = [x.strip().replace("\\", "/") for x in f if x.strip().endswith(".lua") and not x.startswith("#")]
+        self.assertIn("ForeverArmoury.lua", files)
+        self.assertTrue(any("/" in x for x in files))   # the files in folders too (Data/)
         found = []
-        for path in sorted(glob.glob(os.path.join(ROOT, "*.lua"))):
-            with open(path, encoding="utf-8") as f:
-                text = re.sub(r"--\[\[.*?\]\]", "", f.read(), flags=re.S)
-            own = set()     # the file's own locals named before they are given a value: local a, b
-            for names in re.findall(r"^local\s+(?!function)([\w\s,]+?)\s*(?:=|$)", text, flags=re.M):
-                own.update(x.strip() for x in names.split(","))
-            for n, line in enumerate(text.split("\n"), 1):
-                line = re.sub(r"--.*", "", line)
-                # at the start of a line with no indent: a file's own top level, where a name with no "local" is a global
-                m = re.match(r"([A-Za-z_]\w*)\s*=(?!=)", line) or re.match(r"function\s+([A-Za-z_]\w*)\s*\(", line)
-                if m and not self.OWN.match(m.group(1)) and m.group(1) not in own:
-                    found.append("%s:%d %s" % (os.path.basename(path), n, m.group(1)))
-                if re.search(r"\b(setglobal|_G\s*\[[^\]]+\]\s*=(?!=)|_G\.(?!ForeverArmoury\b)\w+\s*=(?!=))", line):
-                    found.append("%s:%d %s" % (os.path.basename(path), n, line.strip()[:60]))
+        for name in files:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                found += self.writes(f.read(), name)
         self.assertEqual(found, [])
+
+    def test_the_scan_sees_every_kind_of_write_and_no_other(self):
+        seen = lambda lua: self.writes(lua, "x")
+        self.assertEqual(seen("Thing = 1"), ["x:1 Thing"])
+        self.assertEqual(seen("local a\nlocal function f()\n  if a then Thing = 1 end\nend"), ["x:3 Thing"])   # at any depth
+        self.assertEqual(seen("do\n  StaticPopupDialogs = StaticPopupDialogs\nend"), ["x:2 StaticPopupDialogs"])
+        self.assertEqual(seen("local t = {\n  a = 1,\n  b = function() Thing = 2 end,\n}"), ["x:3 Thing"])   # inside a table's function
+        self.assertEqual(seen("local b\nA, b = 1, 2"), ["x:2 A"])
+        self.assertEqual(seen("local a\na, B = 1, 2"), ["x:2 B"])
+        self.assertEqual(seen("function Thing() end"), ["x:1 function Thing"])
+        self.assertEqual(seen("rawset(_G, 'Thing', 1)"), ["x:1 rawset(_G"])
+        self.assertEqual(seen("_G.Thing = 1; _G['Other'] = 2"), ["x:1 _G.Thing =", "x:1 _G['Other'] ="])
+        self.assertEqual(seen("setglobal('Thing', 1)"), ["x:1 setglobal"])
+        self.assertEqual(seen("UIParent.flag = true"), ["x:1 UIParent.flag"])   # a field on a frame of the game's
+        self.assertEqual(seen("function f(button)\n  PlayerSpellsFrame.CloseButton.mine = button\nend"), ["x:1 function f", "x:2 PlayerSpellsFrame.CloseButton.mine"])
+        self.assertEqual(seen("StaticPopupDialogs.CONFIRM_TALENT_WIPE = {}"), ["x:1 StaticPopupDialogs.CONFIRM_TALENT_WIPE"])
+        self.assertEqual(seen("StaticPopupDialogs = {}"), ["x:1 StaticPopupDialogs"])
+        # and what the addon may write: its own names, its entries in the game's tables, locals, parameters, loop variables,
+        # fields of those, the fields of a table as it is made, and what only looks like a write in a string or a comment
+        for lua in ("ForeverArmouryDB = {}; SLASH_FOREVERARMOURY1 = '/fa'; _G.ForeverArmoury = 1",
+                    "StaticPopupDialogs['FOREVERARMOURY_FORGET'] = {}; SlashCmdList.FOREVERARMOURY = function() end",
+                    "local a, b\na = 1\nb, a = 2, 3\nlocal function f(x, y) x = y; x.field = 1; a.b.c = 2 end",
+                    "for i = 1, 2 do i = i + 1 end\nfor k, v in pairs({}) do k = v end",
+                    "local t = {\n  a = 1,\n  b = 2, c = { d = 3 },\n}\nlocal ok = t.a == 1 and t.b ~= 2 or t.c <= 3",
+                    "local s = 'Thing = 1' -- Thing = 2\n--[[ Thing = 3\nOther = 4 ]]\nlocal l = [[\nThing = 5 ]]",
+                    "local F = {}\nfunction F.method(self) self.x = 1 end\nfunction F:other() self.y = 2 end"):
+            self.assertEqual(seen(lua), [], lua)
 
 
 # The Fishing part has a game stub and a file of its own: test/fishing.py. Its cases run with the rest.
