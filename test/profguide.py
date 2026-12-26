@@ -208,6 +208,21 @@ eq(G.CanMake(hood), 1, "two bolts, three dye: one hood")
 eq(G.Reach("tailoring", 122, 225), 225, "to the rank's cap"); G.SetReach("step"); eq(G.Reach("tailoring", 122, 225), st.to, "to the step's end")
 G.SetReach("all"); eq(G.Reach("tailoring", 122, 225), 300, "to 300"); G.SetReach("rank")
 eq(G.Reach("tailoring", 225, 225), 300, "at the cap: the next rank's")
+-- a skill of your own to stop at, for the one profession
+bags = {}
+G.SetGoal("tailoring", 230)
+eq(G.Goal("tailoring"), 230, "the skill set"); eq(G.Goal("alchemy"), nil, "for that profession alone")
+eq(G.Reach("tailoring", 122, 225), 230, "the lists look to it"); G.SetReach("all"); eq(G.Reach("tailoring", 122, 225), 230, "whatever the choice for the rest")
+eq(G.Reach("alchemy", 122, 225), 300, "the rest keep their choice")
+local short, whole = G.Needs("tailoring", 122, 230), G.Needs("tailoring", 122, 300)
+check(need(whole, "Ironweb Spider Silk") and not need(short, "Ironweb Spider Silk"), "nothing past it is asked for")
+eq(#G.Needs("tailoring", 230, G.Reach("tailoring", 230, 300)), 0, "at it: nothing more")
+G.SetReach("rank", "tailoring"); eq(G.Goal("tailoring"), nil, "another choice in its window puts it aside")
+eq(G.GoalSet("tailoring"), 230, "and it is remembered"); eq(G.Reach("tailoring", 122, 225), 225, "the rank's cap again")
+G.SetGoal("tailoring", 999); eq(G.Goal("tailoring"), 300, "no further than the route"); G.SetGoal("tailoring", nil)
+SlashCmdList.FOREVERARMOURY("prof first aid 275"); eq(G.Goal("firstaid"), 275, "/fa prof first aid 275")
+SlashCmdList.FOREVERARMOURY("prof Tailoring 230"); eq(G.Goal("tailoring"), 230, "/fa prof tailoring 230")
+SlashCmdList.FOREVERARMOURY("prof tailoring clear"); eq(G.Goal("tailoring"), nil, "/fa prof tailoring clear")
 -- what a step makes is there for the steps after it
 bags = {}
 local all = G.Needs("tailoring", 1, 300)
@@ -276,6 +291,9 @@ bags[2321] = 6 + wanted; wait(4); eq(G.Vendor().lines[1].buy, 0, "nothing missin
 -- the route's own pattern is bought in a click: Runecloth Gloves, crafted from 240
 skills[197] = { 236, 300 }; wares = { { 14481, 16000, 1, 1 } }; fire("MERCHANT_UPDATE"); run()
 check(texts(w):find("Runecloth Gloves", 1, true), "the gloves' pattern")
+-- a skill of your own short of the gloves: their pattern is left out
+G.SetGoal("tailoring", 238); run(); check(not texts(w):find("Runecloth Gloves", 1, true), "no pattern past the skill set")
+G.SetGoal("tailoring", nil); run(); check(texts(w):find("Runecloth Gloves", 1, true), "back without it")
 button(w, "Buy the pattern"):Click(); eq(boughtOf(14481), 1, "the pattern bought")
 bags[14481] = 1; eq(#G.Vendor().patterns, 0, "held: not offered again")
 -- a vendor with nothing for the route: no window
@@ -309,6 +327,13 @@ skills[197] = { 250, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
 local choices = texts(w):match("\nnext step\n(.*)") or ""
 local n = 0; for line in (choices .. "\n"):gmatch("(.-)\n") do if line == "to 300" then n = n + 1 end end
 eq(n, 1, "to 300 once among the choices")
+-- up to a skill of your own: offered in the window, and the list stops there
+check(texts(w):find("\nup to", 1, true), "up to is offered"); check(texts(w):find("Ironweb Spider Silk", 1, true), "silk asked for to 300")
+G.SetGoal("tailoring", 250); run()
+check(texts(w):find("Your skill is at the 250 you set", 1, true), "at the skill set: said so")
+skills[197] = { 240, 300 }; G.SetGoal("tailoring", 245); fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(texts(w):find("Rugged Leather", 1, true) and not texts(w):find("Ironweb Spider Silk", 1, true), "to 245 and nothing past it")
+G.SetGoal("tailoring", nil)
 -- a gathering profession has its own words
 skills[182] = { 141, 150 }; recipesKnown = { line = 182, names = {} }; fire("TRADE_SKILL_SHOW"); run()
 check(texts(w):find("Herbalism route", 1, true), "herbalism")

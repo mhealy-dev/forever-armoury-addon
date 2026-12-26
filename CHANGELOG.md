@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- New: Profession Guide, off until you turn it on with /fa prof on. At a profession trainer the recipes on your route are marked and learned in a click. At a vendor one click buys the supplies your route still needs, after what is in your bags and bank. Beside the profession window: what to craft now and how many, what comes next, where each pattern is sold, and a shopping list for Auctionator. /fa prof shows every profession's next step, gathering and Fishing included, and chat says when a rank is about to stop your skill. Routes after the WoW Forever guides of wow-professions.com.
+- New: Profession Guide, off until you turn it on with /fa prof on. At a profession trainer the recipes on your route are marked and learned in a click. At a vendor one click buys the supplies your route still needs, after what is in your bags and bank. Beside the profession window: what to craft now and how many, what comes next, where each pattern is sold, and a shopping list for Auctionator. /fa prof shows every profession's next step, gathering and Fishing included, and chat says when a rank is about to stop your skill. The lists look to the next step, your rank's cap, 300, or a skill you type for that profession (230 Tailoring, 275 Alchemy). Routes after the WoW Forever guides of wow-professions.com.
 - New in the price rule: Undercut by can be "Nothing: match the lowest", which posts at the lowest price itself.
 - Fixed: a Legacy plan copied from the site today was shown in red as from another client build, and Apply refused it. The perks are the same as before; the addon now knows the game's newer builds.
 - Removed: the leveling gear part. Its panel covered the character window's tabs. `/fa gear` and gear route codes are gone with it.

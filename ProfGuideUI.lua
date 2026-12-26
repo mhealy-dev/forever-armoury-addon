@@ -128,14 +128,19 @@ local function newWindow(name, parent)
     return b
   end
   --[[ how far ahead the lists look: three choices in a row, the game's radio dots ]]
-  function f:Reach(cap)
+  function f:Reach(cap, key)
     local x, chosen = PAD, G.DB().reach
+    local goal = key and G.Goal(key)
+    if goal then chosen = "goal" end
     local choices = { { "step", "next step" }, { "rank", "to " .. tostring(cap or "cap") }, { "all", "to " .. G.TOP } }
     -- at the last rank its cap is the end of the route: one choice, not the same one twice
     if (tonumber(cap) or 0) >= G.TOP then
       table.remove(choices, 2)
       if chosen == "rank" then chosen = "all" end
     end
+    -- a skill of your own to stop at, typed into the box after it: for the one profession the window is about
+    if key then choices[#choices + 1] = { "goal", "up to" } end
+    if self.goalBox then self.goalBox:Hide() end
     for i = #choices + 1, #self.picks do self.picks[i]:Hide() end
     for i, c in ipairs(choices) do
       local b = self.picks[i]
@@ -152,13 +157,53 @@ local function newWindow(name, parent)
       if c[1] == chosen then b.dot:SetTexCoord(0.25, 0.5, 0, 1); b.label:SetTextColor(1, 1, 1)
       else b.dot:SetTexCoord(0, 0.25, 0, 1); b.label:SetTextColor(0.6, 0.6, 0.6) end
       local w = 18 + (tonumber(b.label:GetStringWidth()) or 50)
+      local wide = w + (c[1] == "goal" and 40 or 0)
+      if x > PAD and x + wide > WIDTH - PAD then x = PAD; y = y + ROW + 4 end   -- no room left: a line of its own
       b:SetSize(w, 16)
       b:ClearAllPoints(); b:SetPoint("TOPLEFT", x, -y)
-      b:SetScript("OnClick", function() G.SetReach(c[1]) end)
+      if c[1] == "goal" then
+        local box = self:GoalBox()
+        box.key = key
+        if not (box.HasFocus and box:HasFocus()) then box:SetText(tostring(G.GoalSet(key) or "")) end
+        box:ClearAllPoints(); box:SetPoint("LEFT", b, "RIGHT", 8, 0)
+        box:Show()
+        b:SetScript("OnClick", function()
+          if G.GoalSet(key) then G.SetGoal(key, G.GoalSet(key)) elseif box.SetFocus then box:SetFocus() end
+        end)
+      else
+        b:SetScript("OnClick", function() G.SetReach(c[1], key) end)
+      end
       b:Show()
-      x = x + w + 10
+      x = x + wide + 10
     end
     y = y + ROW + 4
+  end
+  --[[ the box a skill to stop at is typed into: Enter, or a click elsewhere, sets it; emptied, it is taken away ]]
+  function f:GoalBox()
+    local box = self.goalBox
+    if box then return box end
+    local ok
+    ok, box = pcall(CreateFrame, "EditBox", nil, self, "InputBoxTemplate")
+    if not ok or not box then box = CreateFrame("EditBox", nil, self) end
+    box:SetSize(32, 16)
+    box:SetAutoFocus(false)
+    box:SetNumeric(true)
+    box:SetMaxLetters(3)
+    box:SetFontObject("GameFontHighlightSmall")
+    local function set()
+      if not box.key then return end
+      local n = tonumber(box:GetText())
+      if n and n > 0 then
+        if n ~= G.Goal(box.key) then G.SetGoal(box.key, n) end
+      elseif G.Goal(box.key) then
+        G.SetGoal(box.key, nil)
+      end
+    end
+    box:SetScript("OnEnterPressed", function() box:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function() box:SetText(tostring(G.GoalSet(box.key) or "")); box:ClearFocus() end)
+    box:SetScript("OnEditFocusLost", set)
+    self.goalBox = box
+    return box
   end
   function f:End()
     self:SetHeight(y + PAD)
@@ -287,7 +332,7 @@ local function drawVendor()
   local mine = G.Mine()
   local cap = #mine == 1 and math.max(mine[1].cap, 1) or nil
   f:Begin("Profession supplies", #mine == 1 and (D.profs[mine[1].key].name .. " " .. mine[1].skill) or "")
-  f:Reach(cap)
+  f:Reach(cap, #mine == 1 and mine[1].key or nil)
   if #v.lines > 0 then
     f:Head("Sold here" .. DOT .. "need" .. DOT .. "have")
     for _, n in ipairs(v.lines) do f:Line(n.name, n.total .. DOT .. n.have .. (n.buy == 0 and " " .. OK or "")) end
@@ -402,7 +447,7 @@ local function drawProf()
     local to = G.Reach(key, skill, cap)
     local needs, shown, more, any = G.Needs(key, skill, to), 0, 0, false
     f:Head("Still to get")
-    f:Reach(math.max(cap, 1))
+    f:Reach(math.max(cap, 1), key)
     for _, n in ipairs(needs) do
       if n.short > 0 then
         any = true
@@ -415,7 +460,9 @@ local function drawProf()
       end
     end
     if more > 0 then f:Line("and " .. more .. " more", nil, true) end
-    if not any then f:Note(#needs > 0 and "You hold everything for this stretch" or "Nothing to buy for this stretch") end
+    if not any then
+      f:Note(to <= skill and G.Goal(key) and ("Your skill is at the " .. to .. " you set") or #needs > 0 and "You hold everything for this stretch" or "Nothing to buy for this stretch")
+    end
     if any then f:Act("Send to Auctionator", "", function() send(key, skill, cap) end) end
   end
   rankRows(f, key, skill, cap)

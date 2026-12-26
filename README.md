@@ -218,7 +218,7 @@ A part that is off until you turn it on: `/fa prof on`, or the settings. It foll
 - **Professions** (`/fa prof`, or the minimap icon) is a window with the next step of every profession, gathering ones and Fishing included: what to gather and where.
 - A line in chat says when a rank is about to stop your skill, with the level, cost and where to learn it, and what comes next on the route as a step ends.
 
-Next step, to your rank's cap, or to 300: the three choices on the windows (and `/fa prof step`, `rank`, `all`) set how far ahead the lists of materials look. A material your profession makes itself (a bolt, a bar) is counted as what it is made from, unless you hold it.
+Next step, to your rank's cap, or to 300: the three choices on the windows (and `/fa prof step`, `rank`, `all`) set how far ahead the lists of materials look. Up to, with a box to type a skill into, is a stop of your own for that one profession: 230 Tailoring, 275 Alchemy (`/fa prof tailoring 230`; `/fa prof tailoring clear` takes it away). Its lists then look no further, and a vendor's patterns for recipes past it are left out. A material your profession makes itself (a bolt, a bar) is counted as what it is made from, unless you hold it.
 
 Which recipe to craft over which skills follows the WoW Forever guides of [wow-professions.com](https://www.wow-professions.com/forever/), with thanks. The reagents, the skills a recipe is learned at and fades, the trainers, the sellers and the prices are the game's, and how many to craft is worked out from the game's chance of a skill-up, so it holds from any skill. Where a guide and the game's data disagree the game's is used; `tools/profguide/<profession>.json` has each route with notes on where.
 

@@ -28,10 +28,12 @@ G.NEAR = 10            -- points short of a rank's cap from which the next rank 
 
 local function db()
   local c = FA.char
-  if not c then return { reach = "rank", known = {} } end
+  if not c then return { reach = "rank", known = {}, goal = {}, goalOn = {} } end
   if type(c.prof) ~= "table" then c.prof = {} end
   if c.prof.reach ~= "step" and c.prof.reach ~= "rank" and c.prof.reach ~= "all" then c.prof.reach = "rank" end
   if type(c.prof.known) ~= "table" then c.prof.known = {} end
+  if type(c.prof.goal) ~= "table" then c.prof.goal = {} end
+  if type(c.prof.goalOn) ~= "table" then c.prof.goalOn = {} end
   return c.prof
 end
 G.DB = db
@@ -160,6 +162,8 @@ end
 --[[ How far ahead the lists look from a skill: the end of the step, the cap of the rank (the next rank's when the skill
      is at the cap), or the end of the route. ]]
 function G.Reach(key, skill, cap)
+  local goal = G.Goal(key)
+  if goal then return goal end
   local reach = db().reach
   local st = G.StepAt(key, skill)
   if reach == "all" then return G.TOP end
@@ -173,9 +177,39 @@ function G.Reach(key, skill, cap)
   end
   return math.min(G.TOP, math.max(to, st and math.min(st.to, to) or to))
 end
-function G.SetReach(reach)
+--[[ key: the profession whose window the choice was made in. Its own skill to stop at, if it has one, steps aside. ]]
+function G.SetReach(reach, key)
   db().reach = reach
+  if key then db().goalOn[key] = nil end
   if G.Changed then G.Changed() end
+end
+
+--[[ A skill of the player's own to stop at, for one profession: 230 Tailoring, 275 Alchemy. While it is on, that
+     profession's lists look to it and no further, whatever the choice for the rest; a vendor's patterns for recipes
+     past it are left out. G.Goal is the skill while it is on, G.GoalSet the last one typed, on or not. ]]
+function G.Goal(key)
+  local d = db()
+  local n = d.goalOn[key] and tonumber(d.goal[key])
+  return n or nil
+end
+function G.GoalSet(key) return tonumber(db().goal[key]) end
+function G.SetGoal(key, n)
+  local d = db()
+  n = tonumber(n)
+  if n then
+    d.goal[key] = math.max(1, math.min(G.TOP, math.floor(n)))
+    d.goalOn[key] = true
+  else
+    d.goalOn[key] = nil
+  end
+  if G.Changed then G.Changed() end
+end
+--[[ A profession by what was typed: its key or its name, spaces or not. ]]
+function G.Named(text)
+  text = (text or ""):lower():gsub("%s+", "")
+  for _, key in ipairs(G.ORDER) do
+    if text == key or text == D.profs[key].name:lower():gsub("%s+", "") then return key end
+  end
 end
 
 --[[ What the route from skill to `to` takes, after what is held: a list of { id, name, total, short, vendor }, in the
@@ -481,7 +515,8 @@ function G.Vendor()
       for _, a in ipairs(st.alts or {}) do list[#list + 1] = a end
       for i, index in ipairs(list) do
         local r = G.Recipe(mine.key, index or nil)
-        local w = r and r.pattern and st.to > mine.skill and wares[r.pattern]
+        local goal = G.Goal(mine.key)
+        local w = r and r.pattern and st.to > mine.skill and (not goal or st.from < goal) and wares[r.pattern]
         if w and G.Knows(mine.key, r) ~= true and G.Have(r.pattern) == 0 and onTheWay(r.pattern) == 0 then
           local seen
           for _, pat in ipairs(out.patterns) do if pat.id == r.pattern then seen = true end end
@@ -668,9 +703,22 @@ function G.Command(rest)
   if rest == "step" or rest == "rank" or rest == "all" then
     G.SetReach(rest)
     FA.Print("The Profession Guide's lists look " .. (rest == "step" and "to the end of the step" or rest == "rank" and "to your rank's cap" or "to 300") .. ".")
+  elseif rest:match("^(.-)%s+(%S+)$") and G.Named((rest:match("^(.-)%s+%S+$"))) then
+    local key, to = G.Named((rest:match("^(.-)%s+%S+$"))), rest:match("(%S+)$")
+    local name = D.profs[key].name
+    if tonumber(to) then
+      G.SetGoal(key, to)
+      FA.Print(name .. ": the lists look up to " .. G.Goal(key) .. ".")
+    elseif to == "clear" or to == "none" then
+      G.SetGoal(key, nil)
+      FA.Print(name .. ": no skill of your own to stop at.")
+    else
+      FA.Print("/fa prof " .. key .. " 230 sets the skill " .. name .. "'s lists look up to; /fa prof " .. key .. " clear takes it away.")
+    end
   elseif rest == "help" then
     FA.Print("/fa prof  the Professions window: the next step of each of your professions")
     FA.Print("/fa prof step | rank | all  how far ahead the lists of materials look")
+    FA.Print("/fa prof tailoring 230  a skill of your own for one profession's lists to stop at; clear takes it away")
     FA.Print("/fa prof on | off  the Profession Guide part")
     FA.Print("Routes after the WoW Forever guides of " .. D.credit .. ".")
   elseif FA.ToggleProfGuide then

@@ -404,6 +404,7 @@ local HELP = {
   "/fa fishing help  the fishing key, lure, food and gear commands",
   "/fa prof  the Professions window: the next step of each of your professions",
   "/fa prof on|off  the Profession Guide part",
+  "/fa prof tailoring 230  a skill of your own for one profession's lists to stop at",
   "/fa prof help  the Profession Guide's commands",
   "/fa minimap  the minimap icon, shown or hidden",
   "/fa dock reset  the panels you dragged, back beside their windows",
