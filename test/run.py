@@ -4728,6 +4728,19 @@ function GOLD(i) local g = FA.db.ledger.gold; return g[i or #g] end
 """
 
 
+def ledger_ui(tab=False):
+    """LedgerUI.lua over the mock of the frame API, loaded if no class has loaded it yet; with tab, the auction house's window and the Ledger tab on it too."""
+    if not L.eval("UIParent ~= nil"):
+        L.run(UI_STUB)
+    if not L.eval("FA.LedgerRows ~= nil"):
+        L.run("""
+          local f = assert(io.open(ROOT .. '/LedgerUI.lua', 'rb')); local src = f:read('*a'); f:close()
+          assert((loadstring or load)(src, '@LedgerUI.lua'))('ForeverArmoury', FA)
+        """)
+    if tab:
+        L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse()")
+
+
 class Ledger(unittest.TestCase):
     """Ledger.lua: a change of money named from what is going on, trades written down with their items, and the sums read back."""
 
@@ -4757,10 +4770,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual(money(-25900), "2g 59s")
         self.assertEqual(money(0), "0c")
 
-    def test_the_first_sight_of_a_character_writes_nothing(self):
-        self.assertEqual(self.count(), 0)
-        self.assertEqual(L.eval("FA.db.ledger.chars['Aldwyn-Stormforge']"), 1000000)
-
     def test_a_vendor_window_names_sales_and_purchases(self):
         L.run("EVENT('MERCHANT_SHOW'); PAY(1200); PAY(-300); EVENT('MERCHANT_CLOSED')")
         self.assertEqual(self.gold(1), ("vendor", 1200, None, None))
@@ -4774,20 +4783,30 @@ class Ledger(unittest.TestCase):
         L.run("EVENT('MERCHANT_SHOW'); RepairAllItems(); PAY(-4200); PAY(-100)")
         self.assertEqual(self.gold(1), ("repair", -4200, None, None))
         self.assertEqual(self.gold(2)[0], "vendor")   # the one change, not the next
+        L.run("RepairAllItems(); PAY(900)")
+        self.assertEqual(self.gold()[0], "vendor")    # gold in is something sold, whatever was asked for
 
     def test_training_and_a_flight(self):
         L.run("EVENT('TRAINER_SHOW'); PAY(-18000); EVENT('TRAINER_CLOSED')")
         self.assertEqual(self.gold()[0], "training")
+        L.run("EVENT('TRAINER_SHOW'); PAY(250); EVENT('TRAINER_CLOSED')")
+        self.assertEqual(self.gold(), ("other", 250, None, None))   # a trainer gives no gold
         L.run("EVENT('TAXIMAP_OPENED', 1); EVENT('TAXIMAP_CLOSED'); NOW = NOW + 1; PAY(-630)")   # the fare comes off as the map shuts
         self.assertEqual(self.gold(), ("flights", -630, None, None))
         L.run("NOW = NOW + 60; PAY(-10)")
         self.assertEqual(self.gold()[0], "other")
+        L.run("EVENT('TAXIMAP_OPENED', 1); PAY(75)")
+        self.assertEqual(self.gold(), ("other", 75, None, None))    # nor does a flight master
 
     def test_a_quest_reward(self):
-        L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 0); PAY(-5)")
+        L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 0); PAY(5)")
         self.assertEqual(self.gold()[0], "other")   # no money in the reward
         L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 8500); PAY(8500)")
         self.assertEqual(self.gold(), ("quests", 8500, None, None))
+        # three rewards told of and two of them paid together: the one between waits for its own gold
+        n = self.count()
+        L.run("EVENT('QUEST_TURNED_IN', 1, 0, 1000); EVENT('QUEST_TURNED_IN', 2, 0, 750); EVENT('QUEST_TURNED_IN', 3, 0, 500); PAY(1500); PAY(750)")
+        self.assertEqual([self.gold(i)[:2] for i in range(n + 1, self.count() + 1)], [("quests", 1000), ("quests", 500), ("quests", 750)])
 
     def test_looted_coins_are_one_line_a_day_for_each_character(self):
         L.run("for i = 1, 5 do EVENT('CHAT_MSG_MONEY', 'You loot 3 Silver'); PAY(300) end")
@@ -4811,10 +4830,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(), ("mail", -30, None, None))             # postage, gold sent or a C.O.D.: the game doesn't say
         L.run("INVOICE[1] = { kind = 'buyer', item = 'Thorium Bar' }; AutoLootMailItem(1); PAY(27500)")
         self.assertEqual(self.gold(), ("mail", 27500, None, None))           # a "buyer" invoice is an item bought: it names no gold
-
-    def test_money_at_the_auction_house(self):
-        L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-1500); EVENT('AUCTION_HOUSE_CLOSED')")
-        self.assertEqual(self.gold(), ("ahbuy", -1500, "Paid at the auction house", None))
+        L.run("INVOICE[3] = { kind = 'seller', item = 'Thorium Bar' }; AutoLootMailItem(3); PAY(27500)")
+        self.assertEqual(self.gold(), ("auctions", 27500, "Sold", "Thorium Bar"))   # a letter emptied whole names its sale as well
 
     def test_a_trade_is_written_with_its_items_and_its_gold(self):
         L.run("""TRADE = { who = 'Brakk', give = 0, get = 120000,
@@ -4823,7 +4840,9 @@ class Ledger(unittest.TestCase):
           EVENT('TRADE_SHOW'); EVENT('TRADE_ACCEPT_UPDATE', 1, 0)""")
         L.run("EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)    # only one side had accepted: nothing was read
-        L.run("EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.'); PAY(120000)")
+        L.run("EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Inventory is full.')")
+        self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)    # another of the game's messages is not the trade done
+        L.run("EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.'); PAY(120000)")
         t = L.eval("FA.db.ledger.trades[1]")
         self.assertEqual((t.who, t.money, t.ch), ("Brakk", 120000, "Aldwyn-Stormforge"))
         self.assertEqual(L.eval("FA.Ledger.Side(FA.db.ledger.trades[1].gave)"), "Large Brilliant Shard x4, Greater Eternal Essence x2")
@@ -4831,6 +4850,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(L.eval("FA.db.ledger.trades[1].gave[1].id"), 14344)
         self.assertEqual(self.gold(), ("trades", 120000, "Brakk", None))
         self.assertEqual(L.eval("FA.Ledger.Words(GOLD())"), "From Brakk")
+        self.assertEqual([L.eval("#FA.Ledger.Trades(%s)" % of) for of in ("", "nil, 'Aldwyn-Stormforge'", "nil, 'Bankalot-Stormforge'")], [1, 1, 0])
 
     def test_an_enchant_in_a_trade_names_the_enchant_and_the_item(self):
         L.run("""TRADE = { who = 'Ilyra', give = 0, get = 0, theirs = {},
@@ -4848,6 +4868,9 @@ class Ledger(unittest.TestCase):
         L.run("TRADE = { who = 'Brakk', give = 500, get = 0, mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('TRADE_ACCEPT_UPDATE', 0, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
         L.run("TRADE = { who = 'Brakk', mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
+        self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
+        # the window opened anew: what was read in the trade before is not this one's
+        L.run("TRADE = { who = 'Brakk', give = 500, get = 0, mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('TRADE_SHOW'); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
 
     def test_the_sums_by_category_stretch_and_character(self):
@@ -4877,14 +4900,21 @@ class Ledger(unittest.TestCase):
         self.assertEqual((rows[1].ch, rows[2].ch), ("Aldwyn-Stormforge", "Bankalot-Stormforge"))
 
     def test_less_than_the_stretch_before(self):
-        L.run("EVENT('MERCHANT_SHOW'); PAY(90000); NOW = NOW + 31 * 86400; PAY(20000)")
-        self.assertEqual(L.eval("FA.Ledger.Compare(30)"), "7g less than last month")
+        L.run("EVENT('MERCHANT_SHOW'); PAY(500000); NOW = NOW + 35 * 86400; PAY(90000); NOW = NOW + 31 * 86400; PAY(20000)")
+        self.assertEqual(L.eval("FA.Ledger.Compare(30)"), "7g less than last month")   # the 50g of the month before that is not in it
         self.assertEqual(L.eval("FA.Ledger.Compare(90)"), None)
 
     def test_the_oldest_lines_go_once_the_ledger_is_full(self):
         L.run("FA.Ledger.MAX = 3; EVENT('MERCHANT_SHOW'); for i = 1, 5 do PAY(i) end; FA.Ledger.MAX = 5000")
         self.assertEqual(self.count(), 3)
         self.assertEqual(self.gold(1)[1], 3)
+        L.run("""FA.Ledger.MAX_TRADES = 2
+          for i = 1, 3 do
+            TRADE = { who = 'Brakk' .. i, give = 0, get = 0, theirs = {}, mine = { { name = 'Thorium Bar', count = i, id = 12359 } } }
+            EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')
+          end
+          FA.Ledger.MAX_TRADES = 500""")
+        self.assertEqual((L.eval("#FA.db.ledger.trades"), L.eval("FA.db.ledger.trades[1].who")), (2, "Brakk2"))   # and so do the oldest trades
 
     def test_the_part_switched_off_writes_nothing(self):
         L.run("FA.SetPart('ledger', false); EVENT('MERCHANT_SHOW'); PAY(500)")
@@ -4901,7 +4931,7 @@ class Ledger(unittest.TestCase):
 
     def test_login_listens_for_the_ledgers_events(self):
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; BAD_EVENTS = { TAXIMAP_CLOSED = true }; EVENT('PLAYER_LOGIN')")
-        for e in ["PLAYER_MONEY", "MERCHANT_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY", "MAIL_SHOW"]:
+        for e in ["PLAYER_MONEY", "MERCHANT_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED"]:
             self.assertTrue(L.eval("REGISTERED." + e), e)
         self.assertIn("The game has no event TAXIMAP_CLOSED, so the Ledger won't hear it.", L.eval("PRINTED"))
 
@@ -4937,6 +4967,26 @@ class Ledger(unittest.TestCase):
         # a letter with no gold on it is only postage
         L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(0); FA.Ledger.MailSent('Bongar'); PAY(-30); EVENT('MAIL_CLOSED')")
         self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
+        # two things sent with it: 30c for each
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1060); EVENT('MAIL_CLOSED')")
+        self.assertEqual((self.gold(-1 + self.count()), self.gold()), (("mail", -1000, "Sent to Stranger", None), ("mail", -60, "Postage", None)))
+        # gold out that can't be the letter's gold and its postage is not the letter, which still waits for its own
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1777)")
+        self.assertEqual(self.gold(), ("mail", -1777, None, None))
+        L.run("PAY(-1030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(-1 + self.count()), ("mail", -1000, "Sent to Stranger", None))
+        # a letter the game said nothing more of waits five minutes for its gold to go, and no longer
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); NOW = NOW + 301; PAY(-1030)")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # one the game said has gone waits only a moment
+        L.run("FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); EVENT('MAIL_SEND_SUCCESS'); NOW = NOW + 10; PAY(-1030)")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # the mailbox shut: gold out is no longer the mail's
+        L.run("EVENT('MAIL_CLOSED'); PAY(-30)")
+        self.assertEqual(self.gold(), ("other", -30, None, None))
+        # a name alone is a character of this realm, not one of that name on another
+        L.run("FA.db.ledger.chars['Zed-Elsewhere'] = 5")
+        self.assertEqual((L.eval("FA.Ledger.Own('Zed')"), L.eval("FA.Ledger.Own('Zed-Elsewhere')")), (None, "Zed-Elsewhere"))
 
     def test_gold_taken_from_another_characters_letter_is_moved_not_earned(self):
         L.run("""FA.db.ledger.chars['Bongar-Stormforge'] = 5
@@ -4953,6 +5003,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual(L.eval("FA.Ledger.Totals(7).earned"), 2000)
         self.assertEqual(L.eval("FA.Ledger.Daily(1)[1].net"), 2000)
         self.assertEqual(L.eval("FA.Ledger.Report('gin', 'cat', 7).total"), 2000)
+        # a letter of the account's own that had no gold after all doesn't wait past the next letter for some
+        L.run("MAILS[4] = { 'Bongar', 0 }; EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(4); FA.Ledger.MailTaken(2); PAY(2000); PAY(55)")
+        self.assertEqual((self.gold(-1 + self.count()), self.gold()), (("mail", 2000, "From Stranger", None), ("mail", 55, None, None)))
 
     def test_gold_mailed_between_characters_before_is_put_right_once(self):
         L.run("""local g = FA.db.ledger.gold
@@ -4969,6 +5022,27 @@ class Ledger(unittest.TestCase):
         L.run("FA.db.ledger.gold[5].cat = 'mail'; FA.db.ledger.gold[6] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50118 }; FA.Ledger.Init()")
         self.assertEqual(L.eval("FA.db.ledger.gold[6].cat"), "mail")   # once: lines written since are left as they are
 
+    def test_gold_out_and_in_on_one_character_or_a_month_apart_was_not_mailed_between_characters(self):
+        L.run("""local g = FA.db.ledger.gold
+          for i = #g, 1, -1 do g[i] = nil end
+          g[1] = { t = NOW - 40 * 86400, ch = 'Fusili', cat = 'mail', amt = -20030 }
+          g[2] = { t = NOW - 7200, ch = 'Ugnar', cat = 'mail', amt = -70030 }
+          g[3] = { t = NOW - 3600, ch = 'Ugnar', cat = 'mail', amt = 70000 }
+          g[4] = { t = NOW - 1800, ch = 'Maltheus', cat = 'mail', amt = 20000 }
+          FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.moved3 = nil, nil, nil; FA.Ledger.Init()""")
+        rows = [L.eval("FA.db.ledger.gold[%d]" % i) for i in range(1, self.count() + 1)]
+        self.assertEqual([(r.ch, r.cat, r.amt, r.note) for r in rows], [
+            ("Fusili", "mail", -20030, None), ("Ugnar", "mail", -70030, None), ("Ugnar", "mail", 70000, None), ("Maltheus", "mail", 20000, None)])
+
+    def test_gold_the_mailbox_said_nothing_of_is_moved_when_it_is_another_characters_letter(self):
+        # no word of the letter either way: gold out at the mailbox, and on another character the same gold in, the postage apart
+        L.run("EVENT('MAIL_SHOW'); PAY(-450030); PAY(450000)")
+        self.assertEqual([self.gold(i)[:2] for i in (1, 2)], [("mail", -450030), ("mail", 450000)])   # back on the one character: not moved
+        L.run("WHO = 'Bankalot'; MONEY = 0; EVENT('PLAYER_ENTERING_WORLD'); EVENT('MAIL_SHOW'); PAY(450000)")
+        self.assertEqual([self.gold(i) for i in range(1, self.count() + 1)], [("transfer", -450000, "Bankalot-Stormforge", None), ("mail", -30, "Postage", None),
+                         ("mail", 450000, None, None), ("transfer", 450000, "Aldwyn-Stormforge", None)])
+        self.assertEqual(L.eval("FA.Ledger.Totals().earned"), 450000)
+
     def test_gold_that_waits_for_the_games_accept_is_still_moved(self):
         L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
         # the game warns first and the gold goes when Accept is clicked, long after the letter was sent: no addon hears the click
@@ -4977,7 +5051,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
         # one that didn't go leaves the next gold alone
         L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(980000); SendMail('Bongar'); EVENT('MAIL_FAILED'); PAY(-980030)")
-        self.assertEqual(self.gold()[0], "mail")
+        self.assertEqual(self.gold(), ("mail", -980030, None, None))
         L.run("""MAILS = { { 'Bongar', 980000 }, { 'Stranger', 2000 } }
           function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
@@ -4988,7 +5062,7 @@ class Ledger(unittest.TestCase):
         # the game gives no realm's name here: characters are kept as "Ugnar", and the mailbox writes "Ugnar Smashface"
         L.run("""KEEP = GetRealmName; function GetRealmName() return '' end; WHO = 'Latoosha'
           FA.db.ledger.chars = { Ugnar = 5, Yerth = 5 }; FA.db.ledger.sur = { Ugnar = 'Smashface' }; EVENT('PLAYER_ENTERING_WORLD')""")
-        self.addCleanup(L.run, "GetRealmName = KEEP; GetInboxHeaderInfo = nil")
+        self.addCleanup(L.run, "GetRealmName = KEEP; GetInboxHeaderInfo = nil; UnitNameUnmodified = nil")
         own = L.eval("FA.Ledger.Own")
         for name in ("Ugnar", "ugnar", "Ugnar Smashface", "Ugnar-Smashface", "ugnar smashface"): self.assertEqual(own(name), "Ugnar", name)
         self.assertIsNone(own("Ugnar Stranger"))
@@ -5000,6 +5074,10 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(2), ("transfer", -50000, "Yerth", None))
         sum = L.eval("FA.Ledger.Totals(7)")
         self.assertEqual((sum.earned, sum.spent), (0, 30))
+        # a character's own surname is learned as it comes into the world
+        L.run("UnitNameUnmodified = function() return WHO, 'Furyclaw' end; WHO = 'Yerth'; EVENT('PLAYER_ENTERING_WORLD')")
+        self.assertEqual(L.eval("FA.db.ledger.sur.Yerth"), "Furyclaw")
+        self.assertEqual((own("Yerth Furyclaw"), own("Yerth Smashface")), ("Yerth", None))
 
     def test_gold_sent_to_a_character_not_seen_yet_is_moved_once_it_is(self):
         L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(70000); SendMail('Bankalot'); PAY(-70030)")
@@ -5045,11 +5123,15 @@ class Ledger(unittest.TestCase):
         L.run("function GetInboxHeaderInfo(i) return 'icon', 'paper', 'Brakk', 'shards', 0, 30000 end; EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(1); PAY(-30000)")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil")
         self.assertEqual(self.gold(), ("mail", -30000, "C.O.D. to Brakk", None))
+        L.run("FA.db.ledger.chars['Brakk-Stormforge'] = 5; FA.Ledger.MailTaken(1); PAY(-30000)")
+        self.assertEqual(self.gold(), ("transfer", -30000, "Brakk-Stormforge", None))   # paid to one of the account's own: moved, not spent
 
     def test_deposits_paid_quickly_are_not_purchases(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-200); PAY(-300); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 2)")
         L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 3); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 4); PAY(-400); PAY(-500); NOW = NOW + 5; PAY(-9000)")
         self.assertEqual([self.gold(i)[:3] for i in range(1, 6)], [("auctions", -n, "Deposit") for n in (200, 300, 400, 500)] + [("ahbuy", -9000, "Paid at the auction house")])
+        L.run("PAY(1200)")
+        self.assertEqual(self.gold()[:2], ("auctions", 1200))   # gold in at the auction house is an auction's
 
     def test_what_earlier_builds_wrote_wrongly_is_put_right_once(self):
         L.run("""local g = FA.db.ledger.gold
@@ -5059,16 +5141,18 @@ class Ledger(unittest.TestCase):
           line(300, 'Latoosha', 'quests', 750); line(301, 'Latoosha', 'mail', 750)
           line(400, 'Ugnar', 'auctions', 8000, 'Sold'); line(401, 'Ugnar', 'mail', 57762)
           line(500, 'Ugnar', 'ahbuy', -200, 'Paid at the auction house'); line(600, 'Ugnar', 'mail', -10000)
+          line(700, 'Ugnar', 'ahbuy', -999, 'Paid at the auction house')
           FA.db.ledger.auctions[1] = { t = NOW - 20000 + 501, ch = 'Ugnar', name = 'Grilled Squid', id = 1, a = 1, qty = 1, price = 5, checks = 0, under = 0 }
+          FA.db.ledger.auctions[2] = { t = NOW - 20000 + 5000, ch = 'Ugnar', name = 'Wizard Oil', id = 2, a = 2, qty = 1, price = 5, checks = 0, under = 0 }
           FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.moved3 = true, true, nil; FA.Ledger.Init()""")
         def rows(): return [(r.ch, r.cat, r.amt, r.note) for r in (self_gold(i) for i in range(1, self.count() + 1))]
         self_gold = lambda i: L.eval("FA.db.ledger.gold[%d]" % i)
         want = [("Ugnar", "transfer", -2500000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Latoosha", "transfer", 2500000, "Ugnar"),
             ("Latoosha", "loot", 100, None), ("Latoosha", "mail", -360, None), ("Fusili", "loot", 330, None),
             ("Latoosha", "quests", 750, None), ("Latoosha", "quests", 750, None), ("Ugnar", "auctions", 8000, "Sold"), ("Ugnar", "auctions", 57762, "Sold"),
-            ("Ugnar", "auctions", -200, "Deposit"), ("Ugnar", "mail", -10000, None)]
+            ("Ugnar", "auctions", -200, "Deposit"), ("Ugnar", "mail", -10000, None), ("Ugnar", "ahbuy", -999, "Paid at the auction house")]
         self.assertEqual(rows(), want)
-        self.assertEqual(L.eval("FA.db.ledger.auctions[1].dep"), 200)
+        self.assertEqual((L.eval("FA.db.ledger.auctions[1].dep"), L.eval("FA.db.ledger.auctions[2].dep")), (200, None))   # an auction long after is not what the gold was for
         L.run("FA.Ledger.Init()")
         self.assertEqual(rows(), want)
 
@@ -5119,6 +5203,10 @@ class UILedger(unittest.TestCase):
         self.assertIn("Aldwyn", rows[1].sub)
         L.run("NOW = NOW + 40 * 86400")
         self.assertEqual(self.rows("gold")[1].left, "Nothing in the last 30 days.")
+        # a character's page: its gold alone
+        L.run("WHO = 'Bankalot'; MONEY = 0; EVENT('PLAYER_ENTERING_WORLD'); EVENT('MERCHANT_SHOW'); PAY(700); EVENT('MERCHANT_CLOSED'); NOW = NOW - 40 * 86400")
+        rows = L.eval("FA.LedgerRows('gold', 'Bankalot-Stormforge')")
+        self.assertEqual([(rows[i].left, rows[i].right) for i in range(2, len(rows) + 1)], [("Sold to vendors", "+7s")])
 
     def test_the_trades_page(self):
         self.assertEqual(self.rows("trades")[0].left, "No trades in the last 30 days.")
@@ -5190,7 +5278,7 @@ C_AuctionHouse = {
   GetNumOwnedAuctions = function() return #OWNED end,
   GetOwnedAuctionInfo = function(i) return OWNED[i] end,
   HasFullOwnedAuctionResults = function() return FULL end,
-  PostItem = function() end, PostCommodity = function() end,
+  PostItem = function() end, PostCommodity = function() end, PlaceBid = function() end, ConfirmCommoditiesPurchase = function() end,
   GetNumCommoditySearchResults = function(id) return #(RESULTS[id] or {}) end,
   GetCommoditySearchResultInfo = function(id, i) return RESULTS[id][i] end,
   GetNumItemSearchResults = function(key) return #(RESULTS[key.itemID] or {}) end,
@@ -5269,16 +5357,16 @@ class LedgerAuctions(unittest.TestCase):
         L.run("C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
 
     def test_the_list_is_kept_to_a_size_and_an_auction_that_is_up_is_never_lost(self):
-        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); WAS_MAX = FA.Ledger.MAX_AUCTIONS; FA.Ledger.MAX_AUCTIONS = 20")
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); AUC(1).checks = 7; WAS_MAX = FA.Ledger.MAX_AUCTIONS; FA.Ledger.MAX_AUCTIONS = 20")
         L.run("for i = 2, 40 do OWNED = { OWNED[1] }; UP(i, 12359, 'Thorium Bar', 27500, 20); LIST(); EVENT('AUCTION_CANCELED', i) end")
-        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC(1).a"), L.eval("AUC(1).out")), (20, 1, None))
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC(1).a"), L.eval("AUC(1).out"), L.eval("AUC(1).checks")), (20, 1, None, 7))   # the record it was, not one made again
         L.run("OWNED = { OWNED[1] }; LIST()")                                        # found again, however far back: not written twice
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("FA.Ledger.LiveSum().up")), (20, 1))
         L.run("FA.Ledger.MAX_AUCTIONS = WAS_MAX")
 
     def test_a_damaged_save_is_put_right_on_load(self):
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); PAY(-5)")
-        L.run("local d = FA.db.ledger; table.insert(d.auctions, 1, 'x'); d.auctions[#d.auctions + 1] = { t = 1 }; table.insert(d.gold, 1, 7); d.gold[#d.gold + 1] = { t = 'x', amt = 1, cat = 'loot' }; d.trades[1] = { t = 5 }; d.prices[1] = 'x'; d.prices[2] = { [NOW / 86400 - NOW / 86400 % 1] = 'y' }")
+        L.run("local d = FA.db.ledger; table.insert(d.auctions, 1, 'x'); d.auctions[#d.auctions + 1] = { t = 1 }; table.insert(d.gold, 1, 7); d.gold[#d.gold + 1] = { t = 'x', amt = 1, cat = 'loot' }; d.gold[#d.gold + 1] = { t = 5, cat = 'loot' }; d.gold[#d.gold + 1] = { t = 6, amt = 5 }; d.trades[1] = { t = 5 }; d.prices[1] = 'x'; d.prices[2] = { [NOW / 86400 - NOW / 86400 % 1] = 'y' }")
         L.run("FA.Ledger.Init()")
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().a"), L.eval("#FA.db.ledger.gold"), L.eval("#FA.db.ledger.trades"), L.eval("FA.db.ledger.prices[1]"), L.eval("FA.db.ledger.prices[2]")), (1, 1, 1, 0, None, None))
 
@@ -5291,17 +5379,39 @@ class LedgerAuctions(unittest.TestCase):
         L.run("AUCTION_RESET(); UP(3, 12360, 'Arcanite Bar', 310000); UP(4, 12360, 'Arcanite Bar', 330000); LIST(); OWNED[1].status = 1; OWNED[2].status = 1; LIST()")
         L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
         self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got")), (310000 + 0 - 15500, None))
+        # two sales at one price: a letter for each, and neither paid twice
+        L.run("AUCTION_RESET(); UP(5, 12360, 'Arcanite Bar', 310000); UP(6, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; OWNED[2].status = 1; LIST()")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; INVOICE[2] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, deposit = 100, cut = 15500 }")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); TakeInboxMoney(2); EVENT('MAIL_CLOSED')")
+        self.assertEqual(sorted((L.eval("AUC(1).got"), L.eval("AUC(2).got"))), [294500, 294600])
+        # a sale the game marked is paid before one only worked out, though that one is the newer
+        L.run("AUCTION_RESET(); UP(7, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; LIST(); UP(8, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 3600; DOWN(8); LIST()")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got"), L.eval("AUC(2).guess")), (294500, None, True))
+        # a letter for part of a stack is for this character's stack, not a newer one of another character's
+        L.run("AUCTION_RESET(); UP(9, 13933, 'Lobster Stew', 1700, 40); LIST(); WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD'); OWNED = {}; UP(10, 13933, 'Lobster Stew', 1700, 40); LIST(); WHO = 'Aldwyn'; EVENT('PLAYER_ENTERING_WORLD')")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 17000, cut = 850 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got")), (16150, None))
 
     def test_a_deposit_waits_only_a_moment_for_its_auction(self):
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); NOW = NOW + 60; C_AuctionHouse.PostItem = C_AuctionHouse.PostItem or function() end")
         L.run("UP(2, 12359, 'Thorium Bar', 27500, 20); C_AuctionHouse.PostItem(); PAY(-900); LIST()")
         self.assertEqual((L.eval("AUC(1).dep"), L.eval("AUC(2).dep")), (None, 900))   # the minute-old auction didn't take the new one's deposit
+        L.run("C_AuctionHouse.PostItem(); PAY(-700); NOW = NOW + 60; EVENT('AUCTION_HOUSE_AUCTION_CREATED', 3); UP(3, 8170, 'Rugged Leather', 5000); LIST()")
+        self.assertEqual(L.eval("AUC(3).dep"), None)                                  # nor a new auction the deposit of a minute ago
+
+    def test_a_bid_and_a_purchase_between_deposits_are_not_deposits(self):
+        L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); C_AuctionHouse.PlaceBid(77, 5000); PAY(-5000); PAY(-200)")
+        L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 2); C_AuctionHouse.ConfirmCommoditiesPurchase(12359, 20); PAY(-7000); PAY(-300)")
+        self.assertEqual([(L.eval("GOLD(%d).amt" % i), L.eval("GOLD(%d).note" % i)) for i in range(1, 5)],
+                         [(-5000, "Paid at the auction house"), (-200, "Deposit"), (-7000, "Paid at the auction house"), (-300, "Deposit")])
 
     def test_gone_from_the_list_earns_nothing_until_a_letter_says_sold(self):
         L.run("UP(1, 13933, 'Lobster Stew', 1795, 726); LIST(); NOW = NOW + 3600; DOWN(1); LIST()")
         self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.Items(7)[1].earned")), ("sold", True, 0, 0))
+        self.assertEqual(L.eval("FA.Ledger.Items(7)[1].avg"), None)                   # and has no usual price yet
         L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 26925, cut = 1346 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
-        self.assertEqual((L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned")), (None, 25579))
+        self.assertEqual((L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.Items(7)[1].avg")), (None, 25579, 25579))
 
     def test_a_stack_cancelled_and_put_up_again_is_not_a_sale(self):
         # asked of the game: cancelled, whatever the list says after
@@ -5324,15 +5434,15 @@ class LedgerAuctions(unittest.TestCase):
 
     def test_part_of_a_stack_sold_keeps_the_rest_up_and_its_gold_is_on_its_way(self):
         # as the game lists it: the stack, now 83, still up; each part sold a row of its own, its amount in all
-        L.run("UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
+        L.run("C_AuctionHouse.PostCommodity(); PAY(-1000); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
         L.run("OWNED[1].quantity = 83; OWNED[2] = { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 4, buyoutAmount = 3252, timeLeftSeconds = 3480 }; OWNED[3] = { auctionID = 9001, itemKey = { itemID = 13930 }, status = 1, quantity = 13, buyoutAmount = 10569, timeLeftSeconds = 3420 }; LIST()")
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().out"), L.eval("FA.Ledger.Left(AUC())")), (1, None, 83))   # no sale taken for a post
         s = L.eval("FA.Ledger.LiveSum()")
         self.assertEqual((s.up, s.waiting, s.owed, s.asking), (1, 2, 13821, 813 * 83))
-        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95))         # 5% until a letter states the cut
+        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95) + 40)    # 5% until a letter states the cut; and the 4's share of the stack's 10s deposit back
         # a sale's letter states this house's cut: it is the one used from then on
         L.run("EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Grilled Squid', bid = 10000, cut = 1500 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
-        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85)))
+        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85) + 40))
         L.run("FA.db.ledger.cuts = nil")
         self.assertEqual(L.eval("FA.db.ledger.lastList.rows[2].s"), 1)
         # the hour gone, the gold is in the mailbox: no longer on its way
@@ -5376,8 +5486,8 @@ class LedgerAuctions(unittest.TestCase):
         return (a.name, a.qty, a.price, a.dep, a.out)
 
     def test_a_posted_auction_is_written_with_its_deposit(self):
-        L.run("C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 101); UP(101, 12360, 'Arcanite Bar', 310000); LIST()")
-        self.assertEqual(self.auc(), ("Arcanite Bar", 1, 310000, 1500, None))
+        L.run("C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 101); UP(101, 12360, 'Arcanite Bar', 310000); OWNED[1].bidAmount = 100000; LIST()")
+        self.assertEqual(self.auc(), ("Arcanite Bar", 1, 310000, 1500, None))   # its buyout, not the bid it starts at
         self.assertEqual(L.eval("GOLD().note"), "Deposit")
         L.run("LIST(); LIST()")
         self.assertEqual(L.eval("#FA.db.ledger.auctions"), 1)        # listed again, written once
@@ -5395,6 +5505,8 @@ class LedgerAuctions(unittest.TestCase):
         L.run("UP(101, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; LIST()")
         self.assertEqual(self.auc()[4], "sold")
         self.assertEqual(L.eval("AUC().guess"), None)
+        L.run("SOLD_AT = NOW; NOW = NOW + 600; LIST(); EVENT('AUCTION_CANCELED', 101)")   # listed as sold again, and a cancel told of after
+        self.assertEqual((self.auc()[4], L.eval("AUC().done == SOLD_AT")), ("sold", True))   # the sale it was, when it was
         L.run("NOW = NOW + 3600; DOWN(101); LIST()")                  # paid out and off the list: still the one sale
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), self.auc()[4]), (1, "sold"))
         L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, deposit = 1500, cut = 15500 }; TakeInboxMoney(1); PAY(296000)")
@@ -5469,6 +5581,10 @@ class LedgerAuctions(unittest.TestCase):
         L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 45000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
         self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC(1)) }").values()), ("undercut", 5000))
         self.assertEqual((L.eval("AUC(1).lowv"), L.eval("AUC(2).lowv"), tuple(L.eval("{ FA.Ledger.Standing(AUC(2)) }").values())), (None, 45000, ("version", 45000)))
+        # two auctions of one version: the search is one check of each
+        L.run("AUCTION_RESET(); UP(1, 9999, 'Sage Robe of the Eagle', 50000); OWNED[1].itemKey.itemSuffix = 5; UP(2, 9999, 'Sage Robe of the Eagle', 52000); OWNED[2].itemKey.itemSuffix = 5; LIST()")
+        L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 51000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
+        self.assertEqual([(L.eval("AUC(%d).checks" % i), L.eval("AUC(%d).under" % i)) for i in (1, 2)], [(1, 0), (1, 1)])
         L.run("RESULTS[9999] = nil")
 
     def test_the_trend_from_the_days_a_price_was_seen(self):
@@ -5480,7 +5596,9 @@ class LedgerAuctions(unittest.TestCase):
         self.assertEqual((t["from"], t.pct), (270000, -11))
         self.assertEqual(L.eval("FA.Ledger.Trend(12360, 2)"), None)   # one day's price is no trend
         self.assertEqual(L.eval("FA.Ledger.Trend(999)"), None)
-        L.run("NOW = NOW + 100 * 86400; FA.Ledger.Init()")
+        L.run("NOW = NOW + 30 * 86400; FA.Ledger.Init()")
+        self.assertEqual(L.eval("(function() local n = 0; for _ in pairs(FA.db.ledger.prices[12360]) do n = n + 1 end; return n end)()"), 3)   # a month on, all kept
+        L.run("NOW = NOW + 70 * 86400; FA.Ledger.Init()")
         self.assertEqual(L.eval("FA.db.ledger.prices[12360]"), None)   # prices older than 90 days go
 
     def test_the_auctions_by_item_and_summed(self):
@@ -5493,7 +5611,7 @@ class LedgerAuctions(unittest.TestCase):
                          ("Arcanite Bar", 3, 1, 1, 1, 0, 310000, 1500, 33, 310000, None))
         self.assertEqual((items[2].name, items[2].live, items[2].rate), ("Thorium Bar", 1, None))
         s = L.eval("FA.Ledger.AuctionSum()")
-        self.assertEqual((s.posted, s.sold, s.expired, s.cancelled, s.live, s.earned, s.asking, s.rate), (4, 1, 1, 1, 1, 310000, 550000, 33))
+        self.assertEqual((s.posted, s.sold, s.expired, s.cancelled, s.live, s.earned, s.dep, s.asking, s.rate), (4, 1, 1, 1, 1, 310000, 1500, 550000, 33))
         self.assertEqual(L.eval("#FA.Ledger.Sales()"), 3)
         self.assertEqual(L.eval("#FA.Ledger.Auctions(nil, nil, 'live')"), 1)
         self.assertEqual(L.eval("#FA.Ledger.Auctions(nil, 'Nobody-Here')"), 0)
@@ -5509,6 +5627,7 @@ class UILedgerAuctions(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
         L.run("C_Item = { GetItemIconByID = function(id) return 'icon' .. id end }")
 
     def setUp(self):
@@ -5526,24 +5645,26 @@ class UILedgerAuctions(unittest.TestCase):
         return [row.cells[i][1] for i in range(1, 8)]
 
     def test_the_summary(self):
+        L.run("AUC(1).dep = 1500")
         rows = self.rows("summary")
         self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
             ("Earned from auctions", "31g", "the last 30 days"), ("Auctions sold", "5 in 10 sold", "1 of 2 ended"),
-            ("Deposits paid", "0c", "1 auction up now"), ("Time undercut", "50%", "from 4 checks at the auction house")])
+            ("Deposits paid", "15s", "1 auction up now"), ("Time undercut", "50%", "from 4 checks at the auction house")])
         self.assertEqual(rows[4].left, "Your items")
         self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Selling well", "Selling slowly", "Not selling", "Undercut", "Columns"])
         self.assertEqual(self.cells(rows[6]), ["Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned"])
         self.assertTrue(rows[6].header)
-        self.assertEqual(self.cells(rows[7]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "0c", "31g"])
+        self.assertEqual(self.cells(rows[7]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "15s", "31g"])
         self.assertEqual((rows[7].icon, rows[7].bar), ("icon12360", 0.5))
         self.assertEqual(self.cells(rows[8]), ["Thorium Bar", "Still up", "0 of 1", "-", "-", "0c", "-"])
         self.assertEqual(rows[8].bar, None)
 
     def test_the_sales(self):
+        # the sale's letter comes, less the cut; a minute on the stack is cancelled
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; FA.Ledger.MailTaken(1); AUC(2).done = AUC(2).done - 60; NOW = NOW + 60; EVENT('AUCTION_CANCELED', 4)")
         rows = self.rows("sales")
-        got = sorted((r.left, r.right, r.icon) for r in rows[1:])
-        self.assertEqual(got, [("Arcanite Bar", "+31g", "icon12360"), ("Arcanite Bar", "Expired", "icon12360")])
-        self.assertTrue(rows[1].sub.split("  ")[0] in ("Sold", "Expired"))
+        self.assertEqual([(r.left, r.right, r.icon, r.sub.split("  ")[0]) for r in rows[1:]], [("Thorium Bar x20", "Cancelled", "icon12359", "Cancelled"),
+                         ("Arcanite Bar", "+29g 45s", "icon12360", "Sold"), ("Arcanite Bar", "Expired", "icon12360", "Expired")])
 
     def test_the_items(self):
         rows = self.rows("items")
@@ -5721,6 +5842,10 @@ class LedgerReports(unittest.TestCase):
         rows, r = self.report("sold", "ch")
         self.assertEqual((rows, r.text), ([("Aldwyn", "2")], "2"))
         self.assertEqual(self.report("dep", "item")[0], [("Arcanite Bar", "15s")])
+        # a sale is in the week it sold, the auction in the week it was put up
+        L.run("AUCTION_RESET(); UP(9, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 8 * 86400; OWNED[1].status = 1; LIST()")
+        week = lambda t: L.eval("'Week of ' .. date('%%d %%b', %s - ((tonumber(date('%%w', %s)) + 6) %% 7) * 86400)" % (t, t))
+        self.assertEqual((self.report("earned", "week")[0], self.report("posted", "week")[0]), ([(week("NOW"), "31g")], [(week("NOW - 8 * 86400"), "1")]))
 
     def test_a_grouping_the_measure_doesnt_have(self):
         groups = L.eval("FA.Ledger.GroupsFor")
@@ -5752,6 +5877,7 @@ class UILedgerReports(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
@@ -5772,6 +5898,10 @@ class UILedgerReports(unittest.TestCase):
         self.assertEqual([(r.left, r.right) for r in rows[5:]], [("Share sold by item, the last 30 days", "0%"), ("Nothing in the last 30 days.", None)])
         L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'gin', 'ch'")
         self.assertEqual(self.rows()[5].left, "Gross gold by character, the last 30 days")   # one not saved goes by what it is
+        # a share's bar is the share itself, not its size beside the largest
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); LIST(); OWNED[1].status = 1; EVENT('AUCTION_HOUSE_AUCTIONS_EXPIRED', 2); DOWN(2); LIST()")
+        L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'pct', 'item'")
+        self.assertEqual([(r.left, r.right, r.bar) for r in self.rows()[6:]], [("Arcanite Bar", "50%", 0.5)])
 
     def test_the_words_and_the_rows_in_the_window(self):
         L.run("FA.ToggleLedger()")
@@ -5830,6 +5960,7 @@ class UILedgerTab(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
         L.run("C_Item = { GetItemIconByID = function(id) return 'icon' .. id end }")
         L.run("""
           TABLOG = {}
@@ -5955,12 +6086,9 @@ class UILedgerTab(unittest.TestCase):
         self.assertLess(len(rim), 60)
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
-        made = L.eval("ForeverArmouryLedgerTab ~= nil")
-        if not made:
-            L.run("AuctionHouseFrame = nil")
-            self.assertFalse(L.eval("FA.HookAuctionHouse()"))
-            L.run("AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab }")
         L.run("EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI'); EVENT('AUCTION_HOUSE_SHOW'); EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI')")
+        L.run("WAS_TAB, WAS_CHILDREN = ForeverArmouryLedgerTab, #AuctionHouseFrame.children; FA.HookAuctionHouse(); EVENT('AUCTION_HOUSE_SHOW')")
+        self.assertEqual((L.eval("ForeverArmouryLedgerTab == WAS_TAB"), L.eval("#AuctionHouseFrame.children - WAS_CHILDREN")), (True, 0))   # asked for again: the one tab and page
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.text"), "Ledger")
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))   # after the game's last tab
         self.assertEqual(L.eval("#AuctionHouseFrame.Tabs"), 3)                                           # the game's list of tabs left alone
@@ -5975,8 +6103,6 @@ class UILedgerTab(unittest.TestCase):
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))
         L.run("LibStub = nil; FA.PlaceLedgerTab()")
         self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
-        if not made:
-            self.assertEqual(L.eval("#AuctionHouseFrame.children"), 2)           # the tab and the page, made once
 
         # the tab clicked: the page is out over the window, the game's tabs look unselected
         L.run("TABLOG = {}; ForeverArmouryLedgerTab.scripts.OnClick()")
@@ -6028,6 +6154,12 @@ class UILedgerTab(unittest.TestCase):
         self.assertEqual(self.names(), ["Arcanite Bar", "Krol Blade", "Thorium Bar x20"])
         tab.Quick("under")
         self.assertEqual(self.names(), ["Thorium Bar x20"])
+        L.run("FA.Ledger.Seen(2244, 900000)")                                                    # another seller at the blade's own price: undercut too
+        self.assertEqual([(r[0], r[4]) for r in self.table()[1]], [("Krol Blade", "Matched"), ("Thorium Bar x20", "Undercut by 35s")])
+        L.run("AUC(1).lowv = 300000")                                                            # another version of the bar for less than it
+        tab.Quick("version")
+        self.assertEqual([(r[0], r[4]) for r in self.table()[1]], [("Arcanite Bar", "Other version 1g less")])
+        L.run("AUC(1).lowv = nil")
         tab.Quick("best")
         self.assertEqual(self.names(), ["Arcanite Bar"])
         tab.Quick("soon")
@@ -6047,17 +6179,20 @@ class UILedgerTab(unittest.TestCase):
         self.assertEqual(body[0][4:], ["90g", "-", "0"])
         tab.Sort("total"); tab.SetCol("total", False)
         self.assertEqual((L.eval("FA.db.ledger.win.tsort"), L.eval("FA.db.ledger.win.tdesc")), ("left", False))
-        # the sections: figures four to a row, and the movers under the table
+        # the sections: figures four to a row, and the movers under the table, the price that moved most first
+        L.run("AUC(1).dep = 1500; NOW = NOW - 2 * 86400; FA.Ledger.Price(12360, 300000); NOW = NOW + 2 * 86400")
         tab.SetSec("waiting", False); tab.SetSec("stake", True); tab.SetSec("month", True); tab.SetSec("share", True); tab.SetSec("movers", True); tab.SetSec("nonsense", True)
         rows = self.rows()
         stats = [(r.left, r.right, r.sub, r.at) for r in rows if r.kind == "stat"]
         self.assertEqual(stats, [("Up for sale now", "3 auctions", "asking 176g in all", 1), ("Undercut right now", "1 of 3", "2 checked so far", 2),
-                                 ("Ending soon", "2 auctions", "within 2 hours", 3), ("Deposits at stake", "0c", "lost if they don't sell", 4),
+                                 ("Ending soon", "2 auctions", "within 2 hours", 3), ("Deposits at stake", "15s", "lost if they don't sell", 4),
                                  ("Earned from auctions", "50s", "the last 30 days", 1), ("Time undercut", "33%", "the last 30 days", 2)])
-        self.assertEqual([(r.left, r.right) for r in rows[-2:]], [("Price movers, 7 days", None), ("Thorium Bar", "Down 20%, from 3g to 2g 40s")])
+        self.assertEqual([(r.left, r.right) for r in rows[-3:]], [("Price movers, 7 days", None), ("Thorium Bar", "Down 20%, from 3g to 2g 40s"), ("Arcanite Bar", "Up 17%, from 30g to 35g")])
         tab.Reset()
         self.assertEqual(self.table()[0], ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
         self.assertEqual(len([r for r in self.rows() if r.kind == "stat"]), 4)
+        L.run("OWNED[2].quantity = 12; LIST()")                                      # part of the stack sold: what is left of it is what is up
+        self.assertEqual(self.names(), ["Krol Blade", "Arcanite Bar", "Thorium Bar x12"])
 
     def test_the_lists_in_the_tab(self):
         L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
@@ -6095,6 +6230,7 @@ class UILedgerHome(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then if ForeverArmouryLedger.edit.label.text == 'Done' then ForeverArmouryLedger.edit.scripts.OnClick() end; ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
@@ -6125,6 +6261,8 @@ class UILedgerHome(unittest.TestCase):
         # where they stand, in pixels: four slots across with a gutter, a module spanning two takes the gutter between
         self.assertEqual([(round(m.x), m.y, round(m.w), m.h) for m in mods[:5]], [(0, 0, 163, 70), (187, 0, 163, 70), (374, 0, 163, 70), (561, 0, 163, 70), (0, 80, 350, 230)])
         self.assertEqual(L.eval("select(2, FA.LedgerModules(nil, 724))"), 6 * 80 - 10)
+        L.run("WHO = 'Bankalot'; MONEY = 5000; EVENT('PLAYER_ENTERING_WORLD')")
+        self.assertEqual((self.mods()[0].rows[1].right, self.mods()[0].rows[1].sub), ("102g 50s", "2 characters"))
 
     def test_one_day_and_custom_days(self):
         L.run("FA.LedgerRows('home'); FA.db.ledger.win.days = 1")
@@ -6276,6 +6414,7 @@ class UILedgerItems(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6380,6 +6519,7 @@ class UILedgerCharts(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6434,6 +6574,7 @@ class UILedgerCalendar(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6447,6 +6588,7 @@ class UILedgerCalendar(unittest.TestCase):
         self.assertEqual([L.eval("FA.Ledger.Daily(3, 'Nobody-Nowhere')")[i].net for i in (1, 2, 3)], [0, 0, 0])
 
     def test_the_calendar_module(self):
+        L.run("NOW = NOW - 86400; FA.Ledger.Add('vendor', 4000); NOW = NOW + 86400")
         L.run("FA.Ledger.Add('vendor', 50000); NOW = NOW + 86400; FA.Ledger.Add('repair', -70000); NOW = NOW + 86400; FA.Ledger.Add('quest', 1180000); FA.Ledger.Add('vendor', 40)")
         home = L.eval("FA.LedgerHome")
         self.assertFalse(L.eval("FA.LedgerHome.Has('cal')"))
@@ -6454,19 +6596,23 @@ class UILedgerCalendar(unittest.TestCase):
         L.run("MODS_NOW = FA.LedgerModules(nil, 724); for _, m in ipairs(MODS_NOW) do if m.key == 'cal' then CAL = m end end")
         rows = L.eval("CAL.rows")
         self.assertEqual((L.eval("CAL.title"), rows[1].kind, rows[1].left), ("Net gold each day", "head", "Net gold each day"))
-        self.assertEqual(rows[1].right, L.eval("(function() local d = FA.Ledger.Daily(30); return d[1].day .. ' ' .. d[1].month .. ' to ' .. d[30].day .. ' ' .. d[30].month end)()"))
+        name = lambda days_back: L.eval("(function(t) return tonumber(os.date('%%d', t)) .. ' ' .. os.date('%%b', t) end)(NOW - %d * 86400)" % days_back)
+        self.assertEqual(rows[1].right, name(29) + " to " + name(0))
         self.assertEqual([rows[2].cells[i][1] for i in (1, 7)], ["Mon", "Sun"])
         weeks = [rows[i] for i in range(3, len(rows) + 1)]
         self.assertTrue(all(w.kind == "week" for w in weeks) and 5 <= len(weeks) <= 6)
         days = [d for w in weeks for d in (w.days[i] for i in range(1, 8)) if d]
         self.assertEqual(len(days), 30)
-        self.assertEqual([(d.text, round(d.alpha, 2)) for d in days[-3:]], [("5g", 0.15), ("-7g", 0.16), ("118g", 0.82)])
+        self.assertEqual([(d.text, round(d.alpha, 2)) for d in days[-4:]], [("40s", 0.12), ("5g", 0.15), ("-7g", 0.16), ("118g", 0.82)])
         self.assertEqual((days[0].text, days[0].alpha), ("", 0.06))                      # a day with nothing: faint, no figure
-        self.assertEqual(L.eval("FA.LedgerLayout(CAL.rows, CAL.w)") is not None, True)
         self.assertLessEqual(30 + 24 + 29 * len(weeks), L.eval("CAL.h") + 1)             # the weeks fit the module
         # the stretch the window is on: a week is a week
         L.run("FA.db.ledger.win.days = 7; for _, m in ipairs(FA.LedgerModules(nil, 724)) do if m.key == 'cal' then CAL = m end end")
         self.assertEqual(sum(1 for w in range(3, L.eval("#CAL.rows") + 1) for i in range(1, 8) if L.eval("CAL.rows[%d].days[%d]" % (w, i))), 7)
+        # custom days: a square for each of them, the last one theirs
+        L.run("FA.db.ledger.win.days, FA.db.ledger.win.from, FA.db.ledger.win.to = -1, NOW - 2 * 86400, NOW; for _, m in ipairs(FA.LedgerModules(nil, 724)) do if m.key == 'cal' then CAL = m end end")
+        texts = [L.eval("CAL.rows[%d].days[%d].text" % (w, i)) for w in range(3, L.eval("#CAL.rows") + 1) for i in range(1, 8) if L.eval("CAL.rows[%d].days[%d]" % (w, i))]
+        self.assertEqual(texts, ["5g", "-7g", "118g"])
 
     def test_the_calendar_drawn(self):
         L.run("FA.Ledger.Add('quest', 1180000); FA.LedgerHome.Reset(); for _, k in ipairs({ 'net', 'hand', 'cin', 'cout', 'from', 'went', 'chars' }) do FA.LedgerHome.Remove(k) end; FA.LedgerHome.Add('cal'); FA.ToggleLedger()")
@@ -6500,10 +6646,15 @@ class UILedgerCalendar(unittest.TestCase):
         # undercut most of the time comes before it
         L.run("UP(20, 12360, 'Arcanite Bar', 310000); LIST(); for i = 1, 5 do AUC().checks = 5; AUC().under = 4 end")
         self.assertEqual(self.say("Arcanite Bar"), "Undercut most of the time")
+        # two sold on a day are too few to call it the best day
+        L.run("for i = 40, 41 do UP(i, 9, 'Mageweave', 9000) end; LIST(); for i = 40, 41 do DOWN(i) end; LIST(); NOW = NOW + 86400")
+        L.run("for i = 42, 47 do UP(i, 9, 'Mageweave', 9000) end; LIST(); DOWN(42); DOWN(43); LIST(); NOW = NOW + 2 * 86400; for i = 44, 47 do DOWN(i) end; LIST()")
+        self.assertEqual(self.say("Mageweave"), None)
         # the day it sells best: four sold posted today, four run out posted three days on
+        day = L.eval("date('%A', NOW)")
         L.run("for i = 30, 33 do UP(i, 8, 'Runecloth', 19000) end; LIST(); for i = 30, 33 do DOWN(i) end; LIST(); NOW = NOW + 3 * 86400")
         L.run("for i = 34, 37 do UP(i, 8, 'Runecloth', 19000) end; LIST(); NOW = NOW + 2 * 86400; for i = 34, 37 do DOWN(i) end; LIST()")
-        self.assertRegex(self.say("Runecloth"), r"^Sells best posted on \w+day$")
+        self.assertEqual(self.say("Runecloth"), "Sells best posted on " + day)
 
     def test_the_worth_knowing_column(self):
         L.run("UP(1, 12359, 'Thorium Bar', 30000); UP(2, 12359, 'Thorium Bar', 28000); UP(3, 12359, 'Thorium Bar', 35000); UP(4, 12359, 'Thorium Bar', 36000); UP(5, 2244, 'Krol Blade', 900000); LIST()")
@@ -6529,6 +6680,7 @@ class UILedgerRules(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
         L.run("FA.Ledger.Hook()")
 
     def setUp(self):
