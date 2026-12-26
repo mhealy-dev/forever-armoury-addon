@@ -1743,7 +1743,7 @@ function FA.LedgerTabRows()
     for _, rec in ipairs(live) do
       if TREND[rec] and TREND[rec].pct ~= 0 and not had[rec.id] then had[rec.id] = true; moved[#moved + 1] = rec end
     end
-    table.sort(moved, function(x, y) return math.abs(x.trend.pct) > math.abs(y.trend.pct) end)
+    table.sort(moved, function(x, y) return math.abs(TREND[x].pct) > math.abs(TREND[y].pct) end)
     if #moved == 0 then rows[#rows + 1] = { kind = "note", left = "No price of yours has moved." } end
     for i = 1, math.min(#moved, 6) do
       local rec = moved[i]
