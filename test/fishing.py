@@ -55,6 +55,9 @@ check(allSaid():find("fishing gear on: Arcanite Fishing Pole, Lucky Fishing Hat,
 slash("gear list"); check(allSaid():find("gloves you wear: Embersilk Mitts of the Elder, Fishing +2", 1, true), "/faf gear list")
 slash("gear"); swapEvents()            -- already on: nothing changes, nothing forgotten
 check(inv[16] == 900 and DB.worn and DB.worn[16] == 100, "a second /faf gear changes nothing")
+slash("gloves 903"); swapEvents()      -- another fishing pair over the first: what is remembered is still your own
+check(inv[10] == 903, "the pair that was named is on: " .. tostring(inv[10]))
+check(DB.worn[10] == 300, "your own gloves are the ones remembered: " .. tostring(DB.worn[10]))
 slash("gear back"); swapEvents()
 check(inv[16] == 100 and inv[1] == 200 and inv[10] == 300, "own gear back: " .. tostring(inv[16]) .. " " .. tostring(inv[1]) .. " " .. tostring(inv[10]))
 check(DB.worn == nil, "nothing left to put back")
@@ -89,13 +92,14 @@ check(equipErrors == 0, "the off hand was not tried while the pole was on")
 check(DB.worn == nil, "worn list cleared")
 ''',
 
-"named gloves win, and gloves off leaves them": r'''
+"the enchanted gloves go on with the pole, and gloves off leaves yours on": r'''
 inv[16], inv[10] = 900, 300
 bags[0][1], bags[0][2] = 902, 903
 ''' + START + r'''
 check(inv[10] == 902, "the enchanted pair went on by itself at login")
-slash("gear back"); advance(1)
-check(inv[10] == 902 or inv[10] == 300, "state sane")
+slash("gloves off"); equipFromBag(300, 10); advance(1)      -- your own pair back on by hand
+slash("gear"); swapEvents()
+check(inv[10] == 300, "gloves off: yours stay on: " .. tostring(inv[10]))
 ''',
 
 "named gloves: the pair you name goes on whatever it adds": r'''
@@ -104,8 +108,6 @@ bags[0][1], bags[0][2] = 902, 903
 ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", gloves = 903 } }
 ''' + START + r'''
 check(inv[10] == 903, "named pair on: " .. tostring(inv[10]))
-slash("gloves off")
-check(DB.gloves == "off", "gloves off")
 ''',
 
 "in a fight nothing is changed, and it is done after": r'''
@@ -116,6 +118,8 @@ combat = true; fire("PLAYER_REGEN_DISABLED")
 instantEquip = true; equipFromBag(900, 16); instantEquip = false; advance(1.5)
 fire("UNIT_AURA", "player"); advance(1.5)
 check(inv[1] == 200, "the hat waits for the fight to end")
+check(binding == nil and blocked == 0, "no key is bound in a fight: " .. tostring(binding) .. ", " .. blocked .. " refused")
+slash("key G"); check(DB.key == "F", "nor is the key changed in one: " .. DB.key)
 combat = false; fire("PLAYER_REGEN_ENABLED"); advance(3)
 check(inv[1] == 901, "hat on after the fight")
 ''',
@@ -131,28 +135,45 @@ check(inv[16] == 100, "nothing was swapped")
 check(DB.worn == nil, "nothing remembered for a swap that didn't happen")
 advance(3)
 check(allSaid():find("didn't go on: Arcanite Fishing Pole", 1, true), "what didn't go on is named")
+-- the same on the way back: what couldn't go back on is still remembered, for the next time
+cursor = nil; slash("gear"); swapEvents()
+check(inv[16] == 900 and DB.worn[16] == 100, "the pole on, the staff remembered")
+cursor = { 0, 3 }; slash("gear back"); swapEvents()
+check(inv[16] == 900 and DB.worn and DB.worn[16] == 100, "a staff that couldn't go back is not forgotten")
+cursor = nil; slash("gear back"); swapEvents()
+check(inv[16] == 100 and DB.worn == nil, "and goes back the next time")
 ''',
 
-"lure, food, wait, cast, bobber": r'''
+"food, wait, lure, cast, bobber": r'''
 inv[16] = 900
 bags[0][1], bags[0][2] = 6532, 13930
 ''' + START + r'''
-check(binding == "ForeverArmouryFishingLure", "first the lure: " .. tostring(binding))
-press("ForeverArmouryFishingLure"); lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
-check(binding == "ForeverArmouryFishingFood", "then the food: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingFood", "first the food, though the pole has no lure: " .. tostring(binding))
+check(boundKey == "F", "on the key that was chosen: " .. tostring(boundKey))
+check(ForeverArmouryFishingFood.macrotext == "/use item:13930", "the food in the bags: " .. tostring(ForeverArmouryFishingFood.macrotext))
 press("ForeverArmouryFishingFood"); advance(0.3)
-check(binding == "ForeverArmouryFishingWait", "the key waits while eating: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingWait", "the key waits while eating, and puts no lure on: " .. tostring(binding))
 -- the eating buff under a name the addon doesn't know: the meal still gets its 10 seconds
 buffList = { { name = "Refreshment", expires = 0 } }; fire("UNIT_AURA", "player"); advance(6)
 check(binding == "ForeverArmouryFishingWait", "still waiting at 6 seconds without a known eating buff: " .. tostring(binding))
 buffList = { { name = "Well Fed", expires = GetTime() + 900, tip = "Fishing skill increased by 18." } }; fire("UNIT_AURA", "player"); advance(1.2)
-check(binding == "ForeverArmouryFishingCast", "Well Fed frees the key to cast: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingLure", "Well Fed frees the key, then the lure: " .. tostring(binding))
+check(ForeverArmouryFishingLure.macrotext == "/use item:6532\n/use 16", "the lure in the bags, on the pole: " .. tostring(ForeverArmouryFishingLure.macrotext))
+press("ForeverArmouryFishingLure"); lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingCast", "fed and with a lure on: cast: " .. tostring(binding))
+-- another spell of yours that is channelled is no cast of the line
+fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 5143); advance(0.5)
+check(DB.session.casts == 0 and binding == "ForeverArmouryFishingCast", "another channelled spell is not a cast: " .. DB.session.casts)
+fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 5143)
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
-check(binding == "INTERACTTARGET", "line out: the bobber")
+check(binding == "INTERACTTARGET" and boundKey == "F", "line out: the bobber, on the same key")
 check(cvars.SoftTargetInteract == "3" and cvars.SoftTargetInteractRange == "30", "soft target on")
 check(DB.session.casts == 1 and DB.session.state == "running", "the cast is counted")
-loot = { { 6358, 2 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}
-check(DB.session.catches == 1 and DB.session.fish["Oily Blackmouth"].n == 2, "the catch is counted")
+fire("PLAYER_EQUIPMENT_CHANGED", 1); advance(0.5)      -- the key is looked at again with the line out: your settings stay the ones kept
+check(DB.savedCVars.SoftTargetInteract == "0" and DB.savedCVars.SoftTargetInteractRange == "10.000000", "yours are still the ones kept: " .. tostring(DB.savedCVars.SoftTargetInteract))
+loot = { { 6358, 2 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_READY"); fire("LOOT_CLOSED"); loot = {}      -- the game says it twice
+check(DB.session.catches == 1 and DB.session.fish["Oily Blackmouth"].n == 2 and DB.session.total == 2, "the catch is counted, once: " .. DB.session.fish["Oily Blackmouth"].n)
+check(looted == 1, "and looted for you: " .. looted)
 channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(0.5)
 check(binding == "ForeverArmouryFishingCast", "line in: cast")
 check(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "10.000000" and DB.savedCVars == nil, "soft target back as it was")
@@ -214,6 +235,11 @@ function GetLootSourceInfo() return "Item-0-1" end
 C_Container.UseContainerItem(0, 2); loot = { { 7971, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
 check(DB.session.fish["Black Pearl"].n == 1, "a clam not caught this session is not counted")
 slash("add 2 Black Pearl"); check(DB.session.fish["Black Pearl"].n == 3, "/faf add")
+slash("add -3 Black Pearl"); check(DB.session.fish["Black Pearl"] == nil, "taken away to none: the kind is off the session")
+slash("loot off"); looted = 0
+function GetLootSourceInfo() return "GameObject-0-1" end
+fishingLoot = true; loot = { { 6358, 1 } }; fire("LOOT_READY"); fire("LOOT_CLOSED")
+check(DB.session.catches == 3 and looted == 0, "loot off: counted, and left for you to take: " .. looted)
 DB.session.fish["Odd"] = { n = 1 }      -- a catch kept without a link
 advance(2)
 ''',
@@ -241,15 +267,19 @@ buffList = { { name = "Well Fed", expires = 1e9 } }
 check(binding == "ForeverArmouryFishingCast", "on: the key casts")
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
 check(cvars.SoftTargetInteract == "3", "line out: soft target on")
+check(cvars.Sound_EnableMusic == "0" and DB.savedSound, "and the splash, with the pole")
 slash("off"); advance(2)
 check(binding == nil, "off: the key is free")
 check(cvars.SoftTargetInteract == "0" and DB.savedCVars == nil, "off: the game's settings are back")
+check(cvars.Sound_EnableMusic == "1" and cvars.Sound_EnableAmbience == "1" and cvars.Sound_EnableSoundWhenGameIsInBG == "0" and DB.savedSound == nil, "off: your sound too")
 check(not ForeverArmouryFishingWindow:IsShown(), "off: the window is away")
 check(not hears("UNIT_AURA") and not hears("PLAYER_EQUIPMENT_CHANGED"), "off: no event is heard")
 local casts = DB.session.casts
 channel = nil
 fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); fire("UNIT_AURA", "player"); advance(2)
 check(DB.session.casts == casts and binding == nil, "off: a cast is not counted and nothing is bound")
+UIErrorsFrame:AddMessage("Your fish got away!")
+check(DB.session.away == 0 and DB.log[#DB.log].away == 0, "off: nor a fish that got away")
 check(DB.session.state ~= "running", "off: the clock is stopped")
 slash("on"); advance(2)
 check(binding == "ForeverArmouryFishingCast", "on again: the key casts")
@@ -263,7 +293,7 @@ ForeverArmouryDB = { parts = { fishing = true } }
 check(binding == nil, "nothing is bound without a key")
 check(shown("No key yet"), "the window says so")
 slash("key g"); advance(0.5)
-check(binding ~= nil and DB.key == "G", "a key chosen is bound")
+check(binding ~= nil and DB.key == "G" and boundKey == "G", "a key chosen is bound: " .. tostring(boundKey))
 slash("key off"); check(binding == nil and DB.enabled == false, "/fa fishing key off frees the key")
 slash("key on"); check(binding ~= nil, "/fa fishing key on binds it again")
 """,
@@ -282,21 +312,24 @@ check(ForeverArmouryFishingWindow == nil and binding == nil, "but it makes and b
 check(allSaid():find("turn that addon off", 1, true), "and says what to do")
 slash("gear"); check(lastSaid():find("is idle", 1, true), "a command says so too")
 ForeverArmouryFishingDB.session.casts = 9      -- the other addon carried on
+check(DB.session.casts == 4, "a copy: what the other addon does next is not this part's")
 """,
 
 "the standalone addon loaded again later: the copy keeps what only this part has": r"""
 inv[16] = 900
 standalone = true
 ForeverArmouryFishingDB = { key = "ALT-CTRL-SHIFT-F12", session = { state = "paused", elapsed = 60, casts = 4, catches = 3, away = 1, total = 5, fish = {} } }
-ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", imported = true, splash = false, splashVolume = 40, mini = true,
+ForeverArmouryDB = { parts = { fishing = false }, fishing = { key = "F", imported = true, splash = false, splashVolume = 40, mini = true,
   miniPos = { "CENTER", 10, 20 }, log = { { d = "2026-12-10", zone = "Azshara", sub = "Bay of Storms", skill = 460, casts = 9, away = 1 } },
-  logShown = true, lureLast = 6533, foodLast = 13933 } }
+  logShown = true, lureLast = 6533, foodLast = 13933, cookbook = { { recipe = 1, name = "Lobster Stew" } }, trophies = { kinds = {}, best = 700 } } }
 """ + START.replace('ForeverArmouryDB = ForeverArmouryDB or { parts = { fishing = true }, fishing = { key = "F" } }', '') + r"""
 check(DB.key == "ALT-CTRL-SHIFT-F12" and DB.session.casts == 4, "the other addon's settings and session copied")
 check(DB.splash == false and DB.splashVolume == 40, "the splash choice kept")
 check(DB.mini == true and DB.miniPos[2] == 10 and DB.logShown == true, "Mini, its place and the log panel kept")
 check(#DB.log == 1 and DB.log[1].casts == 9, "the fishing log kept")
 check(DB.lureLast == 6533 and DB.foodLast == 13933, "the lure and food last chosen kept")
+check(DB.cookbook and DB.cookbook[1].name == "Lobster Stew" and DB.trophies and DB.trophies.best == 700, "the recipes read and the best catch kept")
+check(ForeverArmouryDB.parts.fishing == false, "a part you turned off since the first copy stays off")
 """,
 
 "splash: a setting put back while the pole is on is made the splash's again at the next cast": r"""
@@ -432,8 +465,10 @@ advance(6); check(water() == "", "for a few seconds")
 slash("splash off")
 check(cvars.Sound_EnableSoundWhenGameIsInBG == "1" and cvars.Sound_EnableMusic == "1" and cvars.Sound_SFXVolume == "0.5", "only what the water needs")
 cast(); check(water() == "1113", "heard without the splash")
+check(cvars.SoftTargetInteract == "3", "the line is out")
 fire("PLAYER_LOGOUT")
 check(water() == "" and cvars.Sound_DialogVolume == "1" and cvars.Sound_EnableSoundWhenGameIsInBG == "0" and DB.savedSound == nil, "logout: yours back")
+check(cvars.SoftTargetInteract == "0" and DB.savedCVars == nil, "logout with the line out: the soft target too")
 """,
 
 "splash: settings a crash left changed are put back even with the part off": r"""
@@ -446,22 +481,25 @@ check(DB.savedSound == nil, "and forgotten")
 
 "window: Lure and Food buttons take a step in or out of the key": r"""
 inv[16] = 900
-bags[0][1], bags[0][2] = 6532, 13930
+bags[0][1], bags[0][2], bags[0][3] = 6532, 13930, 6533
 """ + START + r"""
 advance(1)
-check(binding == "ForeverArmouryFishingLure", "the lure first: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingFood", "the food first: " .. tostring(binding))
+local food = button("Food")
+food.scripts.OnClick(food); advance(1)
+check(DB.food == "off" and binding == "ForeverArmouryFishingLure", "food off: the key goes on to the lure: " .. tostring(binding))
+check(ForeverArmouryFishingLure.macrotext:find("item:6533", 1, true), "left to itself, the best lure in the bags: " .. tostring(ForeverArmouryFishingLure.macrotext))
 local lure = button("Lure")
 check(lure and plain(lure.text) == "Lure none on", "the Lure button says none is on: " .. tostring(lure and lure.text))
 lure.scripts.OnClick(lure); advance(1)
 check(DB.lure == "off" and plain(lure.text) == "Lure off", "Lure off: " .. tostring(lure.text))
-check(binding == "ForeverArmouryFishingFood", "the key goes on to the food: " .. tostring(binding))
-local food = button("Food")
-food.scripts.OnClick(food); advance(1)
-check(DB.food == "off" and binding == "ForeverArmouryFishingCast", "food off too: the key casts: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingCast", "lure off too: the key casts: " .. tostring(binding))
 lure.scripts.OnClick(lure); advance(1)
 check(DB.lure == "auto" and binding == "ForeverArmouryFishingLure", "lure back on as it was: " .. tostring(binding))
 slash("lure 6532"); lure.scripts.OnClick(lure); lure.scripts.OnClick(lure)
 check(DB.lure == 6532, "a chosen lure is kept through off and on: " .. tostring(DB.lure))
+advance(1)
+check(binding == "ForeverArmouryFishingLure" and ForeverArmouryFishingLure.macrotext:find("item:6532", 1, true), "and it is the one the key puts on: " .. tostring(ForeverArmouryFishingLure.macrotext))
 """,
 
 "window: each kind of catch shows its price": r"""
@@ -503,11 +541,11 @@ local mini = ForeverArmouryFishingMini
 check(mini and not mini.shown, "no mini until asked")
 slash("mini"); advance(1)
 check(DB.mini == true and mini.shown and not ForeverArmouryFishingWindow.shown, "mini instead of the window")
-check(mini.icon.texture == "icon6532" or mini.label.text == "Lure", "the lure is next: " .. tostring(mini.label.text))
-check(mini.label.text == "Lure" and mini.key.text == "F", "labelled Lure, key F")
-DB.lure = "off"; slash("lure off"); advance(1)
-check(mini.label.text == "Food", "then the food: " .. tostring(mini.label.text))
+check(mini.icon.texture == "icon13930", "the food's own icon: " .. tostring(mini.icon.texture))
+check(mini.label.text == "Food" and mini.key.text == "F", "labelled Food, key F")
 slash("food off"); advance(1)
+check(mini.label.text == "Lure" and mini.icon.texture == "icon6532", "then the lure, with its own icon: " .. tostring(mini.label.text))
+DB.lure = "off"; slash("lure off"); advance(1)
 check(mini.label.text == "Cast", "then cast: " .. tostring(mini.label.text))
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(1)
 check(mini.label.text == "Bobber", "line out: the bobber: " .. tostring(mini.label.text))
@@ -543,7 +581,7 @@ local function castAndCatch(id, n)
 end
 local function escape()
   channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
-  UIErrorsFrame:AddMessage("Your fish got away!")
+  UIErrorsFrame:AddMessage("Your fish got away!"); fire("UI_ERROR_MESSAGE", 1, "Your fish got away!")     -- said both ways: one fish
   channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "x", 7620); advance(1.5)
 end
 -- your own auction prices (the Ledger part's) come first, then Auctionator's, then the vendor's
@@ -555,6 +593,7 @@ check(#DB.log == 1, "one line: " .. #DB.log)
 local l = DB.log[1]
 check(l.d == date("%Y-%m-%d") and l.zone == "Azshara" and l.sub == "Bay of Storms", "dated and placed: " .. l.d .. " " .. l.zone .. "/" .. l.sub)
 check(l.casts == 4 and l.away == 1 and l.caught == 3 and l.items == 4, ("counted: %d casts, %d away, %d caught, %d items"):format(l.casts, l.away, l.caught, l.items))
+check(DB.session.away == 1, "and once in the session: " .. DB.session.away)
 check(l.lure == 75 and l.base == 300 and l.skill == 300 + l.gear + 75 + l.buffs, "skill with its parts: " .. l.skill)
 check(l.value == 2 * 1200 + 25, "lobster at the 14 days' middle of own prices, smallfish at the vendor's, the clam nothing: " .. l.value)
 check(l.noPrice["Raw Brilliant Smallfish"] and not l.noPrice["Darkclaw Lobster"], "the item with no auction price is named")
@@ -617,8 +656,10 @@ cookbook = {
 castTimes[1] = 3000
 tradeSkill = 185; fire("TRADE_SKILL_SHOW"); advance(1)
 check(DB.cookbook and #DB.cookbook == 2, "the learned recipes are read: " .. tostring(DB.cookbook and #DB.cookbook))
-tradeSkill = 164; cookbook = {}; fire("TRADE_SKILL_SHOW"); advance(1)
-check(#DB.cookbook == 2, "another profession's window leaves them be")
+local yours = cookbook
+tradeSkill = 164; cookbook = { { recipe = 7, name = "Iron Buckle", learned = true, out = 98, reagents = { { 13422, 1 } } } }; fire("TRADE_SKILL_SHOW"); advance(1)
+check(#DB.cookbook == 2 and DB.cookbook[1].name == "Lobster Stew", "another profession's window leaves them be: " .. tostring(DB.cookbook[1].name))
+cookbook = yours
 -- a catch: 4 lobster, 2 yellowtail, 1 eel
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(0.5)
 loot = { { 13888, 4 }, { 4603, 2 }, { 13422, 1 } }; fishingLoot = true; fire("LOOT_READY"); fire("LOOT_CLOSED")
@@ -687,6 +728,69 @@ ForeverArmouryFishingWindow:Hide()
 check(not cf:IsShown(), "it goes with the Fishing window")
 ForeverArmouryFishingWindow:Show(); fire("SKILL_LINES_CHANGED"); advance(1)
 check(cf:IsShown(), "and comes back with it")
+""",
+})
+
+
+SCENARIOS.update({
+"a lure or a food you can't use yet is passed over": r"""
+inv[16] = 900
+bags[0][1], bags[0][2], bags[0][3], bags[0][4] = 6533, 6530, 13930, 4593
+function GetProfessionInfo() return "Fishing", 1, 60, 75, 0, 0, 356, 0 end      -- Fishing 60: the lure that wants 100 is no use
+function UnitLevel() return 20 end                                               -- level 20: the food that wants 35 neither
+""" + START + r"""
+check(binding == "ForeverArmouryFishingFood" and ForeverArmouryFishingFood.macrotext == "/use item:4593", "the food your level can eat: " .. tostring(ForeverArmouryFishingFood.macrotext))
+advance(0.5); buffList = { { name = "Well Fed", expires = GetTime() + 900, tip = "Fishing skill increased by 5." } }; fire("UNIT_AURA", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingLure" and ForeverArmouryFishingLure.macrotext == "/use item:6530\n/use 16", "the lure your skill can use: " .. tostring(ForeverArmouryFishingLure.macrotext))
+""",
+
+"a lure that won't go on is left alone after three tries": r"""
+inv[16] = 900
+bags[0][1] = 6532
+buffList = { { name = "Well Fed", expires = 1e9 } }
+""" + START + r"""
+for try = 1, 3 do
+  press("ForeverArmouryFishingLure"); advance(8)
+  check(binding == "ForeverArmouryFishingLure", "tried again, " .. try .. ": " .. tostring(binding))
+end
+press("ForeverArmouryFishingLure"); advance(1)
+check(binding == "ForeverArmouryFishingCast", "after three the key goes on to cast: " .. tostring(binding))
+check(allSaid():find("didn't go on after 3 tries", 1, true), "and says so")
+slash("lure auto"); check(binding == "ForeverArmouryFishingLure", "/fa fishing lure auto tries again")
+""",
+
+"a weapon you put on yourself is left in your hands": r"""
+inv[16], inv[1] = 110, 200
+bags[0][1], bags[0][2], bags[0][3] = 900, 901, 100
+""" + START + r"""
+slash("gear"); swapEvents()
+check(inv[16] == 900 and inv[1] == 901 and DB.worn[16] == 110, "fishing gear on, the mace remembered")
+equipFromBag(100, 16); advance(4)      -- not the mace: the staff, by hand
+check(inv[1] == 200, "the helm back with it")
+check(inv[16] == 100, "the staff you chose stays: " .. tostring(inv[16]))
+""",
+
+"gear off: the pole goes on alone": r"""
+inv[16], inv[1] = 100, 200
+bags[0][1], bags[0][2] = 900, 901
+""" + START + r"""
+slash("gear off")
+equipFromBag(900, 16); advance(4)
+check(inv[16] == 900 and inv[1] == 200 and DB.worn == nil, "the hat stays in the bags: " .. tostring(inv[1]))
+slash("gear on"); swapEvents()
+check(inv[1] == 901, "gear on: it follows at once")
+""",
+
+"a session left running is paused at login": r"""
+inv[16] = 900; lureOnPole = true
+buffList = { { name = "Well Fed", expires = 1e9 } }
+ForeverArmouryDB = { parts = { fishing = true }, fishing = { key = "F", v = 2,
+  session = { state = "running", elapsed = 50, casts = 3, catches = 2, away = 0, total = 2, fish = {} } } }
+""" + START + r"""
+advance(20)
+check(DB.session.state == "paused" and DB.session.elapsed == 50, "the clock didn't run while you were away: " .. DB.session.elapsed)
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(1)
+check(DB.session.state == "running" and DB.session.casts == 4 and DB.session.elapsed > 50, "the next cast picks it up")
 """,
 })
 
@@ -766,6 +870,11 @@ inv[16] = 900
 """ + WATER + r"""
 catch(6358, 2); advance(1)
 pick("Stop"); check(DB.session.state == "stopped", "stopped")
+local casts = DB.session.casts
+channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(1)
+fire("UI_ERROR_MESSAGE", 1, "Your fish got away!")
+channel = nil; fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, 7620); advance(1)
+check(DB.session.state == "stopped" and DB.session.casts == casts and DB.session.away == 0, "stopped by you: a cast doesn't start it again, and nothing is counted")
 pick("Start"); check(DB.session.state == "running", "started")
 pick("Lure"); check(DB.lure == "off" and not shown("Lure off"), "the lure out of the key")
 pick("Lure"); check(DB.lure == "auto", "and back")
@@ -793,6 +902,8 @@ sky.scripts.OnMouseDown(sky); sky.scripts.OnMouseUp(sky, "LeftButton")
 ears = listening(); check(ears, "listens")
 ears.scripts.OnKeyDown(ears, "LSHIFT"); check(listening(), "a modifier alone is not the key")
 ears.scripts.OnKeyDown(ears, "ESCAPE"); check(DB.key == "" and not listening(), "Escape: none set, and it listens no more")
+combat = true; sky.scripts.OnMouseDown(sky); sky.scripts.OnMouseUp(sky, "LeftButton")
+check(not listening() and lastSaid():find("not in a fight", 1, true), "not in a fight: " .. lastSaid()); combat = false
 sky.scripts.OnMouseDown(sky); sky.scripts.OnMouseUp(sky, "LeftButton")
 ears = listening(); ears.scripts.OnKeyDown(ears, "G"); advance(0.5)
 check(DB.key == "G" and binding and shown("G: Cast"), "the key is G")
@@ -847,11 +958,6 @@ advance(0.4); check(x() > 226 and x() < 270 and y() > 70, "reeled along the wate
 advance(2); check(x() > 262 and y() < 50 and shown("F: Cast"), "and up, ready for the next")
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620); advance(2)
 pick("Mini"); check(M.text.text == "", "and Mini says nothing while the line is out: " .. tostring(M.text.text))
-""",
-"without its file the classic window is used": r"""
-inv[16] = 900
-""" + START + r"""
-check(ForeverArmouryFishingWindow:IsShown(), "classic")
 """,
 }
 
@@ -937,6 +1043,10 @@ check(binding == "ForeverArmouryFishingCook" and shown("F: Make a campfire kit")
 press(binding); advance(1); check(crafted[1] == "1229737x1" and #crafted == 1, "a kit: " .. tostring(crafted[1]))
 press(binding); check(#crafted == 1, "a press while it is being made does nothing")
 advance(3.5); check(shown("F: Light a fire") and not nearFire, "then lights it")
+local cooling = true
+C_Item.GetItemCooldown = function(id) if cooling and id == 279981 then return GetTime(), 300, 1 end return 0, 0, 1 end
+fire("BAG_UPDATE_DELAYED"); advance(1); check(binding == nil and not shown("F: Light a fire"), "a kit that is cooling down is not used: " .. tostring(binding))
+cooling = false; fire("BAG_UPDATE_DELAYED"); advance(1); check(binding == "ForeverArmouryFishingKit", "and is when it is ready")
 use(); advance(11); check(nearFire and held[279981] == 0 and shown("F: Cook"), "then cooks")
 press(binding); advance(1); check(crafted[2] == "13933x3", "all the lobster: " .. tostring(crafted[2]))
 advance(6); check(DB.session.cooked["Darkclaw Lobster"] == 2 and lane("Darkclaw Lobster").count.text == "x1", "two done, one to go")
@@ -1262,7 +1372,7 @@ GetMoney = function() return money end
 GetMerchantNumItems = function() return #goods end
 GetMerchantItemID = function(i) return goods[i] and goods[i][1] end
 GetMerchantItemMaxStack = function() return 5 end
-C_MerchantFrame = { GetItemInfo = function(i) local g = goods[i]; return { name = "x", price = g[2], stackCount = g[3], numAvailable = g[4], isPurchasable = true, hasExtendedCost = false } end }
+C_MerchantFrame = { GetItemInfo = function(i) local g = goods[i]; return { name = "x", price = g[2], stackCount = g[3], numAvailable = g[4], isPurchasable = not g.shut, hasExtendedCost = g.tokens or false } end }
 BuyMerchantItem = function(i, n)
   local id = goods[i][1]; bought[#bought + 1] = id .. "x" .. n; money = money - n / goods[i][3] * goods[i][2]
   if arrives then C_Timer.After(0.4, function() has(id, (held[id] or 0) + n) end) end
@@ -1286,6 +1396,17 @@ click(lane("Winter Squid")); click(lane("Winter Squid")); check(log() == "3713x4
 click(lane("Winter Squid")); check(log() == "3713x4", "what never came can be bought again"); advance(3.5)
 goods[2][4], goods[3][4] = 1, 0; fire("MERCHANT_UPDATE"); check(shown("F: Buy x5"), "no more than the vendor has")
 fire("MERCHANT_CLOSED"); advance(0.3); check(not shown("Buy"), "away from the vendor again")
+-- wares that aren't sold for money, or not to you, are not bought
+advance(3.5); has(159, 0); has(3713, 0)
+goods = { { 159, 25, 5, -1, tokens = true }, { 3713, 40, 1, -1, shut = true } }
+fire("MERCHANT_SHOW"); advance(0.3)
+check(not shown("Buy"), "nothing here to buy with money")
+click(lane("Winter Squid")); press("ForeverArmouryFishingCook"); check(log() == "", "and nothing is bought")
+-- the vendor's list changed since it was read: the ware now in that place is not bought for the one that was
+goods = { { 2880, 100, 1, -1 }, { 159, 25, 5, -1 }, { 3713, 40, 1, -1 } }
+fire("MERCHANT_UPDATE"); advance(0.3); check(shown("Buy"), "sold for money again")
+goods[2], goods[3] = goods[3], goods[2]
+click(lane("Winter Squid")); check(log() == "", "another ware in its place is not bought")
 """,
 "the water moves a little every frame, and nothing in it jumps": r"""
 inv[16] = 900; math.randomseed(4); bags[0][1] = 6532
@@ -1459,6 +1580,7 @@ local lob, yel, squid = lane("Darkclaw Lobster"), lane("Raw Spotted Yellowtail")
 check(lob.icon.texture == "icon13933", "the stew, not the lobster: " .. tostring(lob.icon.texture))
 check(lob.dish.on and lob.dish.glow.shown, "a click cooks it")
 check(not squid.dish.on and not yel.dish.on, "no spices; better sold raw")
+check(not squid.dish.glow.shown and not yel.dish.glow.shown, "and no glow on them")
 check(shown("Cook") and not shown("F: Cook"), "with the pole on a click cooks, the key fishes")
 lob.scripts.OnEnter(lob); local worth = lob.worth.text; check(lob.count.text == "Cook 3", "under the mouse: " .. tostring(lob.count.text))
 lob.scripts.OnLeave(lob); check(lob.count.text == "x3" and lob.worth.text == worth, "and away, the value there all along")
@@ -1518,6 +1640,7 @@ inv[16] = 900
 nearFire = true; readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); poleOff()
 check(binding == "ForeverArmouryFishingCook", "the key cooks")
 combat = true; fire("PLAYER_REGEN_DISABLED"); check(binding == nil, "not in a fight")
+click(lane("Darkclaw Lobster")); check(#crafted == 0, "nor does a click cook in one")
 combat = false; fire("PLAYER_REGEN_ENABLED"); advance(1); check(binding == "ForeverArmouryFishingCook", "and again after it")
 rightClick(C); local r = menuLine("Mini"); r.scripts.OnClick(r); advance(1)
 check(CM:IsShown() and not C:IsShown() and not W:IsShown() and CM.text.text == "Cook", "Mini")
@@ -1530,6 +1653,25 @@ poleOff(); check(C:IsShown() and binding, "and at the fire after it")
 slash("key off"); check(binding == nil, "with the key off it is free")
 click(lane("Darkclaw Lobster")); check(crafted[1] == "13933x2", "and a click still cooks")
 slash("off"); check(not C:IsShown(), "the part off: gone")
+""",
+"cooking buddy: a dish that takes two of a fish": r"""
+inv[16] = 900
+""" + CAMP + r"""
+cookbook[1].reagents[1][2] = 2                    -- Lobster Stew of two lobsters
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 5); has(159, 9); poleOff()
+press(binding); advance(1); check(crafted[1] == "13933x2", "two cooks of five lobsters: " .. tostring(crafted[1]))
+advance(4); check(DB.session.cooked["Darkclaw Lobster"] == 2 and lane("Darkclaw Lobster").count.text == "x3", "one cook: two of them done, three left: " .. tostring(lane("Darkclaw Lobster").count.text))
+advance(8); check(DB.session.cooks == 2 and DB.session.cooked["Darkclaw Lobster"] == 4 and held[13888] == 1, "both: four done, one left over")
+""",
+"the X on Fishing leaves a Cooking window opened from its menu": r"""
+inv[16] = 900
+""" + CAMP + r"""
+readBook(); pick("Cooking"); fished(13888, 2); has(159, 9); advance(1)
+local x
+for _, k in ipairs(kids) do if k.kind == "frame" and k.scripts.OnClick and k.w == 22 and k.parent == W and k.points[1][4] == -3 then x = k end end
+check(x and C:IsShown() and W:IsShown(), "both up")
+x.scripts.OnClick(x); advance(0.6)
+check(not W:IsShown() and C:IsShown(), "Fishing closed, Cooking stays")
 """,
 })
 
@@ -1548,7 +1690,7 @@ for _n, (_name, _body) in enumerate(SCENARIOS.items()):
     setattr(FishingPart, "test_%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body))
 
 for _n, (_name, _body) in enumerate(WATERLINE.items()):
-    setattr(FishingPart, "test_w%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body, not _name.startswith("without")))
+    setattr(FishingPart, "test_w%02d_%s" % (_n, "".join(c if c.isalnum() else "_" for c in _name)[:70]), _case(_body, True))
 # every scenario that doesn't look at the classic window's own pieces holds with Waterline too
 for _n, (_name, _body) in enumerate(SCENARIOS.items()):
     if "ForeverArmouryFishingWindow" not in _body and "button(" not in _body and "Mini" not in _body and "speakerButton" not in _body and "No key yet" not in _body:

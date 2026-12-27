@@ -42,10 +42,10 @@ function LegacyCode.Shaped(ranks)
   return type(ranks) == "string" and #ranks == LegacyCode.PERKS and not ranks:find("[^0-9a-z]")
 end
 
---[[ Why a plan from the build Legacy.lua knows can't have these ranks, or nil: a rank past what its perk takes. ]]
+--[[ Why a plan from a build Legacy.lua knows can't have these ranks, or nil: a rank past what its perk takes. ]]
 local function tooMany(ranks, build)
   local Legacy = FA.Legacy
-  if not (Legacy and build == Legacy.BUILD) then return nil end
+  if not (Legacy and Legacy.SAME[build]) then return nil end
   for i, perk in ipairs(Legacy.PERKS) do
     if tonumber(ranks:sub(i, i), 36) > perk.max then return perk end
   end

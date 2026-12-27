@@ -202,7 +202,7 @@ C_AuctionHouse = {
   QueryOwnedAuctions = function() ah.queried = ah.queried + 1; C_Timer.After(0.1, function() fire("OWNED_AUCTIONS_UPDATED") end) end,
   GetNumOwnedAuctions = function() return #owned end,
   GetOwnedAuctionInfo = function(i) return owned[i] end,
-  HasFullOwnedAuctionResults = function() return true end,
+  HasFullOwnedAuctionResults = function() return not ah.partial end,   -- ah.partial: the list is not whole yet
 }
 -- the search for up to 100 items at once, for the tests that have the game know it: a line an item and version
 function batch()

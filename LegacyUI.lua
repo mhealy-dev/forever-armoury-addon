@@ -18,6 +18,7 @@ local WIDTH, HEIGHT = 230, 460   -- the panel's; the strip runs from under the t
 local PLAN_ROWS, PERK_ROWS = 5, 12   -- plans shown at once (the list scrolls past them), perks shown (the rest are counted)
 local PLAN_Y, PERK_H = 160, 16
 local HEADER_Y = 140   -- the plans section's header row, above its list
+local SMALL_H = 44     -- the panel folded to its title bar
 local PLUS, MINUS = "Interface\\Buttons\\UI-PlusButton-Up", "Interface\\Buttons\\UI-MinusButton-Up"
 local TABS_BOTTOM = 284   -- how far below the Legacy window's top its side tabs end, when there is no tab to hang under (measured in the beta)
 local GREEN, GOLD, GREY, RED = "|cff40ff40", "|cffffd100", "|cff909090", "|cffff6060"
@@ -193,6 +194,27 @@ local function makePanel()
   title:SetPoint("TOP", 0, -16)
   title:SetText("Forever Armoury: Legacy")
 
+  --[[ The panel folds to its title bar and opens again, by the sign at its corner; kept for the account
+       (FA.db.legacySmall). The strip stays, and the next perks stay lit. ]]
+  local fold = CreateFrame("Button", nil, panel)
+  fold:SetSize(16, 16)
+  fold:SetPoint("TOPRIGHT", -14, -14)
+  fold.sign = fold:CreateTexture(nil, "ARTWORK")
+  fold.sign:SetAllPoints()
+  fold:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight")
+  fold:GetHighlightTexture():SetBlendMode("ADD")
+  fold:SetScript("OnClick", function()
+    FA.db.legacySmall = not (FA.db.legacySmall == true) or nil
+    FA.RefreshLegacy()
+  end)
+  fold:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(FA.db.legacySmall == true and "Open the panel" or "Fold the panel away", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  fold:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  panel.fold = fold
+
   panel.status = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   panel.status:SetPoint("TOPLEFT", 16, -36)
   panel.status:SetPoint("TOPRIGHT", -16, -36)
@@ -297,11 +319,13 @@ local function makePanel()
   end
 
   local import = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  panel.import = import
   import:SetSize(92, 22)
   import:SetPoint("BOTTOMLEFT", 14, 14)
   import:SetText("Import")
   import:SetScript("OnClick", function() FA.OpenImport() end)
   local export = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  panel.export = export
   export:SetSize(92, 22)
   export:SetPoint("BOTTOMRIGHT", -14, 14)
   export:SetText("Export")
@@ -383,6 +407,19 @@ local function perkRow(row, i, plan, p, nextPerk)
   row.ranks:SetText(color .. ranks .. "|r")
 end
 
+--[[ The next perk of each tree lit in the window's tree, where the tree shows its button. ]]
+local function lightNext(p)
+  local buttons, seen = {}, {}
+  for _, s in ipairs(p and p.steps or {}) do
+    if not seen[s.tree] then
+      seen[s.tree] = true
+      local button = Legacy.Button(s)
+      if button then buttons[#buttons + 1] = button end
+    end
+  end
+  FA.LightButtons(glows, buttons, nil, nil, nil, true)
+end
+
 function FA.RefreshLegacy()
   if not panel then return end
   local f = _G.LegacySystemFrame
@@ -395,6 +432,22 @@ function FA.RefreshLegacy()
   end
   panel:Show()
   local list, active = Legacy.Plans(), Legacy.Active()
+  local small = FA.db.legacySmall == true
+  panel.fold.sign:SetTexture(small and PLUS or MINUS)
+  for _, part in ipairs({ panel.status, panel.apply, panel.plansHeader, panel.perksHeader, panel.import, panel.export }) do part:SetShown(not small) end
+  if small then
+    -- folded: the title bar alone; the strip and the lit perks go on as before
+    for _, row in ipairs(panel.rows) do row:Hide() end
+    for _, row in ipairs(panel.perks) do row:Hide() end
+    panel.up:Hide(); panel.down:Hide(); panel.more:Hide()
+    panel:SetHeight(SMALL_H)
+    local available, cap = Legacy.Points()
+    local p
+    if active then p = Legacy.Progress(active) end
+    refreshStrip(active, p, available, cap)
+    lightNext(p)
+    return
+  end
   offset = math.max(0, math.min(offset, #list - PLAN_ROWS))
   --[[ The plans section: its header, then the list when it's open; the panel is as tall as what it shows. ]]
   local open = plansOpen(active)
@@ -472,15 +525,7 @@ function FA.RefreshLegacy()
   y = y + math.min(#rows, fit + (#rows > fit and 1 or 0)) * PERK_H
   panel:SetHeight(y + 50)
 
-  local buttons, seen = {}, {}
-  for _, s in ipairs(p and p.steps or {}) do
-    if not seen[s.tree] then
-      seen[s.tree] = true
-      local button = Legacy.Button(s)
-      if button then buttons[#buttons + 1] = button end
-    end
-  end
-  FA.LightButtons(glows, buttons, nil, nil, nil, true)
+  lightNext(p)
 end
 
 --[[ Once Blizzard's Legacy UI is in: the panel on its window, and a refresh whenever it shows, hides or redraws its

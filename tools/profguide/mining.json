@@ -1,0 +1,32 @@
+{
+  "prof": "mining",
+  "source": "https://www.wow-professions.com/forever/mining-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 25, "what": ["Copper Vein"], "where": { "H": ["Durotar", "Mulgore", "Tirisfal Glades"], "A": ["Elwynn Forest", "Dun Morogh", "Teldrassil"], "both": ["Zephras Isle"] } },
+    { "from": 25, "to": 65, "recipe": "Smelt Copper", "guideCount": 140 },
+    { "from": 65, "to": 75, "recipe": "Smelt Tin", "guideCount": 70 },
+    { "from": 75, "to": 105, "recipe": "Smelt Bronze", "guideCount": 70 },
+    { "from": 105, "to": 120, "recipe": "Smelt Silver", "guideCount": 43 },
+    { "from": 120, "to": 125, "what": ["Tin Vein", "Silver Vein"], "where": { "H": ["Silverpine Forest", "Hillsbrad Foothills", "The Barrens"], "A": ["Wetlands", "Westfall"], "both": ["Ashenvale", "Stonetalon Mountains"] } },
+    { "from": 125, "to": 138, "recipe": "Smelt Iron", "guideCount": 20 },
+    { "from": 138, "to": 155, "what": ["Iron Deposit"], "where": { "H": [], "A": [], "both": ["Riverglades", "Arathi Highlands", "Thousand Needles", "Desolace"] } },
+    { "from": 155, "to": 175, "recipe": "Smelt Gold", "guideCount": 25 },
+    { "from": 175, "to": 245, "what": ["Mithril Deposit", "Truesilver Deposit"], "where": { "H": [], "A": [], "both": ["The Hinterlands", "Tanaris"] } },
+    { "from": 245, "to": 275, "what": ["Small Thorium Vein", "Mithril Deposit", "Truesilver Deposit"], "where": { "H": [], "A": [], "both": ["Un'Goro Crater", "Blasted Lands", "Felwood"] } },
+    { "from": 275, "to": 300, "what": ["Rich Thorium Vein", "Small Thorium Vein", "Mithril Deposit"], "where": { "H": [], "A": [], "both": ["Un'Goro Crater", "Eastern Plaguelands", "Winterspring", "Burning Steppes"] } }
+  ],
+  "notes": [
+    "The guide has two routes to 175: smelting bought ore (its recommendation) and mining all the way. The steps hold the smelting one, since steps can't overlap.",
+    "Mining-only version, if wanted: 1-65 Copper Vein (zones of step 1), 65-125 Tin Vein and Silver Vein from 75 (zones of the 120-125 step), 125-175 Iron Deposit and Gold Vein from 155 (zones of the 138-155 step), then the same from 175.",
+    "Smelt Copper: guide smelts from 1, client file has it learned at 25, so 1-25 is Copper Vein. Its guideCount of 140 is for 1-65, not 25-65. Its learned and yellow skills are both 25 in the client file: worth a look in the game whether it can be cast from 1.",
+    "Smelt Tin 65-75: the checker says green the whole step (client: green 62, grey 75). Kept: it is the guide's step and the bars go into Smelt Bronze. Smelt Bronze is learned at 65 and yellow until 90, so it would give skill faster once there is tin.",
+    "Smelt Bronze: guide counts on 100 to 110 at the end and says it stops near 105; client grey is 115.",
+    "120-125: the guide's alternative is to keep on with Smelt Silver (about 60 more); client grey is 125, so it is possible. A mining bonus of 5 is the guide's other way, straight to Iron Deposit at 120.",
+    "Trainers: the client file lists none for Mining, so nothing to compare. Guide, Horde: Makaru (Orgrimmar), Brom Killian (Undercity), Brek Stonehoof (Thunder Bluff), Krunn (Razor Hill, Durotar); to 75 only: Norzsh (Valley of Trials), Vartha Rockmane (Camp Narache), Walter Mason (Deathknell).",
+    "Guide, Alliance: Gelman Stonehand (Stormwind), Geofram Bouldertoe (Ironforge), Kurdram Stonehammer (Auberdine), Yarr Hammerstone (Steelgrill's Depot), Dank Drizzlecut (Gol'Bolar Quarry); to 75 only: Kelsey Fargo (Elwynn Forest), Sally Swiftwrench (Dun Morogh), Fanorran Stilloak (Aldrassil). Both sides, Zephras Isle: Halavuul Cragwind (Valanaar), Messana Crestwind (Shen'dar Village).",
+    "Ranks: skills agree (50, 125, 200). The guide gives no character levels or costs; client levels are 5, 10, 20, 35.",
+    "Reagents and vein skills: no differences found. No recipe in the route is bought from a vendor.",
+    "Zone sides: the guide names a side only for Wetlands (A), Silverpine Forest and Hillsbrad Foothills (H) in 65-125; Westfall as A and The Barrens as H are my reading. The site's own list has Hillsbrad Foothills for both and Stonetalon Mountains for H.",
+    "Darkwhisper Gorge, a separate map in the guide for 275-300, is left out as a part of Winterspring. Incendicite Mineral Vein (guide, Wetlands cave) is left out: not in the client file's vein list."
+  ]
+}

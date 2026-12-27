@@ -1,0 +1,38 @@
+{
+  "prof": "firstaid",
+  "source": "https://www.wow-professions.com/forever/first-aid-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 40, "recipe": "Linen Bandage", "alts": ["Minor Healing Potion"], "guideCount": 50 },
+    { "from": 40, "to": 75, "recipe": "Heavy Linen Bandage", "alts": ["Minor Healing Potion"], "guideCount": 49 },
+    { "from": 75, "to": 80, "recipe": "Heavy Linen Bandage", "guideCount": 16 },
+    { "from": 80, "to": 90, "recipe": "Wool Bandage", "guideCount": 12 },
+    { "from": 90, "to": 115, "recipe": "Wool Bandage", "alts": ["Simple Poultice"], "guideCount": 43 },
+    { "from": 115, "to": 125, "recipe": "Heavy Wool Bandage", "alts": ["Simple Poultice"] },
+    { "from": 125, "to": 150, "recipe": "Heavy Wool Bandage", "alts": ["Healing Potion"] },
+    { "from": 150, "to": 180, "recipe": "Silk Bandage", "guideCount": 47 },
+    { "from": 180, "to": 210, "recipe": "Heavy Silk Bandage", "guideCount": 47 },
+    { "from": 210, "to": 225, "recipe": "Mageweave Bandage", "guideCount": 19 },
+    { "from": 225, "to": 240, "recipe": "Mageweave Bandage", "guideCount": 29 },
+    { "from": 240, "to": 260, "recipe": "Heavy Mageweave Bandage", "guideCount": 30 },
+    { "from": 260, "to": 270, "recipe": "Runecloth Bandage", "alts": ["Heavy Mageweave Bandage"] },
+    { "from": 270, "to": 275, "recipe": "Runecloth Bandage" },
+    { "from": 275, "to": 290, "recipe": "Runecloth Bandage", "alts": ["Major Healing Potion"] },
+    { "from": 290, "to": 300, "recipe": "Heavy Runecloth Bandage", "alts": ["Major Healing Potion"], "guideCount": 12 }
+  ],
+  "notes": [
+    "75-80 Heavy Linen Bandage is green for the whole step (checker's 'look at'): kept, it is the guide's choice. Wool Bandage is learned at 80.",
+    "The guide's 115-150 Heavy Wool Bandage (54 in all) is split at 125, where its potion alternative changes; no guideCount on either part.",
+    "The guide's 260-290 Runecloth Bandage (47 in all) is split at 270 and 275, where its alternatives end and begin; no guideCount on the parts.",
+    "Guide counts for the alternatives: Minor Healing Potion 86 (1-75), Simple Poultice 54 (90-125), Healing Potion 31 (125-150), Major Healing Potion 30 (275-300).",
+    "Simple Poultice makes 3 a craft in the client; the guide's 54 is crafts, by its materials.",
+    "Reagents: guide and client agree for every recipe in the route.",
+    "Trainers, the Expert book's sellers and the Triage doctors: same names and places in the guide and the client file.",
+    "Apprentice: guide no level requirement, client file level 5.",
+    "Journeyman: client file from skill 50, level 10; the guide gives neither.",
+    "Expert: both skill 125. The guide prices the book at 1 (coin not in the text copy); the client file has no price.",
+    "Artisan: guide skill 225 and level 35 for the Triage quest; client file skill 200, no level.",
+    "Manual: Heavy Silk Bandage and Manual: Mageweave Bandage: same sellers, prices agree (22 and 50 silver).",
+    "Heavy Mageweave, Runecloth and Heavy Runecloth Bandage: client file has no source; the guide has the Triage doctors teach them at 240, 260 and 290, the skills the client gives.",
+    "Major Healing Potion: Pexmit (Mount Hyjal), 8 gold, in both. The guide says the quest A Rest Without Pain is Horde only, after Herbs for the Bruised and Weary; the client file shows no side or earlier quest."
+  ]
+}

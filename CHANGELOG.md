@@ -1,7 +1,21 @@
 # Changelog
 
-## 0.10.0
+## Unreleased
 - New: Profession Cooldowns. One window lists the long cooldowns of every character on your account: transmutes, Mooncloth, a Salt Shaker and the like, each Ready or with its time left, the ready ones first. Open it from the minimap icon or with /fa cooldowns. Hover the minimap icon to see the same list at once. A character is read when you log in on it. The transmutes share one cooldown and are one line, named by the transmute you made. Choose, at the top of the window, switches off the cooldowns you never use, for every character; right-click a line to hide it for one character. An item's line goes when you no longer carry it and its cooldown is over.
+- Fishing: the key eats first and puts the lure on after the meal, so none of the lure's 5 minutes go on eating.
+- New: Profession Guide, off until you turn it on with /fa prof on. At a profession trainer the recipes on your route are marked and learned in a click. At a vendor one click buys the supplies your route still needs, after what is in your bags and bank. Beside the profession window: what to craft now and how many, what comes next, where each pattern is sold, and a shopping list for Auctionator. /fa prof shows every profession's next step, gathering and Fishing included, and chat says when a rank is about to stop your skill. A Craft button makes the step from your bags and stops at the step's end, your rank's cap or the skill you set. Way to the trainer, a vendor or a pattern's seller marks the nearest on your map, by TomTom when you have it. The lists look to the next step, your rank's cap, 300, or a skill you type for that profession (230 Tailoring, 275 Alchemy). Routes after the WoW Forever guides of wow-professions.com.
+- The Legacy panel folds to its title bar: the sign at its top right corner, and again to open it. The strip of ranks stays.
+- A click on the build you follow lets it go again, as the Legacy panel's plans do; it did nothing.
+- The Ledger's Price movers section no longer fails when two of your prices have moved.
+- New in the price rule: Undercut by can be "Nothing: match the lowest", which posts at the lowest price itself.
+- Fixed: a Legacy plan copied from the site today was shown in red as from another client build, and Apply refused it. The perks are the same as before; the addon now knows the game's newer builds.
+- Removed: the leveling gear part. Its panel covered the character window's tabs. `/fa gear` and gear route codes are gone with it.
+- Auction Buddy's first page has its two lists one over the other, each the window's whole width, so every column fits: the lowest price and the deposit are back beside what is in your bags. Skip and Post are on the green band, Skip and Cancel on the red one, and a click on a band folds its list away so the other has the whole height.
+- Check prices prices your bags first, then checks your auctions, and Post works while the auctions are still being checked. The check waits while the pointer is on Post, and a press it can't take yet says so in chat.
+- An auction whose item the game had not loaded yet no longer shows with no name.
+- Auction Buddy no longer stalls the game for a moment at a cancel when the record of your auctions is long: the list of your auctions is worked out once for a drawing of the page, where it was worked out several times over.
+- New: a cancel rule, under the price rule on the Price rule page and settable for each list. An undercut auction is offered for cancelling only with more than so many items ahead of it, or when undercut by more than a share or an amount, and never when its deposit is too dear, its time is nearly up, it is your last one up or its price is small. One that is the cheapest can be offered too, to go up at a higher price. As it comes, the rule cancels whatever is undercut, as before.
+- New in the cancel rule: an auction with under 30 minutes or 2 hours left can be offered for cancelling, undercut or not, to go up afresh. Off until you choose it, and settable for each list.
 
 ## 0.9.0 (2026-12-18)
 - New: Size, in the settings or /fa size, draws Auction Buddy's page bigger or smaller, text and all.

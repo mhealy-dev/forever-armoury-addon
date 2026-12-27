@@ -16,7 +16,6 @@ local function shown(name) return function() local f = _G[name]; return f ~= nil
      this version hasn't got isn't in the menu. ]]
 local TOOLS = {
   { key = "plan", part = "plan", name = "Talent builds", icon = "Ability_Marksmanship", open = function() FA.ToggleTalents() end, talents = true },
-  { key = "gear", part = "gear", name = "Leveling gear", icon = "INV_Chest_Chain_05", open = function() FA.ToggleGear() end },
   { key = "legacy", part = "legacy", name = "Legacy plan", icon = "INV_Misc_Book_09", open = function() FA.ToggleLegacy() end },
   { key = "ledger", part = "ledger", name = "Ledger", icon = "INV_Misc_Coin_02", open = function() FA.ToggleLedger() end, out = shown("ForeverArmouryLedger") },
   { key = "sell", part = "sell", name = "Auction Buddy", icon = "INV_Misc_Coin_01", open = function() FA.Print("Auction Buddy is a tab in the auction house window.") end },
@@ -24,6 +23,8 @@ local TOOLS = {
     out = function() return FA.Fishing.Showing("fishing") end },
   { key = "cook", part = "fishing", name = "Cooking Buddy", icon = "INV_Misc_Food_15", open = function() FA.Fishing.Toggle("cook") end,
     out = function() return FA.Fishing.Showing("cook") end },
+  { key = "prof", part = "prof", name = "Professions", icon = "INV_Misc_Book_11", open = function() FA.ToggleProfGuide() end,
+    out = function() return FA.ProfGuideShowing() end },
   { key = "cooldowns", part = "cooldowns", name = "Profession Cooldowns", icon = "INV_Misc_PocketWatch_01", open = function() if FA.ToggleCooldowns then FA.ToggleCooldowns() end end,
     out = function() return FA.CooldownsShown ~= nil and FA.CooldownsShown() end,
     note = function() local ready = FA.Cooldowns and FA.Cooldowns.Summary() or 0; return ready > 0 and (ready .. " ready") or "" end },
@@ -141,7 +142,9 @@ function M.Open()
   local function line(name, icon, act)
     n = n + 1
     local r = row(n)
-    r.name:SetText(name); r.icon:SetTexture(ICONS .. icon); r.act = act
+    -- written afresh at each opening: the game skips words it thinks are there already, and a line it once drew
+    -- empty would stay so
+    r.name:SetText(""); r.name:SetText(name); r.icon:SetTexture(ICONS .. icon); r.act = act
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:Show()
     y = y + ROW
     return r

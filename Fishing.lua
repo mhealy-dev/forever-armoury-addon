@@ -3,8 +3,8 @@
 
      With a fishing pole on and out of a fight, each press of the fishing key does one thing, the first that applies:
        1. line is out            -> pick up the bobber
-       2. pole has no lure       -> put a lure on
-       3. no Well Fed buff       -> eat fishing food
+       2. no Well Fed buff       -> eat fishing food (15 minutes, so it goes before the 5 minute lure)
+       3. pole has no lure       -> put a lure on
        4. otherwise              -> cast Fishing
      Every action is a key press of the player's own; the part only decides what the next press does.
 
@@ -535,19 +535,21 @@ local function boot()
       softTarget(true)      -- the bobber has to be the thing the interact key reaches
       SetOverrideBinding(owner, true, key, "INTERACTTARGET")
     else
-      local lure = not lureOn() and pickLure()
-      local food = not lure and not eatPressedAt and not hasBuff(WELL_FED) and pickFood()
-      if lure then
-        mode, modeItem = "lure", lure
-        lureBtn:SetAttribute("macrotext", "/use item:" .. lure .. "\n/use 16")
-        SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingLure")
-      elseif food then
+      -- the meal first: Well Fed lasts 15 minutes and a lure 5, so a lure put on before the meal
+      -- would wear off while you eat. The lure waits for the meal to end, too.
+      local food = not eatPressedAt and not hasBuff(WELL_FED) and pickFood()
+      local lure = not food and not eatPressedAt and not lureOn() and pickLure()
+      if food then
         mode, modeItem, lastFood = "food", food, food
         foodBtn:SetAttribute("macrotext", "/use item:" .. food)
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingFood")
       elseif eatPressedAt then
         mode = "wait"
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingWait")
+      elseif lure then
+        mode, modeItem = "lure", lure
+        lureBtn:SetAttribute("macrotext", "/use item:" .. lure .. "\n/use 16")
+        SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingLure")
       else
         mode = "cast"
         SetOverrideBindingClick(owner, true, key, "ForeverArmouryFishingCast")
@@ -1599,7 +1601,7 @@ local function boot()
     P.key:SetScript("OnHide", function() if P.capturing then capture(false) end end)
     P.key:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("Fishing key: " .. (DB.key ~= "" and DB.key or "none yet") .. "\nClick, then press the key that does everything:\nlure, food, cast and bobber. Escape cancels.", 1, 1, 1)
+      GameTooltip:SetText("Fishing key: " .. (DB.key ~= "" and DB.key or "none yet") .. "\nClick, then press the key that does everything:\nfood, lure, cast and bobber. Escape cancels.", 1, 1, 1)
       GameTooltip:Show()
     end)
     P.key:SetScript("OnLeave", function() GameTooltip:Hide() end)
