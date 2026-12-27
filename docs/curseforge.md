@@ -8,7 +8,7 @@ Your plans from [foreverarmoury.app](https://foreverarmoury.app), in the game. P
 
 **Auction Buddy.** A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time. Beside them your auctions, which are undercut, and Cancel. Off until you turn it on: `/fa sell on`.
 
-**Fishing Buddy.** One key puts on a lure, eats, casts and loots the bobber. A window drawn as water counts the catch and what it is worth. Off until you turn it on: `/fa fishing on`.
+**Fishing Buddy.** One key eats, puts on a lure, casts and loots the bobber. A window drawn as water counts the catch and what it is worth. Off until you turn it on: `/fa fishing on`.
 
 **Cooking Buddy.** A campfire window beside it: what the catch is worth cooked, which materials you are short of, and one click to cook or to buy them at a vendor.
 

@@ -144,23 +144,23 @@ cursor = nil; slash("gear back"); swapEvents()
 check(inv[16] == 100 and DB.worn == nil, "and goes back the next time")
 ''',
 
-"lure, food, wait, cast, bobber": r'''
+"food, wait, lure, cast, bobber": r'''
 inv[16] = 900
 bags[0][1], bags[0][2] = 6532, 13930
 ''' + START + r'''
-check(binding == "ForeverArmouryFishingLure", "first the lure: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingFood", "first the food, though the pole has no lure: " .. tostring(binding))
 check(boundKey == "F", "on the key that was chosen: " .. tostring(boundKey))
-check(ForeverArmouryFishingLure.macrotext == "/use item:6532\n/use 16", "the lure in the bags, on the pole: " .. tostring(ForeverArmouryFishingLure.macrotext))
-press("ForeverArmouryFishingLure"); lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
-check(binding == "ForeverArmouryFishingFood", "then the food: " .. tostring(binding))
 check(ForeverArmouryFishingFood.macrotext == "/use item:13930", "the food in the bags: " .. tostring(ForeverArmouryFishingFood.macrotext))
 press("ForeverArmouryFishingFood"); advance(0.3)
-check(binding == "ForeverArmouryFishingWait", "the key waits while eating: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingWait", "the key waits while eating, and puts no lure on: " .. tostring(binding))
 -- the eating buff under a name the addon doesn't know: the meal still gets its 10 seconds
 buffList = { { name = "Refreshment", expires = 0 } }; fire("UNIT_AURA", "player"); advance(6)
 check(binding == "ForeverArmouryFishingWait", "still waiting at 6 seconds without a known eating buff: " .. tostring(binding))
 buffList = { { name = "Well Fed", expires = GetTime() + 900, tip = "Fishing skill increased by 18." } }; fire("UNIT_AURA", "player"); advance(1.2)
-check(binding == "ForeverArmouryFishingCast", "Well Fed frees the key to cast: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingLure", "Well Fed frees the key, then the lure: " .. tostring(binding))
+check(ForeverArmouryFishingLure.macrotext == "/use item:6532\n/use 16", "the lure in the bags, on the pole: " .. tostring(ForeverArmouryFishingLure.macrotext))
+press("ForeverArmouryFishingLure"); lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingCast", "fed and with a lure on: cast: " .. tostring(binding))
 -- another spell of yours that is channelled is no cast of the line
 fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 5143); advance(0.5)
 check(DB.session.casts == 0 and binding == "ForeverArmouryFishingCast", "another channelled spell is not a cast: " .. DB.session.casts)
@@ -484,16 +484,16 @@ inv[16] = 900
 bags[0][1], bags[0][2], bags[0][3] = 6532, 13930, 6533
 """ + START + r"""
 advance(1)
-check(binding == "ForeverArmouryFishingLure", "the lure first: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingFood", "the food first: " .. tostring(binding))
+local food = button("Food")
+food.scripts.OnClick(food); advance(1)
+check(DB.food == "off" and binding == "ForeverArmouryFishingLure", "food off: the key goes on to the lure: " .. tostring(binding))
 check(ForeverArmouryFishingLure.macrotext:find("item:6533", 1, true), "left to itself, the best lure in the bags: " .. tostring(ForeverArmouryFishingLure.macrotext))
 local lure = button("Lure")
 check(lure and plain(lure.text) == "Lure none on", "the Lure button says none is on: " .. tostring(lure and lure.text))
 lure.scripts.OnClick(lure); advance(1)
 check(DB.lure == "off" and plain(lure.text) == "Lure off", "Lure off: " .. tostring(lure.text))
-check(binding == "ForeverArmouryFishingFood", "the key goes on to the food: " .. tostring(binding))
-local food = button("Food")
-food.scripts.OnClick(food); advance(1)
-check(DB.food == "off" and binding == "ForeverArmouryFishingCast", "food off too: the key casts: " .. tostring(binding))
+check(binding == "ForeverArmouryFishingCast", "lure off too: the key casts: " .. tostring(binding))
 lure.scripts.OnClick(lure); advance(1)
 check(DB.lure == "auto" and binding == "ForeverArmouryFishingLure", "lure back on as it was: " .. tostring(binding))
 slash("lure 6532"); lure.scripts.OnClick(lure); lure.scripts.OnClick(lure)
@@ -541,11 +541,11 @@ local mini = ForeverArmouryFishingMini
 check(mini and not mini.shown, "no mini until asked")
 slash("mini"); advance(1)
 check(DB.mini == true and mini.shown and not ForeverArmouryFishingWindow.shown, "mini instead of the window")
-check(mini.icon.texture == "icon6532", "the lure's own icon: " .. tostring(mini.icon.texture))
-check(mini.label.text == "Lure" and mini.key.text == "F", "labelled Lure, key F")
-DB.lure = "off"; slash("lure off"); advance(1)
-check(mini.label.text == "Food", "then the food: " .. tostring(mini.label.text))
+check(mini.icon.texture == "icon13930", "the food's own icon: " .. tostring(mini.icon.texture))
+check(mini.label.text == "Food" and mini.key.text == "F", "labelled Food, key F")
 slash("food off"); advance(1)
+check(mini.label.text == "Lure" and mini.icon.texture == "icon6532", "then the lure, with its own icon: " .. tostring(mini.label.text))
+DB.lure = "off"; slash("lure off"); advance(1)
 check(mini.label.text == "Cast", "then cast: " .. tostring(mini.label.text))
 channel = "Fishing"; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "x", 7620); advance(1)
 check(mini.label.text == "Bobber", "line out: the bobber: " .. tostring(mini.label.text))
@@ -739,9 +739,9 @@ bags[0][1], bags[0][2], bags[0][3], bags[0][4] = 6533, 6530, 13930, 4593
 function GetProfessionInfo() return "Fishing", 1, 60, 75, 0, 0, 356, 0 end      -- Fishing 60: the lure that wants 100 is no use
 function UnitLevel() return 20 end                                               -- level 20: the food that wants 35 neither
 """ + START + r"""
-check(binding == "ForeverArmouryFishingLure" and ForeverArmouryFishingLure.macrotext == "/use item:6530\n/use 16", "the lure your skill can use: " .. tostring(ForeverArmouryFishingLure.macrotext))
-lureOnPole = true; fire("UNIT_INVENTORY_CHANGED", "player"); advance(1.2)
 check(binding == "ForeverArmouryFishingFood" and ForeverArmouryFishingFood.macrotext == "/use item:4593", "the food your level can eat: " .. tostring(ForeverArmouryFishingFood.macrotext))
+advance(0.5); buffList = { { name = "Well Fed", expires = GetTime() + 900, tip = "Fishing skill increased by 5." } }; fire("UNIT_AURA", "player"); advance(1.2)
+check(binding == "ForeverArmouryFishingLure" and ForeverArmouryFishingLure.macrotext == "/use item:6530\n/use 16", "the lure your skill can use: " .. tostring(ForeverArmouryFishingLure.macrotext))
 """,
 
 "a lure that won't go on is left alone after three tries": r"""
