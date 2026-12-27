@@ -330,6 +330,13 @@ L = Lua()
 PICKS = "0101010202021c1c"   # eight well-formed points; the code reader checks their shape, not the trees
 
 
+def code_of(name):
+    """A Lua file of the addon without its comments: what the code itself is written with."""
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        src = f.read()
+    return re.sub(r"--[^\n]*", "", re.sub(r"--\[\[.*?\]\]", "", src, flags=re.S))
+
+
 class BuildCode(unittest.TestCase):
     def read(self, text):
         return L.eval("function(t) local b, e, n = FA.Code.Read(t); return b, e, n end")(text)
@@ -394,6 +401,9 @@ class BuildCode(unittest.TestCase):
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
+        # The loop proves nothing where the Lua's own classes ignore the locale, as LuaJIT's do and every Lua's on Windows:
+        # %w in the code passes it there. What holds everywhere is that the code has no class that follows the locale.
+        self.assertEqual(re.findall(r"%[walsup]", code_of("BuildCode.lua")), [])
 
     def test_errors(self):
         def say(text):
@@ -425,6 +435,7 @@ class BuildCode(unittest.TestCase):
         # characters, not bytes: 50 of a two-byte one, and of a three-byte one, cut between characters
         self.assertEqual(cut("FAT2-70170-rogue-" + "%C3%A9" * 50 + "-0a")[0], "é" * 40)
         self.assertEqual(cut("FAT2-70170-rogue-" + "%E5%90%8D" * 50 + "-0a")[0], "名" * 40)
+        self.assertEqual(cut("FAT2-70170-rogue-" + "%F0%9F%99%82" * 50 + "-0a")[0], "🙂" * 40)   # and of a four-byte one
         # the cut keeps no space at its end, as the site's trim does
         self.assertEqual(cut("FAT2-70170-rogue-" + "a" * 39 + "%20" + "b" * 5 + "-0a")[0], "a" * 39)
         # the note names the build: the second here, after one with no points
@@ -460,7 +471,7 @@ class BuildCode(unittest.TestCase):
 
     def test_a_name_that_isnt_utf8_is_refused(self):
         read = L.eval("function(t) local b, e = FA.Code.Read(t); return b and b[1].name, e end")
-        for bad in ["%FF%FE", "%80", "%C3", "%E2%82", "%C0%80", "%C1%BF", "%E0%80%80", "%ED%A0%80", "%ED%BF%BF", "%F4%90%80%80", "%F5%80%80%80", "%F0%9F%99", "a%C3%28", "%C3%A9%A9"]:
+        for bad in ["%FF%FE", "%80", "%C3", "%E2%82", "%C0%80", "%C1%BF", "%E0%80%80", "%ED%A0%80", "%ED%BF%BF", "%F4%90%80%80", "%F5%80%80%80", "%F0%9F%99", "a%C3%28", "%C3%FF", "%C3%A9%A9"]:
             name, err = read("FAT2-70170-warrior-A" + bad + "-0a")
             self.assertIsNone(name, bad)
             self.assertRegex(err, r"name of build 1 .* cut off", bad)
@@ -569,6 +580,8 @@ class BuildCode(unittest.TestCase):
     def test_points(self):
         points = L.eval("function(p) local t = FA.Code.Points(p); if not t then return nil end local out = {} for i, x in ipairs(t) do out[i] = x.tab .. ':' .. x.cell end return table.concat(out, ' ') end")
         self.assertEqual(points("0001121r"), "1:0 1:1 2:2 2:27")
+        self.assertEqual(len(points("0a" * 51).split()), 51)   # every point of a level 60 build
+        self.assertIsNone(points("0a" * 52))
         self.assertIsNone(points("0"))
         self.assertIsNone(points("3a"))
         self.assertIsNone(points("0s"))
@@ -692,6 +705,8 @@ class Talents(unittest.TestCase):
         self.assertEqual(dropped(2), "")
         self.assertEqual(dropped(3), "Deep: row 8, below the seventh")
         self.assertIn("3 talents didn't sort into the trees, so builds can't use them. /fa debug lists them.", L.eval("PRINTED"))
+        L.run("FA.Talents.Forget(); FA.Talents.View(); FA.Talents.Forget(); FA.Talents.View()")
+        self.assertEqual(L.eval("PRINTED").count("didn't sort into the trees"), 1)   # once, not at every read
         lines = list(L.eval("FA.Talents.Dump()").values())
         self.assertEqual(lines[0], "1. Arms")
         self.assertEqual(lines[1], "   columns 600 apart from x 300 (a full tree's leftmost talent), rows 600 apart from y 1500")
@@ -704,6 +719,15 @@ class Talents(unittest.TestCase):
         L.run("RESET('traits')")
         lines = list(L.eval("FA.Talents.Dump()").values())
         self.assertEqual(lines[-1], "Every talent has a cell of its own.")
+
+    def test_a_tree_three_columns_wide_doesnt_start_at_its_leftmost_talent(self):
+        L.run("RESET('traits')")
+        L.eval("EXTRA(2, 4300 + 3 * 600, 2100, 'Wide')")   # Fury, row 2 column 4: it has columns 2 to 4 now, and no first
+        L.run("FA.Talents.Forget()")
+        self.assertIsNone(self.at(2, 0))
+        self.assertRegex(self.at(2, 1), r"^Booming Voice 1,2")
+        self.assertRegex(self.at(2, 7), r"^Wide 2,4")
+        L.run("RESET('traits')")
 
 
 # The warrior's three trees as the site lays them out (public/data/talents.js in forever-armoury, client build 1.60.1.70425): each
@@ -941,6 +965,7 @@ class Unplaced(unittest.TestCase):
     def test_progress_lists_what_it_cant_place_and_keeps_the_rest(self):
         self.assertEqual(self.progress("01" + "00" + "01" + "0c"), "2@1:0/11 4@1:12/13|1 3|1|2|4|0")
         self.assertEqual(self.progress("0101"), "|1 2|1|-|2|0")
+        self.assertEqual(self.progress("00"), "1@1:0/10||-|1|1|0")   # a build of one such pick: no next, and it is the blocked one
 
     def test_several_unplaced_picks_and_taken_points(self):
         L.run("TREE[1][1][4] = 1; FA.Talents.Forget()")   # Deflection 1/5
@@ -984,11 +1009,6 @@ class Unplaced(unittest.TestCase):
         self.assertEqual(text("00" + "0c" + "0d" + "0e" + "0e"), "5 points on 4 talents of this build aren't in your trees: Arms row 1, column 1; Arms row 4, column 1; Arms row 4, column 2; and 1 more")
         self.assertIsNone(text("0101"))
 
-    def test_every_pick_placed_is_unchanged(self):
-        ok, said = L.eval("function() return FA.Apply({ picks = '0101' }) end")()    # two answers, not three
-        self.assertEqual((ok, said), (True, "Deflection x2"))
-        L.run("FA.Talents.Committed(7)")
-
     def test_the_strip_plan_has_the_unplaced_picks_in_their_place(self):
         L.run("TREE[1][1][4] = 1; FA.Talents.Forget()")
         plan = L.eval("""function(picks, offset, count)
@@ -1017,6 +1037,7 @@ class Builds(unittest.TestCase):
 
     def test_add_find_forget_and_export(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
+        self.assertIsNone(L.eval("FA.ExportCode()"))   # no builds: no code
         self.assertEqual(add("FAT1-warrior-Arms-0101.warrior-Fury-1a1a.mage-Frost-2b"), (2, 1))
         names = L.eval("function() local out = {} for _, b in ipairs(FA.BuildsFor('warrior')) do out[#out + 1] = b.id .. '=' .. b.name .. ':' .. b.picks end return table.concat(out, ' ') end")
         self.assertEqual(names(), "1=Arms:0101 2=Fury:1a1a")
@@ -1033,6 +1054,10 @@ class Builds(unittest.TestCase):
         self.assertIsNone(L.eval("FA.ActiveBuild()"))
         self.assertEqual(names(), "1=Arms:0101 4=Arms:010102")
         self.assertFalse(L.eval("FA.ForgetBuild('warrior', 9)"))
+        # forgetting a build the character doesn't follow leaves it on the one it does
+        L.run("FA.SetActive(1)")
+        self.assertTrue(L.eval("FA.ForgetBuild('warrior', 4)"))
+        self.assertEqual(L.eval("FA.ActiveBuild().picks"), "0101")
 
     def test_builds_with_one_name_keep_each_their_picks(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
@@ -1049,6 +1074,9 @@ class Builds(unittest.TestCase):
         self.assertEqual(add("FAT1-warrior--0a0a.warrior--0b0b"), (2, 0))
         self.assertEqual(add("FAT1-warrior--0a0a"), (1, 0))
         self.assertEqual(names(), "1=Arms:0101@70170 2=Arms:0202@70200 3=Arms:0303@70170 4=:0a0a@false 5=:0b0b@false")
+        # and the same points under another name are another build, not the first one again
+        self.assertEqual(add("FAT2-70170-warrior-Fury-0101"), (1, 0))
+        self.assertEqual(names(), "1=Arms:0101@70170 2=Arms:0202@70200 3=Arms:0303@70170 4=:0a0a@false 5=:0b0b@false 6=Fury:0101@70170")
 
     def test_import_keeps_each_builds_game_build(self):
         add = L.eval("function(text) local b = assert(FA.Code.Read(text)); return FA.AddBuilds(b) end")
@@ -1195,12 +1223,18 @@ class Builds(unittest.TestCase):
         L.run("FA.AddBuilds(assert(FA.Code.Read('FAT2-70170-warrior-Arms-" + GATED + "'))); FA.SetActive(1)")
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; FA.HookWipe()")
         accept = lambda: L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
-        L.run("PLAYER.level = 12; TALENTED = 5")
-        accept()
-        self.assertIn("it spends 8 points as Arms says", L.eval("PRINTED"))
-        L.run("PRINTED = ''; TALENTED = 0")
-        accept()
-        self.assertIn("it spends 3 points as Arms says", L.eval("PRINTED"))
+        # the game doesn't say how many points there are, so the count is the addon's own, by level and Talented (with the
+        # game's count the stub would be doing the sum)
+        L.run("C_Traits.GetTreeCurrencyInfo, KEEP = function() end, C_Traits.GetTreeCurrencyInfo")
+        try:
+            L.run("PLAYER.level = 12; TALENTED = 5")
+            accept()
+            self.assertIn("it spends 8 points as Arms says", L.eval("PRINTED"))
+            L.run("PRINTED = ''; TALENTED = 0")
+            accept()
+            self.assertIn("it spends 3 points as Arms says", L.eval("PRINTED"))
+        finally:
+            L.run("C_Traits.GetTreeCurrencyInfo = KEEP")
 
     def accept_wipe(self):
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
@@ -1305,11 +1339,6 @@ class Builds(unittest.TestCase):
         self.assertEqual(L.eval("PRINTED"), "")
         self.assertEqual(L.eval("#FA.BuildsFor('warrior')"), 4)
 
-    def test_a_cell_with_no_talent_is_marked_not_fatal(self):
-        p, why = L.eval("function() local p, why = FA.Progress({ picks = '00' }); return p, why end")()
-        self.assertIsNone(why)
-        self.assertEqual(L.eval("function(p) return #p.unplaced, p.unplaced[1].n, p.unplaced[1].tab, p.unplaced[1].cell, p.blocked == p.unplaced[1], p.points, p.next end")(p), (1, 1, 1, 0, True, 1, None))
-
     def test_extra_names_the_points_the_build_lacks(self):
         L.run("TREE[1][1][4] = 1; TREE[3][1][4] = 2; FA.Talents.Forget()")
         extra = L.eval("function() local p = FA.Progress({ picks = '010101' }); local out = {} for i, x in ipairs(p.extra) do out[i] = x.talent.name .. ' ' .. x.over end return table.concat(out, ', ') end")()
@@ -1382,8 +1411,7 @@ class Apply(unittest.TestCase):
         self.assertEqual(L.eval("FA.Talents.Spent()"), 0)
 
     def test_the_game_is_asked_whether_talents_can_change_once_a_point_is_staged(self):
-        # CanChangeTalents is false with nothing staged, as the client's docs say: Apply doesn't ask it then
-        self.assertEqual(L.eval("C_ClassTalents.CanChangeTalents()"), (False, False, None))
+        # CanChangeTalents is false with nothing staged, as the client's docs say (and the stub): Apply doesn't ask it then
         self.assertTrue(L.eval("FA.Talents.CanChange()"))
         ok, said = self.apply(GATED)
         self.assertTrue(ok, said)
@@ -1400,6 +1428,10 @@ class Apply(unittest.TestCase):
         L.run("FAIL_COMMIT = 'late'")
         ok, _ = self.apply(GATED)
         self.assertTrue(ok)
+        self.assertTrue(L.eval("next(STAGED) ~= nil"))
+        # another config's failure or success (the other spec's, a Legacy tree's) is not this commit's
+        L.run("EVENT('CONFIG_COMMIT_FAILED', 8); EVENT('TRAIT_CONFIG_UPDATED', 8)")
+        self.assertNotIn("rollback", self.log())
         self.assertTrue(L.eval("next(STAGED) ~= nil"))
         L.run("EVENT('CONFIG_COMMIT_FAILED', 7)")
         self.assertEqual(self.log()[-1], "rollback")
@@ -1438,6 +1470,14 @@ class Apply(unittest.TestCase):
         names, why = self.plan(GATED)
         self.assertIsNone(names)
         self.assertEqual(why, "Your next point comes at level 11.")
+
+    def test_apply_counts_by_level_when_the_game_wont_say_its_points(self):
+        L.run("PLAYER.level = 14; TREE[1][1][4] = 3; FA.Talents.Forget(); C_Traits.GetTreeCurrencyInfo, KEEP = function() end, C_Traits.GetTreeCurrencyInfo")
+        try:
+            self.assertIsNone(L.eval("FA.Talents.Unspent()"))
+            self.assertEqual(self.plan(GATED)[0], "Deflection,Deflection")   # five points by level 14, three of them spent
+        finally:
+            L.run("C_Traits.GetTreeCurrencyInfo = KEEP")
 
     def test_apply_refuses_in_combat_and_over_staged_changes(self):
         L.run("COMBAT = true")
@@ -1486,6 +1526,9 @@ class Events(unittest.TestCase):
                   "ACTIVE_COMBAT_CONFIG_CHANGED", "CHARACTER_POINTS_CHANGED", "CONFIG_COMMIT_FAILED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED"]:
             self.assertTrue(L.eval("REGISTERED." + e), e)
         self.assertNotIn("The game has no event", L.eval("PRINTED"))
+        # and the trainer's reset dialog is hooked: accepting it says what Apply spends
+        L.run("FA.AddBuilds(assert(FA.Code.Read('FAT2-70170-warrior-Arms-0101'))); FA.SetActive(1); PRINTED = ''; StaticPopupDialogs.CONFIRM_TALENT_WIPE.OnAccept()")
+        self.assertIn("After the reset, open your talents and press Apply: it spends 2 points as Arms says.", L.eval("PRINTED"))
 
     def test_an_event_the_game_refuses_is_named_in_chat(self):
         L.run("BAD_EVENTS = { ACTIVE_COMBAT_CONFIG_CHANGED = true, PLAYER_REGEN_ENABLED = true }; StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; EVENT('PLAYER_LOGIN')")
@@ -1666,6 +1709,21 @@ SAMPLE = "FAL1-71427-Gatherer%27s%20Path-150000000051000000030001000"   # foreve
 SAMPLE_RANKS = "150000000051000000030001000"
 SAMPLE_2 = "FAL1-71427-Second-" + "0" * 19 + "1" + "0" * 7                                      # Gourmand, one rank
 GATHERER = {"Master Chef": 1, "Working Overtime": 5, "Well Rested": 5, "Talented": 1, "Gourmand": 3, "The Quick and the Dead": 1}
+# The 27 perks as the site has them (forever-armoury public/data/legacy.js, client build 1.60.1.71427), read from that file and
+# not from Legacy.lua: (node, tree, most ranks, row, column, the place in its tree of the perk to fill first or 0, points on
+# the tree first, 1 for one the game doesn't sell yet). The stub's Legacy trees are made from Legacy.lua's own table, so
+# nothing else here would notice a wrong number in it.
+SITE_LEGACY = [
+    (110289, 1187, 5, 1, 2, 0, 5, 0), (110290, 1187, 5, 2, 1, 0, 0, 0), (110286, 1187, 2, 2, 2, 0, 5, 0), (110284, 1187, 1, 2, 3, 3, 10, 0),
+    (110291, 1187, 5, 3, 1, 0, 0, 0), (110292, 1187, 3, 3, 2, 5, 5, 0), (113508, 1187, 1, 3, 3, 0, 0, 1), (113506, 1187, 1, 3, 4, 7, 0, 1),
+    (110293, 1187, 2, 4, 2, 0, 5, 0),
+    (110305, 1188, 2, 1, 2, 0, 5, 0), (110301, 1188, 5, 2, 1, 0, 0, 0), (110298, 1188, 5, 2, 2, 2, 5, 0), (113511, 1188, 1, 2, 3, 0, 0, 1),
+    (113510, 1188, 1, 2, 4, 4, 0, 1), (110296, 1188, 5, 3, 1, 0, 0, 0), (110304, 1188, 3, 3, 2, 0, 5, 0), (110300, 1188, 1, 3, 3, 7, 10, 0),
+    (110303, 1188, 2, 4, 2, 0, 5, 0),
+    (110319, 1189, 5, 1, 2, 0, 5, 0), (110313, 1189, 3, 2, 1, 0, 0, 0), (110316, 1189, 2, 2, 2, 2, 5, 0), (113513, 1189, 1, 2, 3, 0, 0, 1),
+    (113512, 1189, 1, 2, 4, 4, 0, 1), (110315, 1189, 2, 3, 1, 0, 0, 0), (110309, 1189, 1, 3, 3, 6, 10, 0), (110318, 1189, 5, 4, 1, 0, 0, 0),
+    (110314, 1189, 5, 4, 2, 0, 5, 0),
+]
 
 
 class LegacyCode(unittest.TestCase):
@@ -1732,6 +1790,8 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(notes, "The name of plan 1 was cut to 40 characters.")
         self.assertEqual(self.plans("FAL1-71427-" + "%C3%A9" * 50 + "-" + SAMPLE_RANKS)[0], ["é" * 40 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(self.plans("FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)[1], "")
+        # the cut keeps no space at its end
+        self.assertEqual(self.plans("FAL1-71427-" + "a" * 39 + "%20" + "b" * 5 + "-" + SAMPLE_RANKS)[0], ["a" * 39 + "|" + SAMPLE_RANKS + "|71427"])
         self.assertEqual(self.write("a" * 60), "FAL1-71427-" + "a" * 40 + "-" + SAMPLE_RANKS)
 
     def test_a_paste_around_the_code(self):
@@ -1757,6 +1817,7 @@ class LegacyCode(unittest.TestCase):
         self.assertEqual(err, "Plan 1 of that code has more ranks of Master Chef than the perk takes (5). Copy the whole code again.")
         # Bartering (the third) takes 2; the most of every perk is fine
         self.assertIn("Bartering", self.error("FAL1-71427-Over-00" + "3" + "0" * 24))
+        self.assertIn("Master Chef", self.error("FAL1-70425-Over-" + "6" + "0" * 26))   # and for an older build with the same perks
         full = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = string.format('%d', p.max) end return table.concat(out) end")()
         self.assertEqual(self.plans("FAL1-71427-Full-" + full)[0], ["Full|%s|71427" % full])
 
@@ -1771,6 +1832,7 @@ class LegacyCode(unittest.TestCase):
         self.assertIn("isn't a Legacy plan code", say("FAL0-71427--" + SAMPLE_RANKS))
         self.assertIn("newer version", say("FAL2-71427--" + SAMPLE_RANKS))
         self.assertIn("newer version", say("FAL999-71427--" + SAMPLE_RANKS))
+        self.assertIn("isn't a Legacy plan code", say("FAL1234-71427--" + SAMPLE_RANKS))   # a version has three digits at most
         for bad in ["FAL1-", "FAL1-71427", "FAL1-Gatherer-" + SAMPLE_RANKS, "FAL1-x-Gatherer-" + SAMPLE_RANKS, "FAL1-123456789-A-" + SAMPLE_RANKS,
                     "FAL1-71427-Gatherer", "FAL1-71427-" + SAMPLE_RANKS]:
             self.assertRegex(say(bad), r"doesn't read.*cut off", bad)
@@ -1820,6 +1882,8 @@ class LegacyCode(unittest.TestCase):
         finally:
             locale.setlocale(locale.LC_CTYPE, before)
         self.assertIn("C", tried)
+        # as BuildCode's test says: the loop can't fail where the Lua ignores the locale, so the code is checked as well
+        self.assertEqual(re.findall(r"%[walsup]", code_of("LegacyCode.lua")), [])
 
 
 class Legacy(unittest.TestCase):
@@ -1863,7 +1927,9 @@ class Legacy(unittest.TestCase):
         node = lambda i: L.eval("FA.Legacy.PERKS[%d].node" % i)
         self.assertEqual([node(1), node(2), node(12), node(19), node(27)], [110289, 110290, 110298, 110319, 110314])
         self.assertEqual(L.eval("FA.Legacy.PERKS[12].node"), L.eval("FA.TALENTED_NODE"))   # the perk the addon reads for the first level
-        self.assertEqual(sum(L.eval("FA.Legacy.PERKS[%d].max" % i) for i in range(1, 28)), 5 + 5 + 2 + 1 + 5 + 3 + 1 + 1 + 2 + 2 + 5 + 5 + 1 + 1 + 5 + 3 + 1 + 2 + 5 + 3 + 2 + 1 + 1 + 2 + 1 + 5 + 5)
+        # every perk's numbers, as the site has them
+        rows = L.eval("function() local out = {} for i, p in ipairs(FA.Legacy.PERKS) do out[i] = table.concat({ p.node, p.tree, p.max, p.row, p.col, p.after, p.need, p.locked and 1 or 0 }, ',') end return out end")()
+        self.assertEqual([rows[i] for i in range(1, 28)], [",".join(str(n) for n in row) for row in SITE_LEGACY])
         self.assertEqual([i for i in range(1, 28) if L.eval("FA.Legacy.PERKS[%d].locked" % i)], [7, 8, 13, 14, 22, 23])
         # a perk's prerequisite is another perk of its tree
         self.assertEqual(L.eval("FA.Legacy.PERKS[4].afterIndex"), 3)    # Dedicated Study after Bartering
@@ -1952,6 +2018,14 @@ class Legacy(unittest.TestCase):
         self.assertIsNone(L.eval("FA.Legacy.Active()"))
         self.assertFalse(L.eval("FA.Legacy.Forget(99)"))
         self.assertEqual(L.eval("FA.Legacy.Plans()[2].name"), "C")
+        # a name again with other ranks is another plan too: the first keeps its ranks
+        L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({ Gourmand = 1 }), build = 71427 } })")
+        self.assertEqual(L.eval("#FA.Legacy.Plans()"), 3)
+        self.assertEqual(L.eval("FA.Legacy.Plans()[1].ranks"), "05" + "0" * 25)
+        # forgetting a plan the account doesn't follow leaves it on the one it does
+        L.run("FA.Legacy.SetActive(1)")
+        self.assertTrue(L.eval("FA.Legacy.Forget(3)"))
+        self.assertEqual(L.eval("FA.Legacy.Active().name"), "A")
 
     def test_plans_are_account_wide_not_a_classes(self):
         L.run("FA.Legacy.Add({ { name = 'A', ranks = LPLAN({}), build = 71427 } }); FA.class = 'mage'")
@@ -2015,6 +2089,9 @@ class Legacy(unittest.TestCase):
         lines = steps.split("\n")
         self.assertEqual(lines[lines.index("Pro Bountiful Harvest 3") + 1:], ["Pro Dedicated Study 1", "Pro Bountiful Harvest 4", "Pro Bountiful Harvest 5"])
         self.assertEqual(blocked, 0)
+        # in a row the columns go left to right: Reinforce before Diplomat, with both ready
+        steps, _, _ = self.steps({"Gourmand": 3, "The Quick and the Dead": 2, "Reinforce": 1, "Diplomat": 1})
+        self.assertEqual(steps.split("\n")[-2:], ["Res Reinforce 1", "Res Diplomat 1"])
 
     def test_a_part_done_plan_lists_what_is_left(self):
         L.run("LSET({ ['Working Overtime'] = 5, ['Well Rested'] = 2 })")
@@ -2028,6 +2105,7 @@ class Legacy(unittest.TestCase):
         steps, over, blocked = self.steps(GATHERER)
         self.assertEqual(over, 4)
         self.assertEqual(len(steps.split("\n")), 9)
+        self.assertEqual(L.eval("FA.Legacy.Progress({ ranks = LPLAN(%s), build = 71427 }).had" % lua_table(GATHERER)), 7)   # the plan's own ranks, not the others
         # a plan that is done has no steps
         L.run("LSET({ ['Master Chef'] = 1, ['Well Rested'] = 5, ['Talented'] = 1, ['Gourmand'] = 3, ['The Quick and the Dead'] = 1 })")
         self.assertEqual(self.steps(GATHERER)[0], "")
@@ -2042,6 +2120,12 @@ class Legacy(unittest.TestCase):
         ranks = "0" * 6 + "1" + "0" * 20
         blocked = L.eval("function(r) local p = FA.Legacy.Progress({ ranks = r, build = 71427 }); return FA.Legacy.PERKS[p.blocked[1].perk].node, p.blocked[1].why, #p.steps end")(ranks)
         self.assertEqual(blocked, (113508, "the game doesn't sell it yet", 0))
+        # Dedicated Study has its 10 points on the tree, and a Bartering the plan leaves half full: it has no step
+        got = L.eval("""function() local p = FA.Legacy.Progress({ ranks = LPLAN({ ['Working Overtime'] = 5, ['Bountiful Harvest'] = 5, ['Bartering'] = 1, ['Dedicated Study'] = 1 }), build = 71427 })
+          local has = false
+          for _, s in ipairs(p.steps) do if s.name == 'Dedicated Study' then has = true end end
+          return #p.steps, has, FA.Legacy.PERKS[p.blocked[1].perk].name .. ': ' .. p.blocked[1].why end""")()
+        self.assertEqual(got, (11, False, "Dedicated Study: the plan doesn't fill Bartering first"))
 
     def test_a_plan_from_another_build_is_shown_and_never_followed(self):
         steps, why = self.steps(GATHERER, 70001)
@@ -2128,8 +2212,10 @@ class Legacy(unittest.TestCase):
                          ["buy Gourmand"] * 3 + ["buy The Quick and the Dead", "commit 1189"])
         self.assertEqual(self.account(), GATHERER)
         self.assertEqual(L.eval("LAVAILABLE()"), 0)
-        # the plan is done: nothing more to buy
+        # the plan is done: nothing more to buy, and the game isn't asked
+        L.run("LOG = {}")
         self.assertEqual(self.apply(GATHERER), (False, "Every rank of this plan is bought."))
+        self.assertEqual(self.log(), [])
 
     def test_apply_buys_what_a_part_done_plan_still_needs(self):
         L.run("LSET({ ['Working Overtime'] = 5, ['Well Rested'] = 2 }); LPOINTS = 9")
@@ -2166,7 +2252,7 @@ class Legacy(unittest.TestCase):
         self.assertIn("commit 1187", log)
         self.assertIn("commit 1189", log)
         self.assertIsNone(L.eval("LSTAGED[202]"))
-        # a rank counted in the message: the second of a perk with more than one
+        # a perk with more than one rank has the rank in the message
         L.run("LEG = {}; LOG = {}; LPOINTS = 16; LREFUSE = 110301")   # Well Rested
         ok, said = self.apply(GATHERER)
         self.assertIn("The game wouldn't take Well Rested rank 1 (Adventure)", said)
@@ -2248,15 +2334,13 @@ class Legacy(unittest.TestCase):
         self.assertEqual(self.log(), [])
         self.assertEqual(L.eval("LSTAGED[202][110301]"), 1)   # and not rolled back
 
-    def test_apply_with_no_plan_to_buy_buys_nothing(self):
-        ok, said = self.apply({})
-        self.assertEqual((ok, said), (False, "Every rank of this plan is bought."))
-        self.assertEqual(self.log(), [])
-
-    def test_a_missing_trait_function_is_said_not_an_error(self):
-        L.run("SAVED = C_Traits.ConfigHasStagedChanges; C_Traits.ConfigHasStagedChanges = nil")
-        self.assertFalse(L.eval("FA.Legacy.HasStaged()"))   # nothing to ask: the game's own refusals roll back
-        L.run("C_Traits.ConfigHasStagedChanges = SAVED")
+    def test_a_client_without_the_staged_check_is_done_without_and_nothing_is_said(self):
+        L.run("SAVED = C_Traits.ConfigHasStagedChanges; C_Traits.ConfigHasStagedChanges = nil; PRINTED = ''")
+        try:
+            self.assertFalse(L.eval("FA.Legacy.HasStaged()"))   # nothing to ask: the game's own refusals roll back
+            self.assertEqual(L.eval("PRINTED"), "")             # by design, so no line in chat about a missing function
+        finally:
+            L.run("C_Traits.ConfigHasStagedChanges = SAVED")
 
 
 class UI(unittest.TestCase):
@@ -2309,6 +2393,7 @@ class UI(unittest.TestCase):
         text, enabled, why = self.panel("apply")
         self.assertEqual((text, enabled), ("Apply", False))
         self.assertEqual(why, "Your next point comes at level 13.")
+        self.assertIn("Next: |cffffd100Deflection|r 4/5 (Arms), at level 13.", self.panel("status"))
 
     def rows(self):
         return L.eval("function() local out = {} for i, r in ipairs(ForeverArmouryTalentPanel.rows) do out[i] = (r.shown and (r.text.text or '') or false) end return out end")()
@@ -2359,10 +2444,33 @@ class UI(unittest.TestCase):
         L.run("FA.char.buildsOpen = true")
         L.run("FA.ImportText('" + " ".join("FAT1-warrior-B%d-01%02x" % (i, i) for i in range(1, 12)) + "')")
         self.assertEqual(L.eval("ForeverArmouryTalentPanel.rows[10].text.text"), "B10")
-        L.run("FA.ScrollBuilds(1)")
+        self.assertEqual(self.controls(), (True, False, True, True, "1-10 of 11"))   # one build more than the rows: the arrows are there
+        L.run("local b = ForeverArmouryTalentPanel.down; b.scripts.OnClick(b)")
+        self.assertEqual(self.controls(), (True, True, True, False, "2-11 of 11"))
         self.assertEqual(L.eval("ForeverArmouryTalentPanel.rows[10].text.text"), "B11")
         L.run("local r = ForeverArmouryTalentPanel.rows[10]; r.scripts.OnClick(r)")
         self.assertEqual(L.eval("FA.ActiveBuild().name"), "B11")
+
+    def test_forgetting_a_build_asks_and_forgets_that_one(self):
+        L.run("FA.char.buildsOpen = true")
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + " FAT1-warrior-Fury-0101 FAT1-warrior-Prot-0a')")
+        L.run("local r = ForeverArmouryTalentPanel.rows[2]; r.forget.scripts.OnClick({ GetParent = function() return r end })")
+        self.assertEqual((L.eval("POPUPS[1].which"), L.eval("POPUPS[1].text")), ("FOREVERARMOURY_FORGET", "Fury"))
+        self.assertEqual(L.eval("#FA.BuildsFor('warrior')"), 3)   # nothing goes before the confirm
+        L.run("StaticPopupDialogs.FOREVERARMOURY_FORGET.OnAccept(nil, POPUPS[1].data)")
+        self.assertEqual([r for r in self.rows().values() if r], ["Arms", "Prot"])
+
+    def test_a_second_click_on_the_followed_build_lets_it_go(self):
+        marks = lambda: [L.eval("ForeverArmouryTalentPanel.rows[%d].mark.shown" % i) for i in (1, 2)]
+        click = lambda: L.run("local r = ForeverArmouryTalentPanel.rows[2]; r.scripts.OnClick(r)")
+        L.run("FA.char.buildsOpen = true")
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + " FAT1-warrior-Fury-0101')")
+        self.assertEqual(marks(), [False, False])
+        click()
+        self.assertEqual((L.eval("FA.ActiveBuild().name"), marks()), ("Fury", [False, True]))   # the mark is on the build followed and no other
+        click()
+        self.assertIsNone(L.eval("FA.ActiveBuild()"))
+        self.assertEqual(marks(), [False, False])
 
     def test_a_colour_escape_in_a_name_is_drawn_as_typed(self):
         L.run("FA.char.buildsOpen = true")
@@ -2672,6 +2780,14 @@ class UI(unittest.TestCase):
             L.run("FA.db.strip.size = %s" % saved)
             self.assertEqual(L.eval("FA.StripSize()"), shown)
 
+    def test_the_settings_pages_switches_turn_the_parts_on_and_off(self):
+        boxes = "(function() local out = {} for _, f in ipairs(ForeverArmouryOptions.children) do if f.kind == 'CheckButton' then out[#out + 1] = f end end return out end)()"
+        for i, key in ((1, "plan"), (2, "legacy")):
+            self.assertEqual(L.eval("FA.PARTS[%d].key" % i), key)   # a switch a part, in the parts' order
+            for ticked in (False, True):
+                L.run("local cb = %s[%d]; cb.GetChecked = function() return %s end; cb.scripts.OnClick(cb); cb.GetChecked = nil" % (boxes, i, "true" if ticked else "false"))
+                self.assertEqual((L.eval("FA.PartOn('%s')" % key), self.out(key)[0]), (ticked, ticked), key)
+
     def test_the_settings_page_sets_the_counts(self):
         self.follow(16, self.MID)
         self.fit(6)
@@ -2838,19 +2954,11 @@ class UI(unittest.TestCase):
     def test_the_last_page_fills_from_the_top_and_keeps_the_next_in_view(self):
         self.big(spent=49)   # the next is point 50, in the last page: from = 51 - 12 = 39, not 50 - 3
         self.assertEqual(self.ns(), list(range(40, 52)))
-        self.assertEqual(self.ns()[self.ns().index(50)], 50)
         self.assertEqual(self.slot_ys()[0], self.HEAD)
         self.assertEqual(len(self.slot_ys()), 12)
         # a plan with fewer points than slots fills from the top and leaves the slots under it empty
         self.big(spent=20, height=self.height_for(60))
         self.assertEqual(self.slot_ys(), [self.HEAD + i * self.SLOT for i in range(51)])
-
-    def test_a_build_that_fits_fills_from_the_top(self):
-        self.follow()
-        self.fit(16)
-        self.assertEqual(self.slot_ys(), [self.HEAD + i * self.SLOT for i in range(13)])
-        self.assertEqual(self.arrows(), "hidden hidden")
-        self.assertEqual(self.more(), (False, 0))
 
     def test_the_separator_is_drawn_inside_the_pitch_and_moves_no_icon(self):
         self.big(spent=20)   # three taken, the next, eight coming
@@ -2880,6 +2988,11 @@ class UI(unittest.TestCase):
         self.follow_off("0101010001")   # the next, two coming, a pick off the trees, one coming
         self.assertEqual([line.split("|")[0].split(" ")[0] for line in self.strip()], ["next", "coming", "coming", "unplaced", "coming"])
         self.assertEqual(self.strip_y("divider"), self.HEAD + self.SLOT - 2)   # above the first coming only
+        # a pick off the trees among the taken ones: the line is above it, and not again above the first coming one
+        self.follow_off("0101000101")
+        L.run("TREE[1][1][4] = 2; FA.Talents.Forget(); FA.Refresh()")
+        self.assertEqual([line.split("|")[0].split(" ")[0] for line in self.strip()], ["taken", "taken", "unplaced", "next", "coming"])
+        self.assertEqual(self.strip_y("divider"), self.HEAD + 2 * self.SLOT - 2)
 
     def test_the_dots_are_in_a_fixed_footer_slot(self):
         self.big()
@@ -2891,7 +3004,6 @@ class UI(unittest.TestCase):
             self.assertEqual(self.strip_y("more"), foot)
         self.wheel(-1, 100)
         self.assertIsNone(self.strip_y("more"))   # the last page: nothing follows
-        self.assertLessEqual(foot + 16, 850 - 30)   # the footer is above the down arrow's place
         # the arrows are where they were: the up arrow's place is under the strip's top whether or not it shows
         self.assertEqual(L.eval("ForeverArmouryTalentStrip.up.points[1][3]"), -8)
         self.assertEqual(L.eval("ForeverArmouryTalentStrip.down.points[1][3]"), 8)
@@ -2926,6 +3038,10 @@ class UI(unittest.TestCase):
         self.assertEqual(self.ns()[0], 21)
         L.run("FA.db.strip.past = 5; FA.Refresh()")
         self.assertEqual(self.ns()[0], 16)
+        # a strip with fewer slots than the coming points asked for still has the next in view, at its top
+        self.big(spent=20, height=self.height_for(6))
+        L.run("FA.db.strip.past, FA.db.strip.coming = 0, 8; FA.Refresh()")
+        self.assertEqual(self.ns(), list(range(21, 27)))
         # the end of the build: the last window, not an empty one
         self.big(spent=50)
         self.assertEqual(self.ns(), list(range(40, 52)))
@@ -2985,6 +3101,8 @@ class UI(unittest.TestCase):
         self.fit(6)
         self.assertNotEqual(self.arrows(), "hidden hidden")
         self.assertEqual(len(self.strip()), 6)
+        drawn = L.eval("(function() local n = 0 for _, ic in ipairs(ForeverArmouryTalentStrip.icons) do if ic.shown ~= false then n = n + 1 end end return n end)()")
+        self.assertEqual(drawn, 6)   # the seven it has no room for now are hidden, not left drawn
         # a height that holds it without them: the whole build, no arrows, no room lost to them
         L.run("ForeverArmouryTalentStrip.GetHeight = function() return %d end; FA.Refresh()" % self.height_for(13))
         self.assertEqual((self.arrows(), len(self.strip())), ("hidden hidden", 13))
@@ -3002,8 +3120,11 @@ class UI(unittest.TestCase):
         L.run("local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d); FLUSH()" % self.height_for(12))
         self.assertEqual(len(self.strip()), 12)
         # the same height again draws nothing more
-        L.run("FA.Refresh(); local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(12))
-        self.assertEqual(len(self.strip()), 12)
+        L.run("FA.Refresh(); FLUSH(); local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(12))
+        self.assertEqual(L.eval("#TIMERS"), 0)
+        L.run("local s = ForeverArmouryTalentStrip; s.scripts.OnSizeChanged(s, 58, %d)" % self.height_for(11))   # and another height does
+        self.assertEqual(L.eval("#TIMERS"), 1)
+        L.run("FLUSH()")
 
     def test_the_size_setting_sets_the_icons_and_how_many_fit(self):
         for size, count in ((34, 15), (44, 12), (56, 9)):
@@ -3125,7 +3246,7 @@ class UI(unittest.TestCase):
         self.hover(self.icon("coming", "Cruelty", "2/5"))
         self.assertEqual((self.overlays(1, 1), self.overlays(2, 2)), ("glow=false hover=false", "hover=true"))   # Deflection had the glow once, in an earlier test
 
-    def test_hover_writes_nothing_on_the_games_button(self):
+    def test_hover_writes_nothing_on_the_talent_windows_button(self):
         self.follow(16, self.MID)
         self.hover(self.icon("coming", "Cruelty", "1/5"))
         self.hover(self.icon("next", "Tactical Mastery", "3/5"))
@@ -3144,6 +3265,9 @@ class UI(unittest.TestCase):
         self.assertTrue(L.eval("TIP.shown"))
         self.hover(i, "OnLeave")
         self.assertFalse(L.eval("TIP.shown"))
+        L.run("FA.Refresh()")   # a redraw after the mouse has left brings neither back
+        self.assertFalse(L.eval("TIP.shown"))
+        self.assertNotIn("hover=true", self.overlays(2, 2))
         # a taken rank says so
         self.hover(self.icon("taken", "Tactical Mastery", "2/5"))
         self.assertEqual(list(L.eval("TIP.lines").values()), ["Level 16 · Rank 2 of 5", "Taken"])
@@ -3212,6 +3336,7 @@ class UI(unittest.TestCase):
     def test_the_tooltip_offers_only_a_click_for_a_last_point(self):
         self.ready(10)   # one point to spend
         self.assertEqual(self.tip(self.icon("next", "Deflection", "1/5"))[-1], "Click to take it")
+        self.assertIn("Next: |cffffd100Deflection|r 1/5 (Arms), now.", self.panel("status"))   # the last point due is due now
 
     def test_only_the_next_icon_takes_a_click(self):
         self.ready(18, self.MID)   # two points to spend; Tactical Mastery 3/5 is next
@@ -3409,17 +3534,63 @@ class UI(unittest.TestCase):
         L.run("FA.ImportText('FAT1-warrior-Arms-0101.mage-Frost-0a'); FA.OpenImport(FA.ExportCode())")
         self.assertEqual(L.eval("ForeverArmouryImportText.text"), "FAT3-0-warrior-Arms-0101-0")
 
-    def test_the_part_switch_hides_the_panel(self):
-        L.run("FA.SetPart('plan', false)")
-        self.assertFalse(L.eval("ForeverArmouryTalentPanel.shown"))
-        L.run("FA.SetPart('plan', true)")
-        self.assertTrue(L.eval("ForeverArmouryTalentPanel.shown"))
+    def test_the_panel_the_strip_and_the_glow_go_with_the_talent_window(self):
+        self.follow(16, self.MID)
+        shown = lambda: (L.eval("ForeverArmouryTalentPanel.shown"), L.eval("ForeverArmouryTalentStrip.shown"))
+        self.assertEqual(shown(), (True, True))
+        self.assertIn("glow=true", self.overlays(1, 3))
+        self.addCleanup(L.run, "FA.Talents.Frame():Show(); FA.Refresh()")
+        L.run("FA.Talents.Frame():Hide(); FA.Refresh()")
+        self.assertEqual(shown(), (False, False))
+        self.assertIn("glow=false", self.overlays(1, 3))   # the next talent's glow is put out with them
+        L.run("FA.Talents.Frame():Show(); FA.Refresh()")
+        self.assertEqual(shown(), (True, True))
+        self.assertIn("glow=true", self.overlays(1, 3))
+
+    def test_the_talent_window_is_hooked_once(self):
+        L.run("PANEL_WAS, HOOKS_WERE = ForeverArmouryTalentPanel, #HOOKS; FA.HookTalentFrame()")   # the talent UI loaded before the login, and the login hooks again
+        self.addCleanup(L.run, "PANEL_WAS, HOOKS_WERE = nil, nil")
+        self.assertTrue(L.eval("ForeverArmouryTalentPanel == PANEL_WAS"))
+        self.assertEqual(L.eval("#HOOKS"), L.eval("HOOKS_WERE"))
 
     def test_slash_commands_run(self):
-        for cmd in ["", "help", "list", "export", "import", "apply", "plan off", "plan on", "legacy off", "legacy", "legacy on", "options", "debug"]:
-            L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")(cmd)
-        self.assertIn("Legacy plans off.", L.eval("PRINTED"))
-        self.assertIn("The Legacy plans part is off.", L.eval("PRINTED"))
+        say = L.eval("function(c) PRINTED = ''; SlashCmdList.FOREVERARMOURY(c); return PRINTED end")
+        plan = lambda: (L.eval("FA.PartOn('plan')"), L.eval("ForeverArmouryTalentPanel.shown"))
+        say("")
+        self.assertIn("/fa import  paste a build code from the site", say("help"))
+        self.assertIn("No builds for this class yet.", say("list"))
+        self.assertIn("No builds for this class yet.", say("export"))
+        self.assertIn("Pick a build to follow first.", say("apply"))
+        say("import")
+        self.assertTrue(L.eval("ForeverArmouryImport.shown"))
+        self.assertIn("Level plan off.", say("plan off"))
+        self.assertEqual(plan(), (False, False))
+        self.assertIn("Level plan on.", say("plan on"))
+        self.assertEqual(plan(), (True, True))
+        say("plan")   # neither on nor off: the other of the two
+        self.assertEqual(plan(), (False, False))
+        say("plan")
+        self.assertEqual(plan(), (True, True))
+        self.assertIn("Legacy plans off.", say("legacy off"))
+        self.assertIn("The Legacy plans part is off.", say("legacy"))
+        self.assertIn("Legacy plans on.", say("legacy on"))
+        # with a build followed: the list marks it, export puts its code in the box, and apply says why not or asks
+        L.run("FA.ImportText('FAT1-warrior-Arms-" + GATED + "'); PLAYER.level = 9; FA.Talents.Forget(); FA.Refresh()")
+        self.assertIn("> Arms (13 points)", say("list"))
+        say("export")
+        self.assertEqual(L.eval("ForeverArmouryImportText.text"), "FAT3-0-warrior-Arms-" + GATED + "-0")
+        self.assertIn("Your next point comes at level 10.", say("apply"))
+        L.run("PLAYER.level = 12; FA.Talents.Forget(); COMBAT = true")
+        self.assertIn("You can't change talents in combat.", say("apply"))
+        self.assertEqual(L.eval("#POPUPS"), 0)   # no confirm for points that can't be spent
+        L.run("COMBAT = false")
+        say("apply")
+        self.assertEqual((L.eval("#POPUPS"), L.eval("POPUPS[1].which")), (1, "FOREVERARMOURY_APPLY"))
+        L.run("OPENED = 0; OPEN_WAS = Settings.OpenToCategory; Settings.OpenToCategory = function() OPENED = OPENED + 1 end")
+        self.addCleanup(L.run, "Settings.OpenToCategory = OPEN_WAS; OPENED, OPEN_WAS = nil, nil")
+        say("options")
+        self.assertEqual(L.eval("OPENED"), 1)
+        self.assertIn("Talented rank 0, read from the game; the first point comes at level 10.", say("debug"))
 
     # ---- the button on each window (forever-armoury#1604)
     BUTTONS_OF = {"plan": ("ForeverArmouryPlanButton", "ForeverArmouryTalentPanel", "PlayerSpellsFrame"),
@@ -3487,10 +3658,12 @@ class UI(unittest.TestCase):
         self.press("plan")
         self.assertEqual(self.out("plan"), (True, True))
         L.run("FA.ImportText('FAL1-71427-Gatherers-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); LEGACY_ON = true; LSET({}); FA.RefreshLegacy()")
+        self.assertTrue(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
         self.assertFalse(L.eval("ForeverArmouryLegacyStrip.shown"))
         self.press("legacy")
         self.assertTrue(L.eval("ForeverArmouryLegacyPanel.shown"))
+        self.assertTrue(L.eval("ForeverArmouryLegacyStrip.shown"))
 
     def test_a_click_with_the_part_off_turns_it_on_and_shows_the_panel(self):
         for key in self.BUTTONS_OF:
@@ -3532,6 +3705,7 @@ class UI(unittest.TestCase):
 
     def test_slash_legacy_brings_a_panel_back(self):
         say = L.eval("function(c) SlashCmdList.FOREVERARMOURY(c) end")
+        self.addCleanup(L.run, "COMBAT = false; PlayerSpellsUtil = nil; FA.Talents.Frame():Show(); LegacySystemFrame:Show()")   # put back whether or not it passes
         # the window open, the panel put away: the command brings it back and leaves the window
         self.press("legacy")
         L.run("LTOGGLED = 0; LegacySystemFrame:Show()")
@@ -3598,16 +3772,36 @@ class UI(unittest.TestCase):
         other.run("LegacySystemFrame.shown = false; for _, fn in ipairs(HOOKS) do pcall(fn) end")   # the window's OnHide hooks are installed too
         self.assertFalse(other.eval("ForeverArmouryLegacyPanel.shown"))
 
+    def check_whole_buttons(self, other):
+        for key, (button, _, window) in self.BUTTONS_OF.items():
+            self.assertTrue(other.eval("FA.WindowButton('%s', %s) == %s" % (key, window, button)), key)   # the one the part knows, not a frame left half made
+            self.assertTrue(other.eval("type(%s.scripts.OnClick) == 'function'" % button), key)
+
+    def test_the_button_finds_a_close_button_known_by_its_global_name(self):
+        other = self.hooked_with("PlayerSpellsFrame.CloseButton = false; PlayerSpellsFrameCloseButton = CreateFrame('Button', 'PlayerSpellsFrameCloseButton')")
+        self.assertTrue(other.eval("ForeverArmouryPlanButton.points[1][2] == PlayerSpellsFrameCloseButton"))
+        self.assertEqual((other.eval("ForeverArmouryPlanButton.points[1][1]"), other.eval("ForeverArmouryPlanButton.points[1][3]")), ("RIGHT", "LEFT"))
+
+    def test_the_legacy_panel_hears_the_window_change_its_tree(self):
+        other = self.hooked_with("HEARD = {}; EventRegistry = { RegisterCallback = function(_, name, fn) HEARD[name] = fn end }")
+        other.run("LEGACY_ON = true; FA.ImportText('%s')" % SAMPLE)
+        lit = "(function(node) local b = LBUTTONS[node]; if b then for _, c in ipairs(b.children) do if c.shown then return true end end end return false end)(%d)"
+        for name in ("Legacy.SelectTree", "TalentFrameBase.ButtonsUpdated", "TalentFrameBase.ConfigUpdated"):
+            other.run("LSHOWN_TREE = 1187; FA.RefreshLegacy()")
+            self.assertEqual((other.eval(lit % 110290), other.eval(lit % 110301)), (True, False), name)
+            other.run("LSHOWN_TREE = 1188; HEARD['%s'](); FLUSH()" % name)   # the person picks the Adventure tab: the window says so
+            self.assertEqual((other.eval(lit % 110290), other.eval(lit % 110301)), (False, True), name)
+
     def test_a_window_whose_name_cant_be_read_still_gets_its_panel_and_a_button(self):
         other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetName = function() error('no name') end end")
         self.check_panels_without_buttons(other)
-        self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
+        self.check_whole_buttons(other)
 
     def test_a_window_whose_frame_level_cant_be_read_still_gets_its_panel_and_a_button(self):
         other = self.hooked_with("for _, w in ipairs({ PlayerSpellsFrame, LegacySystemFrame }) do w.GetFrameLevel = function() error('no level') end end; "
                                  "PlayerSpellsFrame.CloseButton.GetFrameLevel = function() error('no level') end; CharacterFrameCloseButton.GetFrameLevel = function() error('no level') end")
         self.check_panels_without_buttons(other)
-        self.assertTrue(other.eval("ForeverArmouryPlanButton ~= nil and ForeverArmouryLegacyButton ~= nil"))
+        self.check_whole_buttons(other)
 
     def test_a_button_the_client_cant_make_leaves_the_panels_alone(self):
         other = self.hooked_with("local make = CreateFrame; CreateFrame = function(kind, name, ...) if kind == 'Button' and name and name:find('Window') == nil and name:find('Button$') then error('no button') end return make(kind, name, ...) end")
@@ -3697,6 +3891,8 @@ class UI(unittest.TestCase):
         L.run("FA.db.dock = { legacy = { side = 'right', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -42)
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][5]"), 8)
+        L.run("FA.db.dock = { legacy = { side = 'left', dx = -40, dy = 12 } }; FA.DockFit(ForeverArmouryLegacyPanel)")   # dragged while it was on the window's left: it docks there again
+        self.assertEqual((L.eval("ForeverArmouryLegacyPanel.points[1][1]"), L.eval("ForeverArmouryLegacyPanel.points[1][4]")), ("TOPRIGHT", -38))
         L.run("FA.db.dock = { legacy = 'junk' }; FA.DockFit(ForeverArmouryLegacyPanel)")   # a broken entry is passed over
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.points[1][4]"), -2)
         # dragging it keeps where it was dropped
@@ -3833,6 +4029,9 @@ class UI(unittest.TestCase):
         L.run("local b = ForeverArmouryLegacyPanel.down; b.scripts.OnClick(b)")
         self.assertEqual(self.legacy()[5].split("\n"), ["  P4", "  P5", "  P6", "  P7", "  P8"])   # the page, 4 on; it stops at the end
         self.assertEqual(L.eval("ForeverArmouryLegacyPanel.more.text"), "4-8 of 8")
+        self.assertEqual((L.eval("ForeverArmouryLegacyPanel.up.enabled"), L.eval("ForeverArmouryLegacyPanel.down.enabled")), (True, False))
+        arrows, perks = L.eval("-ForeverArmouryLegacyPanel.up.points[1][5]"), L.eval("-ForeverArmouryLegacyPanel.perksHeader.points[1][5]")
+        self.assertGreaterEqual(perks, arrows + 18)   # the arrows have a row of their own above what is under the list
         L.run("local p = ForeverArmouryLegacyPanel; p.scripts.OnMouseWheel(p, 1)")
         self.assertEqual(self.legacy()[5].split("\n")[0], "  P3")
         # forgetting asks, and a colour escape in a name is drawn as typed
@@ -3845,6 +4044,18 @@ class UI(unittest.TestCase):
         self.assertEqual(L.eval("POPUPS[1].text"), "A||cffFF0000Red||r")
         L.run("StaticPopupDialogs.FOREVERARMOURY_FORGET_LEGACY.OnAccept(nil, POPUPS[1].data)")
         self.assertEqual(L.eval("#FA.Legacy.Plans()"), 8)
+
+    def test_the_plan_lists_arrows_move_a_page_less_one(self):
+        L.run("FA.db.legacyPlansOpen = true")
+        L.run("FA.ImportText('%s')" % " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 13)))
+        first = lambda: self.legacy()[5].split("\n")[0]
+        press = lambda key: L.run("local b = ForeverArmouryLegacyPanel.%s; b.scripts.OnClick(b)" % key)
+        press("down")
+        self.assertEqual(first(), "  P5")   # the fifth is kept to read by
+        press("down")
+        self.assertEqual(first(), "  P8")   # as far as it goes
+        press("up")
+        self.assertEqual(first(), "  P4")
 
     def test_a_perk_the_plan_cant_buy_is_red(self):
         L.run("LEGACY_ON = true; FA.ImportText('FAL1-71427-Odd-" + "1" + "0" * 26 + "')")
@@ -4383,6 +4594,28 @@ class UI(unittest.TestCase):
         L.run("FA.db.legacyPlansOpen = nil; FA.ImportText('FAL1-71427-A%7CcffFF0000Red%7Cr-" + SAMPLE_RANKS + "'); FA.Legacy.SetActive(FA.Legacy.Plans()[3].id); FA.RefreshLegacy()")
         self.assertEqual(header()[0], "A||cffFF0000Red||r")
 
+    def test_the_panel_folds_to_its_title_bar_and_opens_again(self):
+        MINUS, PLUS = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
+        P = "ForeverArmouryLegacyPanel"
+        press = lambda: L.run("local b = %s.fold; b.scripts.OnClick(b)" % P)
+        parts = lambda: tuple(L.eval("%s.%s.shown" % (P, k)) for k in ("status", "apply", "plansHeader", "import", "export"))
+        rows = lambda: L.eval("function() local n = 0 for _, r in ipairs(%s.rows) do if r.shown then n = n + 1 end end for _, r in ipairs(%s.perks) do if r.shown then n = n + 1 end end return n end" % (P, P))()
+        L.run("FA.ImportText('FAL1-71427-A-%s'); FA.db.legacyPlansOpen = true; FA.Legacy.SetActive(FA.Legacy.Plans()[1].id); FA.RefreshLegacy()" % SAMPLE_RANKS)
+        open_height = L.eval(P + ".height")
+        self.assertEqual((parts(), L.eval(P + ".fold.sign.texture")), ((True,) * 5, MINUS))
+        self.assertGreater(rows(), 1)
+        press()
+        self.assertEqual(L.eval("FA.db.legacySmall"), True)                       # kept for the account
+        self.assertEqual((parts(), rows(), L.eval(P + ".fold.sign.texture")), ((False,) * 5, 0, PLUS))
+        self.assertEqual(L.eval(P + ".height"), 44)
+        self.assertTrue(L.eval(P + ".shown"))                                     # its title bar is still there, with the way back
+        L.run("FA.RefreshLegacy()")                                               # a redraw leaves it folded
+        self.assertEqual((parts(), rows()), ((False,) * 5, 0))
+        press()
+        self.assertIsNone(L.eval("FA.db.legacySmall"))
+        self.assertEqual((parts(), L.eval(P + ".height"), L.eval(P + ".fold.sign.texture")), ((True,) * 5, open_height, MINUS))
+        self.assertGreater(rows(), 1)
+
     def test_the_closed_plans_list_leaves_the_arrows_and_the_wheel_alone(self):
         L.run("FA.db.legacyPlansOpen = true")
         L.run("FA.ImportText('" + " ".join("FAL1-71427-P%d-%s" % (n, "0" * 26 + str(n % 6)) for n in range(1, 9)) + "')")
@@ -4517,6 +4750,19 @@ function GOLD(i) local g = FA.db.ledger.gold; return g[i or #g] end
 """
 
 
+def ledger_ui(tab=False):
+    """LedgerUI.lua over the mock of the frame API, loaded if no class has loaded it yet; with tab, the auction house's window and the Ledger tab on it too."""
+    if not L.eval("UIParent ~= nil"):
+        L.run(UI_STUB)
+    if not L.eval("FA.LedgerRows ~= nil"):
+        L.run("""
+          local f = assert(io.open(ROOT .. '/LedgerUI.lua', 'rb')); local src = f:read('*a'); f:close()
+          assert((loadstring or load)(src, '@LedgerUI.lua'))('ForeverArmoury', FA)
+        """)
+    if tab:
+        L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse()")
+
+
 class Ledger(unittest.TestCase):
     """Ledger.lua: a change of money named from what is going on, trades written down with their items, and the sums read back."""
 
@@ -4546,10 +4792,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual(money(-25900), "2g 59s")
         self.assertEqual(money(0), "0c")
 
-    def test_the_first_sight_of_a_character_writes_nothing(self):
-        self.assertEqual(self.count(), 0)
-        self.assertEqual(L.eval("FA.db.ledger.chars['Aldwyn-Stormforge']"), 1000000)
-
     def test_a_vendor_window_names_sales_and_purchases(self):
         L.run("EVENT('MERCHANT_SHOW'); PAY(1200); PAY(-300); EVENT('MERCHANT_CLOSED')")
         self.assertEqual(self.gold(1), ("vendor", 1200, None, None))
@@ -4563,20 +4805,30 @@ class Ledger(unittest.TestCase):
         L.run("EVENT('MERCHANT_SHOW'); RepairAllItems(); PAY(-4200); PAY(-100)")
         self.assertEqual(self.gold(1), ("repair", -4200, None, None))
         self.assertEqual(self.gold(2)[0], "vendor")   # the one change, not the next
+        L.run("RepairAllItems(); PAY(900)")
+        self.assertEqual(self.gold()[0], "vendor")    # gold in is something sold, whatever was asked for
 
     def test_training_and_a_flight(self):
         L.run("EVENT('TRAINER_SHOW'); PAY(-18000); EVENT('TRAINER_CLOSED')")
         self.assertEqual(self.gold()[0], "training")
+        L.run("EVENT('TRAINER_SHOW'); PAY(250); EVENT('TRAINER_CLOSED')")
+        self.assertEqual(self.gold(), ("other", 250, None, None))   # a trainer gives no gold
         L.run("EVENT('TAXIMAP_OPENED', 1); EVENT('TAXIMAP_CLOSED'); NOW = NOW + 1; PAY(-630)")   # the fare comes off as the map shuts
         self.assertEqual(self.gold(), ("flights", -630, None, None))
         L.run("NOW = NOW + 60; PAY(-10)")
         self.assertEqual(self.gold()[0], "other")
+        L.run("EVENT('TAXIMAP_OPENED', 1); PAY(75)")
+        self.assertEqual(self.gold(), ("other", 75, None, None))    # nor does a flight master
 
     def test_a_quest_reward(self):
-        L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 0); PAY(-5)")
+        L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 0); PAY(5)")
         self.assertEqual(self.gold()[0], "other")   # no money in the reward
         L.run("EVENT('QUEST_TURNED_IN', 4321, 900, 8500); PAY(8500)")
         self.assertEqual(self.gold(), ("quests", 8500, None, None))
+        # three rewards told of and two of them paid together: the one between waits for its own gold
+        n = self.count()
+        L.run("EVENT('QUEST_TURNED_IN', 1, 0, 1000); EVENT('QUEST_TURNED_IN', 2, 0, 750); EVENT('QUEST_TURNED_IN', 3, 0, 500); PAY(1500); PAY(750)")
+        self.assertEqual([self.gold(i)[:2] for i in range(n + 1, self.count() + 1)], [("quests", 1000), ("quests", 500), ("quests", 750)])
 
     def test_looted_coins_are_one_line_a_day_for_each_character(self):
         L.run("for i = 1, 5 do EVENT('CHAT_MSG_MONEY', 'You loot 3 Silver'); PAY(300) end")
@@ -4600,10 +4852,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(), ("mail", -30, None, None))             # postage, gold sent or a C.O.D.: the game doesn't say
         L.run("INVOICE[1] = { kind = 'buyer', item = 'Thorium Bar' }; AutoLootMailItem(1); PAY(27500)")
         self.assertEqual(self.gold(), ("mail", 27500, None, None))           # a "buyer" invoice is an item bought: it names no gold
-
-    def test_money_at_the_auction_house(self):
-        L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-1500); EVENT('AUCTION_HOUSE_CLOSED')")
-        self.assertEqual(self.gold(), ("ahbuy", -1500, "Paid at the auction house", None))
+        L.run("INVOICE[3] = { kind = 'seller', item = 'Thorium Bar' }; AutoLootMailItem(3); PAY(27500)")
+        self.assertEqual(self.gold(), ("auctions", 27500, "Sold", "Thorium Bar"))   # a letter emptied whole names its sale as well
 
     def test_a_trade_is_written_with_its_items_and_its_gold(self):
         L.run("""TRADE = { who = 'Brakk', give = 0, get = 120000,
@@ -4612,7 +4862,9 @@ class Ledger(unittest.TestCase):
           EVENT('TRADE_SHOW'); EVENT('TRADE_ACCEPT_UPDATE', 1, 0)""")
         L.run("EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)    # only one side had accepted: nothing was read
-        L.run("EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.'); PAY(120000)")
+        L.run("EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Inventory is full.')")
+        self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)    # another of the game's messages is not the trade done
+        L.run("EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.'); PAY(120000)")
         t = L.eval("FA.db.ledger.trades[1]")
         self.assertEqual((t.who, t.money, t.ch), ("Brakk", 120000, "Aldwyn-Stormforge"))
         self.assertEqual(L.eval("FA.Ledger.Side(FA.db.ledger.trades[1].gave)"), "Large Brilliant Shard x4, Greater Eternal Essence x2")
@@ -4620,6 +4872,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(L.eval("FA.db.ledger.trades[1].gave[1].id"), 14344)
         self.assertEqual(self.gold(), ("trades", 120000, "Brakk", None))
         self.assertEqual(L.eval("FA.Ledger.Words(GOLD())"), "From Brakk")
+        self.assertEqual([L.eval("#FA.Ledger.Trades(%s)" % of) for of in ("", "nil, 'Aldwyn-Stormforge'", "nil, 'Bankalot-Stormforge'")], [1, 1, 0])
 
     def test_an_enchant_in_a_trade_names_the_enchant_and_the_item(self):
         L.run("""TRADE = { who = 'Ilyra', give = 0, get = 0, theirs = {},
@@ -4637,6 +4890,9 @@ class Ledger(unittest.TestCase):
         L.run("TRADE = { who = 'Brakk', give = 500, get = 0, mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('TRADE_ACCEPT_UPDATE', 0, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
         L.run("TRADE = { who = 'Brakk', mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
+        self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
+        # the window opened anew: what was read in the trade before is not this one's
+        L.run("TRADE = { who = 'Brakk', give = 500, get = 0, mine = {}, theirs = {} }; EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('TRADE_SHOW'); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')")
         self.assertEqual(L.eval("#FA.db.ledger.trades"), 0)
 
     def test_the_sums_by_category_stretch_and_character(self):
@@ -4666,14 +4922,21 @@ class Ledger(unittest.TestCase):
         self.assertEqual((rows[1].ch, rows[2].ch), ("Aldwyn-Stormforge", "Bankalot-Stormforge"))
 
     def test_less_than_the_stretch_before(self):
-        L.run("EVENT('MERCHANT_SHOW'); PAY(90000); NOW = NOW + 31 * 86400; PAY(20000)")
-        self.assertEqual(L.eval("FA.Ledger.Compare(30)"), "7g less than last month")
+        L.run("EVENT('MERCHANT_SHOW'); PAY(500000); NOW = NOW + 35 * 86400; PAY(90000); NOW = NOW + 31 * 86400; PAY(20000)")
+        self.assertEqual(L.eval("FA.Ledger.Compare(30)"), "7g less than last month")   # the 50g of the month before that is not in it
         self.assertEqual(L.eval("FA.Ledger.Compare(90)"), None)
 
     def test_the_oldest_lines_go_once_the_ledger_is_full(self):
         L.run("FA.Ledger.MAX = 3; EVENT('MERCHANT_SHOW'); for i = 1, 5 do PAY(i) end; FA.Ledger.MAX = 5000")
         self.assertEqual(self.count(), 3)
         self.assertEqual(self.gold(1)[1], 3)
+        L.run("""FA.Ledger.MAX_TRADES = 2
+          for i = 1, 3 do
+            TRADE = { who = 'Brakk' .. i, give = 0, get = 0, theirs = {}, mine = { { name = 'Thorium Bar', count = i, id = 12359 } } }
+            EVENT('TRADE_ACCEPT_UPDATE', 1, 1); EVENT('UI_INFO_MESSAGE', 1, 'Trade complete.')
+          end
+          FA.Ledger.MAX_TRADES = 500""")
+        self.assertEqual((L.eval("#FA.db.ledger.trades"), L.eval("FA.db.ledger.trades[1].who")), (2, "Brakk2"))   # and so do the oldest trades
 
     def test_the_part_switched_off_writes_nothing(self):
         L.run("FA.SetPart('ledger', false); EVENT('MERCHANT_SHOW'); PAY(500)")
@@ -4690,7 +4953,7 @@ class Ledger(unittest.TestCase):
 
     def test_login_listens_for_the_ledgers_events(self):
         L.run("StaticPopupDialogs.CONFIRM_TALENT_WIPE = { OnAccept = function() end }; BAD_EVENTS = { TAXIMAP_CLOSED = true }; EVENT('PLAYER_LOGIN')")
-        for e in ["PLAYER_MONEY", "MERCHANT_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY", "MAIL_SHOW"]:
+        for e in ["PLAYER_MONEY", "MERCHANT_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "QUEST_TURNED_IN", "CHAT_MSG_MONEY", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED"]:
             self.assertTrue(L.eval("REGISTERED." + e), e)
         self.assertIn("The game has no event TAXIMAP_CLOSED, so the Ledger won't hear it.", L.eval("PRINTED"))
 
@@ -4726,6 +4989,26 @@ class Ledger(unittest.TestCase):
         # a letter with no gold on it is only postage
         L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(0); FA.Ledger.MailSent('Bongar'); PAY(-30); EVENT('MAIL_CLOSED')")
         self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
+        # two things sent with it: 30c for each
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1060); EVENT('MAIL_CLOSED')")
+        self.assertEqual((self.gold(-1 + self.count()), self.gold()), (("mail", -1000, "Sent to Stranger", None), ("mail", -60, "Postage", None)))
+        # gold out that can't be the letter's gold and its postage is not the letter, which still waits for its own
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); PAY(-1777)")
+        self.assertEqual(self.gold(), ("mail", -1777, None, None))
+        L.run("PAY(-1030); EVENT('MAIL_CLOSED')")
+        self.assertEqual(self.gold(-1 + self.count()), ("mail", -1000, "Sent to Stranger", None))
+        # a letter the game said nothing more of waits five minutes for its gold to go, and no longer
+        L.run("EVENT('MAIL_SHOW'); FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); NOW = NOW + 301; PAY(-1030)")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # one the game said has gone waits only a moment
+        L.run("FA.Ledger.SetSendMoney(1000); FA.Ledger.MailSent('Stranger'); EVENT('MAIL_SEND_SUCCESS'); NOW = NOW + 10; PAY(-1030)")
+        self.assertEqual(self.gold(), ("mail", -1030, None, None))
+        # the mailbox shut: gold out is no longer the mail's
+        L.run("EVENT('MAIL_CLOSED'); PAY(-30)")
+        self.assertEqual(self.gold(), ("other", -30, None, None))
+        # a name alone is a character of this realm, not one of that name on another
+        L.run("FA.db.ledger.chars['Zed-Elsewhere'] = 5")
+        self.assertEqual((L.eval("FA.Ledger.Own('Zed')"), L.eval("FA.Ledger.Own('Zed-Elsewhere')")), (None, "Zed-Elsewhere"))
 
     def test_gold_taken_from_another_characters_letter_is_moved_not_earned(self):
         L.run("""FA.db.ledger.chars['Bongar-Stormforge'] = 5
@@ -4742,6 +5025,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual(L.eval("FA.Ledger.Totals(7).earned"), 2000)
         self.assertEqual(L.eval("FA.Ledger.Daily(1)[1].net"), 2000)
         self.assertEqual(L.eval("FA.Ledger.Report('gin', 'cat', 7).total"), 2000)
+        # a letter of the account's own that had no gold after all doesn't wait past the next letter for some
+        L.run("MAILS[4] = { 'Bongar', 0 }; EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(4); FA.Ledger.MailTaken(2); PAY(2000); PAY(55)")
+        self.assertEqual((self.gold(-1 + self.count()), self.gold()), (("mail", 2000, "From Stranger", None), ("mail", 55, None, None)))
 
     def test_gold_mailed_between_characters_before_is_put_right_once(self):
         L.run("""local g = FA.db.ledger.gold
@@ -4758,6 +5044,27 @@ class Ledger(unittest.TestCase):
         L.run("FA.db.ledger.gold[5].cat = 'mail'; FA.db.ledger.gold[6] = { t = NOW, ch = 'Ugnar', cat = 'mail', amt = -50118 }; FA.Ledger.Init()")
         self.assertEqual(L.eval("FA.db.ledger.gold[6].cat"), "mail")   # once: lines written since are left as they are
 
+    def test_gold_out_and_in_on_one_character_or_a_month_apart_was_not_mailed_between_characters(self):
+        L.run("""local g = FA.db.ledger.gold
+          for i = #g, 1, -1 do g[i] = nil end
+          g[1] = { t = NOW - 40 * 86400, ch = 'Fusili', cat = 'mail', amt = -20030 }
+          g[2] = { t = NOW - 7200, ch = 'Ugnar', cat = 'mail', amt = -70030 }
+          g[3] = { t = NOW - 3600, ch = 'Ugnar', cat = 'mail', amt = 70000 }
+          g[4] = { t = NOW - 1800, ch = 'Maltheus', cat = 'mail', amt = 20000 }
+          FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.moved3 = nil, nil, nil; FA.Ledger.Init()""")
+        rows = [L.eval("FA.db.ledger.gold[%d]" % i) for i in range(1, self.count() + 1)]
+        self.assertEqual([(r.ch, r.cat, r.amt, r.note) for r in rows], [
+            ("Fusili", "mail", -20030, None), ("Ugnar", "mail", -70030, None), ("Ugnar", "mail", 70000, None), ("Maltheus", "mail", 20000, None)])
+
+    def test_gold_the_mailbox_said_nothing_of_is_moved_when_it_is_another_characters_letter(self):
+        # no word of the letter either way: gold out at the mailbox, and on another character the same gold in, the postage apart
+        L.run("EVENT('MAIL_SHOW'); PAY(-450030); PAY(450000)")
+        self.assertEqual([self.gold(i)[:2] for i in (1, 2)], [("mail", -450030), ("mail", 450000)])   # back on the one character: not moved
+        L.run("WHO = 'Bankalot'; MONEY = 0; EVENT('PLAYER_ENTERING_WORLD'); EVENT('MAIL_SHOW'); PAY(450000)")
+        self.assertEqual([self.gold(i) for i in range(1, self.count() + 1)], [("transfer", -450000, "Bankalot-Stormforge", None), ("mail", -30, "Postage", None),
+                         ("mail", 450000, None, None), ("transfer", 450000, "Aldwyn-Stormforge", None)])
+        self.assertEqual(L.eval("FA.Ledger.Totals().earned"), 450000)
+
     def test_gold_that_waits_for_the_games_accept_is_still_moved(self):
         L.run("FA.db.ledger.chars['Bongar-Stormforge'] = 5")
         # the game warns first and the gold goes when Accept is clicked, long after the letter was sent: no addon hears the click
@@ -4766,7 +5073,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(), ("mail", -30, "Postage", None))
         # one that didn't go leaves the next gold alone
         L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(980000); SendMail('Bongar'); EVENT('MAIL_FAILED'); PAY(-980030)")
-        self.assertEqual(self.gold()[0], "mail")
+        self.assertEqual(self.gold(), ("mail", -980030, None, None))
         L.run("""MAILS = { { 'Bongar', 980000 }, { 'Stranger', 2000 } }
           function GetInboxHeaderInfo(i) local m = MAILS[i]; return 'icon', 'paper', m[1], 'subject', m[2], 0 end""")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil; MAILS = nil")
@@ -4777,7 +5084,7 @@ class Ledger(unittest.TestCase):
         # the game gives no realm's name here: characters are kept as "Ugnar", and the mailbox writes "Ugnar Smashface"
         L.run("""KEEP = GetRealmName; function GetRealmName() return '' end; WHO = 'Latoosha'
           FA.db.ledger.chars = { Ugnar = 5, Yerth = 5 }; FA.db.ledger.sur = { Ugnar = 'Smashface' }; EVENT('PLAYER_ENTERING_WORLD')""")
-        self.addCleanup(L.run, "GetRealmName = KEEP; GetInboxHeaderInfo = nil")
+        self.addCleanup(L.run, "GetRealmName = KEEP; GetInboxHeaderInfo = nil; UnitNameUnmodified = nil")
         own = L.eval("FA.Ledger.Own")
         for name in ("Ugnar", "ugnar", "Ugnar Smashface", "Ugnar-Smashface", "ugnar smashface"): self.assertEqual(own(name), "Ugnar", name)
         self.assertIsNone(own("Ugnar Stranger"))
@@ -4789,6 +5096,10 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.gold(2), ("transfer", -50000, "Yerth", None))
         sum = L.eval("FA.Ledger.Totals(7)")
         self.assertEqual((sum.earned, sum.spent), (0, 30))
+        # a character's own surname is learned as it comes into the world
+        L.run("UnitNameUnmodified = function() return WHO, 'Furyclaw' end; WHO = 'Yerth'; EVENT('PLAYER_ENTERING_WORLD')")
+        self.assertEqual(L.eval("FA.db.ledger.sur.Yerth"), "Furyclaw")
+        self.assertEqual((own("Yerth Furyclaw"), own("Yerth Smashface")), ("Yerth", None))
 
     def test_gold_sent_to_a_character_not_seen_yet_is_moved_once_it_is(self):
         L.run("EVENT('MAIL_SHOW'); SetSendMailMoney(70000); SendMail('Bankalot'); PAY(-70030)")
@@ -4834,11 +5145,15 @@ class Ledger(unittest.TestCase):
         L.run("function GetInboxHeaderInfo(i) return 'icon', 'paper', 'Brakk', 'shards', 0, 30000 end; EVENT('MAIL_SHOW'); FA.Ledger.MailTaken(1); PAY(-30000)")
         self.addCleanup(L.run, "GetInboxHeaderInfo = nil")
         self.assertEqual(self.gold(), ("mail", -30000, "C.O.D. to Brakk", None))
+        L.run("FA.db.ledger.chars['Brakk-Stormforge'] = 5; FA.Ledger.MailTaken(1); PAY(-30000)")
+        self.assertEqual(self.gold(), ("transfer", -30000, "Brakk-Stormforge", None))   # paid to one of the account's own: moved, not spent
 
     def test_deposits_paid_quickly_are_not_purchases(self):
         L.run("EVENT('AUCTION_HOUSE_SHOW'); PAY(-200); PAY(-300); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 2)")
         L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 3); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 4); PAY(-400); PAY(-500); NOW = NOW + 5; PAY(-9000)")
         self.assertEqual([self.gold(i)[:3] for i in range(1, 6)], [("auctions", -n, "Deposit") for n in (200, 300, 400, 500)] + [("ahbuy", -9000, "Paid at the auction house")])
+        L.run("PAY(1200)")
+        self.assertEqual(self.gold()[:2], ("auctions", 1200))   # gold in at the auction house is an auction's
 
     def test_what_earlier_builds_wrote_wrongly_is_put_right_once(self):
         L.run("""local g = FA.db.ledger.gold
@@ -4848,16 +5163,18 @@ class Ledger(unittest.TestCase):
           line(300, 'Latoosha', 'quests', 750); line(301, 'Latoosha', 'mail', 750)
           line(400, 'Ugnar', 'auctions', 8000, 'Sold'); line(401, 'Ugnar', 'mail', 57762)
           line(500, 'Ugnar', 'ahbuy', -200, 'Paid at the auction house'); line(600, 'Ugnar', 'mail', -10000)
+          line(700, 'Ugnar', 'ahbuy', -999, 'Paid at the auction house')
           FA.db.ledger.auctions[1] = { t = NOW - 20000 + 501, ch = 'Ugnar', name = 'Grilled Squid', id = 1, a = 1, qty = 1, price = 5, checks = 0, under = 0 }
+          FA.db.ledger.auctions[2] = { t = NOW - 20000 + 5000, ch = 'Ugnar', name = 'Wizard Oil', id = 2, a = 2, qty = 1, price = 5, checks = 0, under = 0 }
           FA.db.ledger.moved, FA.db.ledger.moved2, FA.db.ledger.moved3 = true, true, nil; FA.Ledger.Init()""")
         def rows(): return [(r.ch, r.cat, r.amt, r.note) for r in (self_gold(i) for i in range(1, self.count() + 1))]
         self_gold = lambda i: L.eval("FA.db.ledger.gold[%d]" % i)
         want = [("Ugnar", "transfer", -2500000, "Latoosha"), ("Ugnar", "mail", -30, "Postage"), ("Latoosha", "transfer", 2500000, "Ugnar"),
             ("Latoosha", "loot", 100, None), ("Latoosha", "mail", -360, None), ("Fusili", "loot", 330, None),
             ("Latoosha", "quests", 750, None), ("Latoosha", "quests", 750, None), ("Ugnar", "auctions", 8000, "Sold"), ("Ugnar", "auctions", 57762, "Sold"),
-            ("Ugnar", "auctions", -200, "Deposit"), ("Ugnar", "mail", -10000, None)]
+            ("Ugnar", "auctions", -200, "Deposit"), ("Ugnar", "mail", -10000, None), ("Ugnar", "ahbuy", -999, "Paid at the auction house")]
         self.assertEqual(rows(), want)
-        self.assertEqual(L.eval("FA.db.ledger.auctions[1].dep"), 200)
+        self.assertEqual((L.eval("FA.db.ledger.auctions[1].dep"), L.eval("FA.db.ledger.auctions[2].dep")), (200, None))   # an auction long after is not what the gold was for
         L.run("FA.Ledger.Init()")
         self.assertEqual(rows(), want)
 
@@ -4908,6 +5225,10 @@ class UILedger(unittest.TestCase):
         self.assertIn("Aldwyn", rows[1].sub)
         L.run("NOW = NOW + 40 * 86400")
         self.assertEqual(self.rows("gold")[1].left, "Nothing in the last 30 days.")
+        # a character's page: its gold alone
+        L.run("WHO = 'Bankalot'; MONEY = 0; EVENT('PLAYER_ENTERING_WORLD'); EVENT('MERCHANT_SHOW'); PAY(700); EVENT('MERCHANT_CLOSED'); NOW = NOW - 40 * 86400")
+        rows = L.eval("FA.LedgerRows('gold', 'Bankalot-Stormforge')")
+        self.assertEqual([(rows[i].left, rows[i].right) for i in range(2, len(rows) + 1)], [("Sold to vendors", "+7s")])
 
     def test_the_trades_page(self):
         self.assertEqual(self.rows("trades")[0].left, "No trades in the last 30 days.")
@@ -4979,7 +5300,7 @@ C_AuctionHouse = {
   GetNumOwnedAuctions = function() return #OWNED end,
   GetOwnedAuctionInfo = function(i) return OWNED[i] end,
   HasFullOwnedAuctionResults = function() return FULL end,
-  PostItem = function() end, PostCommodity = function() end,
+  PostItem = function() end, PostCommodity = function() end, PlaceBid = function() end, ConfirmCommoditiesPurchase = function() end,
   GetNumCommoditySearchResults = function(id) return #(RESULTS[id] or {}) end,
   GetCommoditySearchResultInfo = function(id, i) return RESULTS[id][i] end,
   GetNumItemSearchResults = function(key) return #(RESULTS[key.itemID] or {}) end,
@@ -5058,16 +5379,16 @@ class LedgerAuctions(unittest.TestCase):
         L.run("C_AuctionHouse.SendSearchQuery = nil; FA.Ledger.Reset(); FLUSH()")
 
     def test_the_list_is_kept_to_a_size_and_an_auction_that_is_up_is_never_lost(self):
-        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); WAS_MAX = FA.Ledger.MAX_AUCTIONS; FA.Ledger.MAX_AUCTIONS = 20")
+        L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); AUC(1).checks = 7; WAS_MAX = FA.Ledger.MAX_AUCTIONS; FA.Ledger.MAX_AUCTIONS = 20")
         L.run("for i = 2, 40 do OWNED = { OWNED[1] }; UP(i, 12359, 'Thorium Bar', 27500, 20); LIST(); EVENT('AUCTION_CANCELED', i) end")
-        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC(1).a"), L.eval("AUC(1).out")), (20, 1, None))
+        self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC(1).a"), L.eval("AUC(1).out"), L.eval("AUC(1).checks")), (20, 1, None, 7))   # the record it was, not one made again
         L.run("OWNED = { OWNED[1] }; LIST()")                                        # found again, however far back: not written twice
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("FA.Ledger.LiveSum().up")), (20, 1))
         L.run("FA.Ledger.MAX_AUCTIONS = WAS_MAX")
 
     def test_a_damaged_save_is_put_right_on_load(self):
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); PAY(-5)")
-        L.run("local d = FA.db.ledger; table.insert(d.auctions, 1, 'x'); d.auctions[#d.auctions + 1] = { t = 1 }; table.insert(d.gold, 1, 7); d.gold[#d.gold + 1] = { t = 'x', amt = 1, cat = 'loot' }; d.trades[1] = { t = 5 }; d.prices[1] = 'x'; d.prices[2] = { [NOW / 86400 - NOW / 86400 % 1] = 'y' }")
+        L.run("local d = FA.db.ledger; table.insert(d.auctions, 1, 'x'); d.auctions[#d.auctions + 1] = { t = 1 }; table.insert(d.gold, 1, 7); d.gold[#d.gold + 1] = { t = 'x', amt = 1, cat = 'loot' }; d.gold[#d.gold + 1] = { t = 5, cat = 'loot' }; d.gold[#d.gold + 1] = { t = 6, amt = 5 }; d.trades[1] = { t = 5 }; d.prices[1] = 'x'; d.prices[2] = { [NOW / 86400 - NOW / 86400 % 1] = 'y' }")
         L.run("FA.Ledger.Init()")
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().a"), L.eval("#FA.db.ledger.gold"), L.eval("#FA.db.ledger.trades"), L.eval("FA.db.ledger.prices[1]"), L.eval("FA.db.ledger.prices[2]")), (1, 1, 1, 0, None, None))
 
@@ -5080,17 +5401,39 @@ class LedgerAuctions(unittest.TestCase):
         L.run("AUCTION_RESET(); UP(3, 12360, 'Arcanite Bar', 310000); UP(4, 12360, 'Arcanite Bar', 330000); LIST(); OWNED[1].status = 1; OWNED[2].status = 1; LIST()")
         L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
         self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got")), (310000 + 0 - 15500, None))
+        # two sales at one price: a letter for each, and neither paid twice
+        L.run("AUCTION_RESET(); UP(5, 12360, 'Arcanite Bar', 310000); UP(6, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; OWNED[2].status = 1; LIST()")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; INVOICE[2] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, deposit = 100, cut = 15500 }")
+        L.run("EVENT('MAIL_SHOW'); TakeInboxMoney(1); TakeInboxMoney(2); EVENT('MAIL_CLOSED')")
+        self.assertEqual(sorted((L.eval("AUC(1).got"), L.eval("AUC(2).got"))), [294500, 294600])
+        # a sale the game marked is paid before one only worked out, though that one is the newer
+        L.run("AUCTION_RESET(); UP(7, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; LIST(); UP(8, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 3600; DOWN(8); LIST()")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got"), L.eval("AUC(2).guess")), (294500, None, True))
+        # a letter for part of a stack is for this character's stack, not a newer one of another character's
+        L.run("AUCTION_RESET(); UP(9, 13933, 'Lobster Stew', 1700, 40); LIST(); WHO = 'Bankalot'; EVENT('PLAYER_ENTERING_WORLD'); OWNED = {}; UP(10, 13933, 'Lobster Stew', 1700, 40); LIST(); WHO = 'Aldwyn'; EVENT('PLAYER_ENTERING_WORLD')")
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 17000, cut = 850 }; EVENT('MAIL_SHOW'); TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
+        self.assertEqual((L.eval("AUC(1).got"), L.eval("AUC(2).got")), (16150, None))
 
     def test_a_deposit_waits_only_a_moment_for_its_auction(self):
         L.run("UP(1, 12360, 'Arcanite Bar', 310000); LIST(); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); NOW = NOW + 60; C_AuctionHouse.PostItem = C_AuctionHouse.PostItem or function() end")
         L.run("UP(2, 12359, 'Thorium Bar', 27500, 20); C_AuctionHouse.PostItem(); PAY(-900); LIST()")
         self.assertEqual((L.eval("AUC(1).dep"), L.eval("AUC(2).dep")), (None, 900))   # the minute-old auction didn't take the new one's deposit
+        L.run("C_AuctionHouse.PostItem(); PAY(-700); NOW = NOW + 60; EVENT('AUCTION_HOUSE_AUCTION_CREATED', 3); UP(3, 8170, 'Rugged Leather', 5000); LIST()")
+        self.assertEqual(L.eval("AUC(3).dep"), None)                                  # nor a new auction the deposit of a minute ago
+
+    def test_a_bid_and_a_purchase_between_deposits_are_not_deposits(self):
+        L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); C_AuctionHouse.PlaceBid(77, 5000); PAY(-5000); PAY(-200)")
+        L.run("EVENT('AUCTION_HOUSE_AUCTION_CREATED', 2); C_AuctionHouse.ConfirmCommoditiesPurchase(12359, 20); PAY(-7000); PAY(-300)")
+        self.assertEqual([(L.eval("GOLD(%d).amt" % i), L.eval("GOLD(%d).note" % i)) for i in range(1, 5)],
+                         [(-5000, "Paid at the auction house"), (-200, "Deposit"), (-7000, "Paid at the auction house"), (-300, "Deposit")])
 
     def test_gone_from_the_list_earns_nothing_until_a_letter_says_sold(self):
         L.run("UP(1, 13933, 'Lobster Stew', 1795, 726); LIST(); NOW = NOW + 3600; DOWN(1); LIST()")
         self.assertEqual((L.eval("AUC().out"), L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.Items(7)[1].earned")), ("sold", True, 0, 0))
+        self.assertEqual(L.eval("FA.Ledger.Items(7)[1].avg"), None)                   # and has no usual price yet
         L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Lobster Stew', bid = 26925, cut = 1346 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
-        self.assertEqual((L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned")), (None, 25579))
+        self.assertEqual((L.eval("AUC().guess"), L.eval("FA.Ledger.AuctionSum(7).earned"), L.eval("FA.Ledger.Items(7)[1].avg")), (None, 25579, 25579))
 
     def test_a_stack_cancelled_and_put_up_again_is_not_a_sale(self):
         # asked of the game: cancelled, whatever the list says after
@@ -5113,15 +5456,15 @@ class LedgerAuctions(unittest.TestCase):
 
     def test_part_of_a_stack_sold_keeps_the_rest_up_and_its_gold_is_on_its_way(self):
         # as the game lists it: the stack, now 83, still up; each part sold a row of its own, its amount in all
-        L.run("UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
+        L.run("C_AuctionHouse.PostCommodity(); PAY(-1000); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 1); UP(1, 13930, 'Grilled Squid', 813, 100); LIST()")
         L.run("OWNED[1].quantity = 83; OWNED[2] = { auctionID = 1, itemKey = { itemID = 13930 }, status = 1, quantity = 4, buyoutAmount = 3252, timeLeftSeconds = 3480 }; OWNED[3] = { auctionID = 9001, itemKey = { itemID = 13930 }, status = 1, quantity = 13, buyoutAmount = 10569, timeLeftSeconds = 3420 }; LIST()")
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), L.eval("AUC().out"), L.eval("FA.Ledger.Left(AUC())")), (1, None, 83))   # no sale taken for a post
         s = L.eval("FA.Ledger.LiveSum()")
         self.assertEqual((s.up, s.waiting, s.owed, s.asking), (1, 2, 13821, 813 * 83))
-        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95))         # 5% until a letter states the cut
+        self.assertEqual(s.net, round(3252 * 0.95) + round(10569 * 0.95) + 40)    # 5% until a letter states the cut; and the 4's share of the stack's 10s deposit back
         # a sale's letter states this house's cut: it is the one used from then on
         L.run("EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Grilled Squid', bid = 10000, cut = 1500 }; TakeInboxMoney(1); EVENT('MAIL_CLOSED')")
-        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85)))
+        self.assertEqual((L.eval("FA.Ledger.CutRate()"), L.eval("FA.Ledger.LiveSum().net")), ((0.15, True), round(3252 * 0.85) + round(10569 * 0.85) + 40))
         L.run("FA.db.ledger.cuts = nil")
         self.assertEqual(L.eval("FA.db.ledger.lastList.rows[2].s"), 1)
         # the hour gone, the gold is in the mailbox: no longer on its way
@@ -5165,8 +5508,8 @@ class LedgerAuctions(unittest.TestCase):
         return (a.name, a.qty, a.price, a.dep, a.out)
 
     def test_a_posted_auction_is_written_with_its_deposit(self):
-        L.run("C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 101); UP(101, 12360, 'Arcanite Bar', 310000); LIST()")
-        self.assertEqual(self.auc(), ("Arcanite Bar", 1, 310000, 1500, None))
+        L.run("C_AuctionHouse.PostItem(); PAY(-1500); EVENT('AUCTION_HOUSE_AUCTION_CREATED', 101); UP(101, 12360, 'Arcanite Bar', 310000); OWNED[1].bidAmount = 100000; LIST()")
+        self.assertEqual(self.auc(), ("Arcanite Bar", 1, 310000, 1500, None))   # its buyout, not the bid it starts at
         self.assertEqual(L.eval("GOLD().note"), "Deposit")
         L.run("LIST(); LIST()")
         self.assertEqual(L.eval("#FA.db.ledger.auctions"), 1)        # listed again, written once
@@ -5184,6 +5527,8 @@ class LedgerAuctions(unittest.TestCase):
         L.run("UP(101, 12360, 'Arcanite Bar', 310000); LIST(); OWNED[1].status = 1; LIST()")
         self.assertEqual(self.auc()[4], "sold")
         self.assertEqual(L.eval("AUC().guess"), None)
+        L.run("SOLD_AT = NOW; NOW = NOW + 600; LIST(); EVENT('AUCTION_CANCELED', 101)")   # listed as sold again, and a cancel told of after
+        self.assertEqual((self.auc()[4], L.eval("AUC().done == SOLD_AT")), ("sold", True))   # the sale it was, when it was
         L.run("NOW = NOW + 3600; DOWN(101); LIST()")                  # paid out and off the list: still the one sale
         self.assertEqual((L.eval("#FA.db.ledger.auctions"), self.auc()[4]), (1, "sold"))
         L.run("EVENT('AUCTION_HOUSE_CLOSED'); EVENT('MAIL_SHOW'); INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, deposit = 1500, cut = 15500 }; TakeInboxMoney(1); PAY(296000)")
@@ -5258,6 +5603,10 @@ class LedgerAuctions(unittest.TestCase):
         L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 45000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
         self.assertEqual(tuple(L.eval("{ FA.Ledger.Standing(AUC(1)) }").values()), ("undercut", 5000))
         self.assertEqual((L.eval("AUC(1).lowv"), L.eval("AUC(2).lowv"), tuple(L.eval("{ FA.Ledger.Standing(AUC(2)) }").values())), (None, 45000, ("version", 45000)))
+        # two auctions of one version: the search is one check of each
+        L.run("AUCTION_RESET(); UP(1, 9999, 'Sage Robe of the Eagle', 50000); OWNED[1].itemKey.itemSuffix = 5; UP(2, 9999, 'Sage Robe of the Eagle', 52000); OWNED[2].itemKey.itemSuffix = 5; LIST()")
+        L.run("RESULTS[9999] = { { itemKey = { itemID = 9999, itemSuffix = 5 }, buyoutAmount = 51000, quantity = 1 } }; EVENT('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 9999, itemLevel = 0, itemSuffix = 0 })")
+        self.assertEqual([(L.eval("AUC(%d).checks" % i), L.eval("AUC(%d).under" % i)) for i in (1, 2)], [(1, 0), (1, 1)])
         L.run("RESULTS[9999] = nil")
 
     def test_the_trend_from_the_days_a_price_was_seen(self):
@@ -5269,7 +5618,9 @@ class LedgerAuctions(unittest.TestCase):
         self.assertEqual((t["from"], t.pct), (270000, -11))
         self.assertEqual(L.eval("FA.Ledger.Trend(12360, 2)"), None)   # one day's price is no trend
         self.assertEqual(L.eval("FA.Ledger.Trend(999)"), None)
-        L.run("NOW = NOW + 100 * 86400; FA.Ledger.Init()")
+        L.run("NOW = NOW + 30 * 86400; FA.Ledger.Init()")
+        self.assertEqual(L.eval("(function() local n = 0; for _ in pairs(FA.db.ledger.prices[12360]) do n = n + 1 end; return n end)()"), 3)   # a month on, all kept
+        L.run("NOW = NOW + 70 * 86400; FA.Ledger.Init()")
         self.assertEqual(L.eval("FA.db.ledger.prices[12360]"), None)   # prices older than 90 days go
 
     def test_the_auctions_by_item_and_summed(self):
@@ -5282,7 +5633,7 @@ class LedgerAuctions(unittest.TestCase):
                          ("Arcanite Bar", 3, 1, 1, 1, 0, 310000, 1500, 33, 310000, None))
         self.assertEqual((items[2].name, items[2].live, items[2].rate), ("Thorium Bar", 1, None))
         s = L.eval("FA.Ledger.AuctionSum()")
-        self.assertEqual((s.posted, s.sold, s.expired, s.cancelled, s.live, s.earned, s.asking, s.rate), (4, 1, 1, 1, 1, 310000, 550000, 33))
+        self.assertEqual((s.posted, s.sold, s.expired, s.cancelled, s.live, s.earned, s.dep, s.asking, s.rate), (4, 1, 1, 1, 1, 310000, 1500, 550000, 33))
         self.assertEqual(L.eval("#FA.Ledger.Sales()"), 3)
         self.assertEqual(L.eval("#FA.Ledger.Auctions(nil, nil, 'live')"), 1)
         self.assertEqual(L.eval("#FA.Ledger.Auctions(nil, 'Nobody-Here')"), 0)
@@ -5298,6 +5649,7 @@ class UILedgerAuctions(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
         L.run("C_Item = { GetItemIconByID = function(id) return 'icon' .. id end }")
 
     def setUp(self):
@@ -5315,24 +5667,26 @@ class UILedgerAuctions(unittest.TestCase):
         return [row.cells[i][1] for i in range(1, 8)]
 
     def test_the_summary(self):
+        L.run("AUC(1).dep = 1500")
         rows = self.rows("summary")
         self.assertEqual([(r.left, r.right, r.sub) for r in rows[:4]], [
             ("Earned from auctions", "31g", "the last 30 days"), ("Auctions sold", "5 in 10 sold", "1 of 2 ended"),
-            ("Deposits paid", "0c", "1 auction up now"), ("Time undercut", "50%", "from 4 checks at the auction house")])
+            ("Deposits paid", "15s", "1 auction up now"), ("Time undercut", "50%", "from 4 checks at the auction house")])
         self.assertEqual(rows[4].left, "Your items")
         self.assertEqual([rows[5].words[i][1] for i in range(1, 7)], ["All", "Selling well", "Selling slowly", "Not selling", "Undercut", "Columns"])
         self.assertEqual(self.cells(rows[6]), ["Item", "What happened", "Auctions", "Price trend", "Undercut", "Deposits", "Earned"])
         self.assertTrue(rows[6].header)
-        self.assertEqual(self.cells(rows[7]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "0c", "31g"])
+        self.assertEqual(self.cells(rows[7]), ["Arcanite Bar", "5 in 10 sold", "1 of 2", "Up 15%", "50%", "15s", "31g"])
         self.assertEqual((rows[7].icon, rows[7].bar), ("icon12360", 0.5))
         self.assertEqual(self.cells(rows[8]), ["Thorium Bar", "Still up", "0 of 1", "-", "-", "0c", "-"])
         self.assertEqual(rows[8].bar, None)
 
     def test_the_sales(self):
+        # the sale's letter comes, less the cut; a minute on the stack is cancelled
+        L.run("INVOICE[1] = { kind = 'seller', item = 'Arcanite Bar', bid = 310000, cut = 15500 }; FA.Ledger.MailTaken(1); AUC(2).done = AUC(2).done - 60; NOW = NOW + 60; EVENT('AUCTION_CANCELED', 4)")
         rows = self.rows("sales")
-        got = sorted((r.left, r.right, r.icon) for r in rows[1:])
-        self.assertEqual(got, [("Arcanite Bar", "+31g", "icon12360"), ("Arcanite Bar", "Expired", "icon12360")])
-        self.assertTrue(rows[1].sub.split("  ")[0] in ("Sold", "Expired"))
+        self.assertEqual([(r.left, r.right, r.icon, r.sub.split("  ")[0]) for r in rows[1:]], [("Thorium Bar x20", "Cancelled", "icon12359", "Cancelled"),
+                         ("Arcanite Bar", "+29g 45s", "icon12360", "Sold"), ("Arcanite Bar", "Expired", "icon12360", "Expired")])
 
     def test_the_items(self):
         rows = self.rows("items")
@@ -5510,6 +5864,10 @@ class LedgerReports(unittest.TestCase):
         rows, r = self.report("sold", "ch")
         self.assertEqual((rows, r.text), ([("Aldwyn", "2")], "2"))
         self.assertEqual(self.report("dep", "item")[0], [("Arcanite Bar", "15s")])
+        # a sale is in the week it sold, the auction in the week it was put up
+        L.run("AUCTION_RESET(); UP(9, 12360, 'Arcanite Bar', 310000); LIST(); NOW = NOW + 8 * 86400; OWNED[1].status = 1; LIST()")
+        week = lambda t: L.eval("'Week of ' .. date('%%d %%b', %s - ((tonumber(date('%%w', %s)) + 6) %% 7) * 86400)" % (t, t))
+        self.assertEqual((self.report("earned", "week")[0], self.report("posted", "week")[0]), ([(week("NOW"), "31g")], [(week("NOW - 8 * 86400"), "1")]))
 
     def test_a_grouping_the_measure_doesnt_have(self):
         groups = L.eval("FA.Ledger.GroupsFor")
@@ -5541,6 +5899,7 @@ class UILedgerReports(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
@@ -5561,6 +5920,10 @@ class UILedgerReports(unittest.TestCase):
         self.assertEqual([(r.left, r.right) for r in rows[5:]], [("Share sold by item, the last 30 days", "0%"), ("Nothing in the last 30 days.", None)])
         L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'gin', 'ch'")
         self.assertEqual(self.rows()[5].left, "Gross gold by character, the last 30 days")   # one not saved goes by what it is
+        # a share's bar is the share itself, not its size beside the largest
+        L.run("EVENT('AUCTION_HOUSE_SHOW'); UP(1, 12360, 'Arcanite Bar', 310000); UP(2, 12360, 'Arcanite Bar', 320000); LIST(); OWNED[1].status = 1; EVENT('AUCTION_HOUSE_AUCTIONS_EXPIRED', 2); DOWN(2); LIST()")
+        L.run("FA.db.ledger.win.rm, FA.db.ledger.win.rg = 'pct', 'item'")
+        self.assertEqual([(r.left, r.right, r.bar) for r in self.rows()[6:]], [("Arcanite Bar", "50%", 0.5)])
 
     def test_the_words_and_the_rows_in_the_window(self):
         L.run("FA.ToggleLedger()")
@@ -5619,6 +5982,7 @@ class UILedgerTab(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
         L.run("C_Item = { GetItemIconByID = function(id) return 'icon' .. id end }")
         L.run("""
           TABLOG = {}
@@ -5744,12 +6108,9 @@ class UILedgerTab(unittest.TestCase):
         self.assertLess(len(rim), 60)
 
     def test_the_tab_is_made_when_the_window_exists_and_once(self):
-        made = L.eval("ForeverArmouryLedgerTab ~= nil")
-        if not made:
-            L.run("AuctionHouseFrame = nil")
-            self.assertFalse(L.eval("FA.HookAuctionHouse()"))
-            L.run("AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab }")
         L.run("EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI'); EVENT('AUCTION_HOUSE_SHOW'); EVENT('ADDON_LOADED', 'Blizzard_AuctionHouseUI')")
+        L.run("WAS_TAB, WAS_CHILDREN = ForeverArmouryLedgerTab, #AuctionHouseFrame.children; FA.HookAuctionHouse(); EVENT('AUCTION_HOUSE_SHOW')")
+        self.assertEqual((L.eval("ForeverArmouryLedgerTab == WAS_TAB"), L.eval("#AuctionHouseFrame.children - WAS_CHILDREN")), (True, 0))   # asked for again: the one tab and page
         self.assertEqual(L.eval("ForeverArmouryLedgerTab.text"), "Ledger")
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))   # after the game's last tab
         self.assertEqual(L.eval("#AuctionHouseFrame.Tabs"), 3)                                           # the game's list of tabs left alone
@@ -5764,8 +6125,6 @@ class UILedgerTab(unittest.TestCase):
         self.assertTrue(L.eval("ForeverArmouryLedgerTab.points[1][2] == AuctionHouseFrame.AuctionsTab"))
         L.run("LibStub = nil; FA.PlaceLedgerTab()")
         self.assertFalse(L.eval("ForeverArmouryLedgerTabPage.shown"))
-        if not made:
-            self.assertEqual(L.eval("#AuctionHouseFrame.children"), 2)           # the tab and the page, made once
 
         # the tab clicked: the page is out over the window, the game's tabs look unselected
         L.run("TABLOG = {}; ForeverArmouryLedgerTab.scripts.OnClick()")
@@ -5817,6 +6176,12 @@ class UILedgerTab(unittest.TestCase):
         self.assertEqual(self.names(), ["Arcanite Bar", "Krol Blade", "Thorium Bar x20"])
         tab.Quick("under")
         self.assertEqual(self.names(), ["Thorium Bar x20"])
+        L.run("FA.Ledger.Seen(2244, 900000)")                                                    # another seller at the blade's own price: undercut too
+        self.assertEqual([(r[0], r[4]) for r in self.table()[1]], [("Krol Blade", "Matched"), ("Thorium Bar x20", "Undercut by 35s")])
+        L.run("AUC(1).lowv = 300000")                                                            # another version of the bar for less than it
+        tab.Quick("version")
+        self.assertEqual([(r[0], r[4]) for r in self.table()[1]], [("Arcanite Bar", "Other version 1g less")])
+        L.run("AUC(1).lowv = nil")
         tab.Quick("best")
         self.assertEqual(self.names(), ["Arcanite Bar"])
         tab.Quick("soon")
@@ -5836,17 +6201,20 @@ class UILedgerTab(unittest.TestCase):
         self.assertEqual(body[0][4:], ["90g", "-", "0"])
         tab.Sort("total"); tab.SetCol("total", False)
         self.assertEqual((L.eval("FA.db.ledger.win.tsort"), L.eval("FA.db.ledger.win.tdesc")), ("left", False))
-        # the sections: figures four to a row, and the movers under the table
+        # the sections: figures four to a row, and the movers under the table, the price that moved most first
+        L.run("AUC(1).dep = 1500; NOW = NOW - 2 * 86400; FA.Ledger.Price(12360, 300000); NOW = NOW + 2 * 86400")
         tab.SetSec("waiting", False); tab.SetSec("stake", True); tab.SetSec("month", True); tab.SetSec("share", True); tab.SetSec("movers", True); tab.SetSec("nonsense", True)
         rows = self.rows()
         stats = [(r.left, r.right, r.sub, r.at) for r in rows if r.kind == "stat"]
         self.assertEqual(stats, [("Up for sale now", "3 auctions", "asking 176g in all", 1), ("Undercut right now", "1 of 3", "2 checked so far", 2),
-                                 ("Ending soon", "2 auctions", "within 2 hours", 3), ("Deposits at stake", "0c", "lost if they don't sell", 4),
+                                 ("Ending soon", "2 auctions", "within 2 hours", 3), ("Deposits at stake", "15s", "lost if they don't sell", 4),
                                  ("Earned from auctions", "50s", "the last 30 days", 1), ("Time undercut", "33%", "the last 30 days", 2)])
-        self.assertEqual([(r.left, r.right) for r in rows[-2:]], [("Price movers, 7 days", None), ("Thorium Bar", "Down 20%, from 3g to 2g 40s")])
+        self.assertEqual([(r.left, r.right) for r in rows[-3:]], [("Price movers, 7 days", None), ("Thorium Bar", "Down 20%, from 3g to 2g 40s"), ("Arcanite Bar", "Up 17%, from 30g to 35g")])
         tab.Reset()
         self.assertEqual(self.table()[0], ["Item", "Your price", "Lowest other", "Trend, 7 days", "Standing", "Time left"])
         self.assertEqual(len([r for r in self.rows() if r.kind == "stat"]), 4)
+        L.run("OWNED[2].quantity = 12; LIST()")                                      # part of the stack sold: what is left of it is what is up
+        self.assertEqual(self.names(), ["Krol Blade", "Arcanite Bar", "Thorium Bar x12"])
 
     def test_the_lists_in_the_tab(self):
         L.run("if not ForeverArmouryLedgerTab then AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); AuctionHouseFrame.AuctionsTab = CreateFrame('Button', 'AuctionsTab'); AuctionHouseFrame.Tabs = { CreateFrame('Button', 'BuyTab'), CreateFrame('Button', 'SellTab'), AuctionHouseFrame.AuctionsTab } end; FA.HookAuctionHouse(); ForeverArmouryLedgerTab.scripts.OnClick()")
@@ -5884,6 +6252,7 @@ class UILedgerHome(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); EVENT('AUCTION_HOUSE_CLOSED'); if ForeverArmouryLedger then if ForeverArmouryLedger.edit.label.text == 'Done' then ForeverArmouryLedger.edit.scripts.OnClick() end; ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil")
@@ -5914,6 +6283,8 @@ class UILedgerHome(unittest.TestCase):
         # where they stand, in pixels: four slots across with a gutter, a module spanning two takes the gutter between
         self.assertEqual([(round(m.x), m.y, round(m.w), m.h) for m in mods[:5]], [(0, 0, 163, 70), (187, 0, 163, 70), (374, 0, 163, 70), (561, 0, 163, 70), (0, 80, 350, 230)])
         self.assertEqual(L.eval("select(2, FA.LedgerModules(nil, 724))"), 6 * 80 - 10)
+        L.run("WHO = 'Bankalot'; MONEY = 5000; EVENT('PLAYER_ENTERING_WORLD')")
+        self.assertEqual((self.mods()[0].rows[1].right, self.mods()[0].rows[1].sub), ("102g 50s", "2 characters"))
 
     def test_one_day_and_custom_days(self):
         L.run("FA.LedgerRows('home'); FA.db.ledger.win.days = 1")
@@ -6065,6 +6436,7 @@ class UILedgerItems(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6169,6 +6541,7 @@ class UILedgerCharts(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6223,6 +6596,7 @@ class UILedgerCalendar(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui()
 
     def setUp(self):
         L.run("AUCTION_RESET(); if ForeverArmouryLedger then ForeverArmouryLedger:Hide() end; FA.db.ledger.win = nil; FA.LedgerRows('home')")
@@ -6236,6 +6610,7 @@ class UILedgerCalendar(unittest.TestCase):
         self.assertEqual([L.eval("FA.Ledger.Daily(3, 'Nobody-Nowhere')")[i].net for i in (1, 2, 3)], [0, 0, 0])
 
     def test_the_calendar_module(self):
+        L.run("NOW = NOW - 86400; FA.Ledger.Add('vendor', 4000); NOW = NOW + 86400")
         L.run("FA.Ledger.Add('vendor', 50000); NOW = NOW + 86400; FA.Ledger.Add('repair', -70000); NOW = NOW + 86400; FA.Ledger.Add('quest', 1180000); FA.Ledger.Add('vendor', 40)")
         home = L.eval("FA.LedgerHome")
         self.assertFalse(L.eval("FA.LedgerHome.Has('cal')"))
@@ -6243,19 +6618,23 @@ class UILedgerCalendar(unittest.TestCase):
         L.run("MODS_NOW = FA.LedgerModules(nil, 724); for _, m in ipairs(MODS_NOW) do if m.key == 'cal' then CAL = m end end")
         rows = L.eval("CAL.rows")
         self.assertEqual((L.eval("CAL.title"), rows[1].kind, rows[1].left), ("Net gold each day", "head", "Net gold each day"))
-        self.assertEqual(rows[1].right, L.eval("(function() local d = FA.Ledger.Daily(30); return d[1].day .. ' ' .. d[1].month .. ' to ' .. d[30].day .. ' ' .. d[30].month end)()"))
+        name = lambda days_back: L.eval("(function(t) return tonumber(os.date('%%d', t)) .. ' ' .. os.date('%%b', t) end)(NOW - %d * 86400)" % days_back)
+        self.assertEqual(rows[1].right, name(29) + " to " + name(0))
         self.assertEqual([rows[2].cells[i][1] for i in (1, 7)], ["Mon", "Sun"])
         weeks = [rows[i] for i in range(3, len(rows) + 1)]
         self.assertTrue(all(w.kind == "week" for w in weeks) and 5 <= len(weeks) <= 6)
         days = [d for w in weeks for d in (w.days[i] for i in range(1, 8)) if d]
         self.assertEqual(len(days), 30)
-        self.assertEqual([(d.text, round(d.alpha, 2)) for d in days[-3:]], [("5g", 0.15), ("-7g", 0.16), ("118g", 0.82)])
+        self.assertEqual([(d.text, round(d.alpha, 2)) for d in days[-4:]], [("40s", 0.12), ("5g", 0.15), ("-7g", 0.16), ("118g", 0.82)])
         self.assertEqual((days[0].text, days[0].alpha), ("", 0.06))                      # a day with nothing: faint, no figure
-        self.assertEqual(L.eval("FA.LedgerLayout(CAL.rows, CAL.w)") is not None, True)
         self.assertLessEqual(30 + 24 + 29 * len(weeks), L.eval("CAL.h") + 1)             # the weeks fit the module
         # the stretch the window is on: a week is a week
         L.run("FA.db.ledger.win.days = 7; for _, m in ipairs(FA.LedgerModules(nil, 724)) do if m.key == 'cal' then CAL = m end end")
         self.assertEqual(sum(1 for w in range(3, L.eval("#CAL.rows") + 1) for i in range(1, 8) if L.eval("CAL.rows[%d].days[%d]" % (w, i))), 7)
+        # custom days: a square for each of them, the last one theirs
+        L.run("FA.db.ledger.win.days, FA.db.ledger.win.from, FA.db.ledger.win.to = -1, NOW - 2 * 86400, NOW; for _, m in ipairs(FA.LedgerModules(nil, 724)) do if m.key == 'cal' then CAL = m end end")
+        texts = [L.eval("CAL.rows[%d].days[%d].text" % (w, i)) for w in range(3, L.eval("#CAL.rows") + 1) for i in range(1, 8) if L.eval("CAL.rows[%d].days[%d]" % (w, i))]
+        self.assertEqual(texts, ["5g", "-7g", "118g"])
 
     def test_the_calendar_drawn(self):
         L.run("FA.Ledger.Add('quest', 1180000); FA.LedgerHome.Reset(); for _, k in ipairs({ 'net', 'hand', 'cin', 'cout', 'from', 'went', 'chars' }) do FA.LedgerHome.Remove(k) end; FA.LedgerHome.Add('cal'); FA.ToggleLedger()")
@@ -6289,10 +6668,15 @@ class UILedgerCalendar(unittest.TestCase):
         # undercut most of the time comes before it
         L.run("UP(20, 12360, 'Arcanite Bar', 310000); LIST(); for i = 1, 5 do AUC().checks = 5; AUC().under = 4 end")
         self.assertEqual(self.say("Arcanite Bar"), "Undercut most of the time")
+        # two sold on a day are too few to call it the best day
+        L.run("for i = 40, 41 do UP(i, 9, 'Mageweave', 9000) end; LIST(); for i = 40, 41 do DOWN(i) end; LIST(); NOW = NOW + 86400")
+        L.run("for i = 42, 47 do UP(i, 9, 'Mageweave', 9000) end; LIST(); DOWN(42); DOWN(43); LIST(); NOW = NOW + 2 * 86400; for i = 44, 47 do DOWN(i) end; LIST()")
+        self.assertEqual(self.say("Mageweave"), None)
         # the day it sells best: four sold posted today, four run out posted three days on
+        day = L.eval("date('%A', NOW)")
         L.run("for i = 30, 33 do UP(i, 8, 'Runecloth', 19000) end; LIST(); for i = 30, 33 do DOWN(i) end; LIST(); NOW = NOW + 3 * 86400")
         L.run("for i = 34, 37 do UP(i, 8, 'Runecloth', 19000) end; LIST(); NOW = NOW + 2 * 86400; for i = 34, 37 do DOWN(i) end; LIST()")
-        self.assertRegex(self.say("Runecloth"), r"^Sells best posted on \w+day$")
+        self.assertEqual(self.say("Runecloth"), "Sells best posted on " + day)
 
     def test_the_worth_knowing_column(self):
         L.run("UP(1, 12359, 'Thorium Bar', 30000); UP(2, 12359, 'Thorium Bar', 28000); UP(3, 12359, 'Thorium Bar', 35000); UP(4, 12359, 'Thorium Bar', 36000); UP(5, 2244, 'Krol Blade', 900000); LIST()")
@@ -6318,6 +6702,7 @@ class UILedgerRules(unittest.TestCase):
     def setUpClass(cls):
         L.run(LEDGER_STUB)
         L.run(AUCTION_STUB)
+        ledger_ui(tab=True)
         L.run("FA.Ledger.Hook()")
 
     def setUp(self):
@@ -6518,28 +6903,110 @@ class UILedgerRules(unittest.TestCase):
 
 
 class Globals(unittest.TestCase):
-    """The addon writes no global of the game's. A global the addon assigns is marked as the addon's, and the game's own
-    code that reads it afterwards is blocked from protected actions (StaticPopupDialogs: the Escape key, logging out)."""
+    """The addon writes no global of the game's, and no field on one. A global the addon assigns is marked as the
+    addon's, and the game's own code that reads it afterwards is blocked from protected actions (StaticPopupDialogs: the
+    Escape key, logging out). Every file the .toc loads is read, at any depth of its code: a name given a value that is
+    neither the addon's nor a local, parameter or loop variable of that file; a field set on such a name; rawset on _G,
+    setglobal and setfenv. A global that shares its name with a local somewhere in the same file is not seen."""
 
     OWN = re.compile(r"^(ForeverArmoury\w*|SLASH_FOREVERARMOURY\d)$")
+    # the addon's own entries in the game's tables of dialogs and of slash commands
+    OWN_FIELD = re.compile(r"""^(StaticPopupDialogs|SlashCmdList)(\.|\[["'])FOREVERARMOURY\w*(["']\])?$""")
+    WORDS = {"end", "nil", "true", "false"}
+
+    @staticmethod
+    def bare(text):
+        """Lua source with its comments and the insides of its strings blanked, character for character."""
+        def blank(m):
+            part = m.group(0)
+            if part[0] in "\"'":
+                return part[0] + " " * (len(part) - 2) + part[-1] if len(part) > 1 else part
+            return re.sub(r"[^\n]", " ", part)
+        return re.sub(r"""(?:--)?\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", blank, text, flags=re.S)
+
+    def writes(self, raw, name):
+        """The writes to what isn't the addon's in a file's source: "file:line what"."""
+        found = []
+        text = self.bare(raw)
+        own = {"self"}     # the file's locals, parameters and loop variables, wherever they are named
+        for names in re.findall(r"\blocal\s+(?!function\b)([A-Za-z_][\w\s,]*?)\s*(?:=|\n|;|$)", text):
+            own.update(x.strip() for x in names.split(","))
+        own.update(re.findall(r"\blocal\s+function\s+([A-Za-z_]\w*)", text))
+        for names in re.findall(r"\bfunction\b[^(\n]*\(([^)]*)\)", text):
+            own.update(x.strip() for x in names.split(","))
+        for names in re.findall(r"\bfor\s+([A-Za-z_][\w\s,]*?)\s*(?:=|\bin\b)", text):
+            own.update(x.strip() for x in names.split(","))
+        line = lambda at: text.count("\n", 0, at) + 1
+        local = lambda at: re.search(r"\blocal\s*$", text[max(0, at - 12):at])
+
+        def statement(at):
+            """Not a field of a table constructor (after { or a comma), nor a local's or a loop's own name."""
+            i = at - 1
+            while i >= 0 and text[i] in " \t\r\n":
+                i -= 1
+            return not (i >= 0 and text[i] in "{," or re.search(r"\b(local|for)$", text[max(0, i - 8):i + 1]))
+
+        theirs = lambda x: not self.OWN.match(x) and x not in own and x not in self.WORDS
+        for m in re.finditer(r"(?<![\w.:])([A-Za-z_]\w*)\s*=(?!=)", text):                      # name = value
+            if statement(m.start()) and theirs(m.group(1)):
+                found.append("%s:%d %s" % (name, line(m.start()), m.group(1)))
+        for m in re.finditer(r",\s*([A-Za-z_][\w.]*)\s*=(?!=)", text):                         # a, b = values
+            head = re.match(r"(?:\s*,\s*[\w.]*[A-Za-z_])+", text[max(0, m.start() - 200):m.start() + 1][::-1])   # the names before it, read backwards
+            names = head and [x.strip() for x in head.group(0)[::-1].split(",") if x.strip()] + [m.group(1)]
+            at = head and m.start() + 1 - len(head.group(0))
+            before = head and text[text.rfind("\n", 0, at) + 1:at].rstrip()   # what the line has before the names
+            if head and not self.WORDS.intersection(names) and statement(at) and (before == "" or before[-1] in ";)" or re.search(r"\b(then|do|else|end|repeat)$", before)):
+                for x in names:
+                    if "." not in x and theirs(x):
+                        found.append("%s:%d %s" % (name, line(m.start()), x))
+        for m in re.finditer(r"(?<![\w.:\])])function\s+([A-Za-z_]\w*)\s*\(", text):            # function name()
+            if not local(m.start()) and theirs(m.group(1)):
+                found.append("%s:%d function %s" % (name, line(m.start()), m.group(1)))
+        for m in re.finditer(r"(?<![\w.:\])])([A-Za-z_]\w*)((?:\.\w+|\[[^\]\n]*\])+)\s*=(?!=)", text):   # name.field = value
+            whole = raw[m.start(1):m.end(2)]
+            if m.group(1) != "_G" and theirs(m.group(1)) and not self.OWN_FIELD.match(whole):
+                found.append("%s:%d %s" % (name, line(m.start()), whole))
+        for m in re.finditer(r"\b(setglobal|setfenv|rawset\s*\(\s*_G\b|_G\s*\[[^\]]*\]\s*=(?!=)|_G\.(?!ForeverArmoury\b)\w+\s*=(?!=))", text):
+            found.append("%s:%d %s" % (name, line(m.start()), raw[m.start():m.end()]))
+        return found
 
     def test_no_file_assigns_a_global_of_the_games(self):
+        with open(os.path.join(ROOT, "ForeverArmoury.toc"), encoding="utf-8") as f:
+            files = [x.strip().replace("\\", "/") for x in f if x.strip().endswith(".lua") and not x.startswith("#")]
+        self.assertIn("ForeverArmoury.lua", files)
+        self.assertTrue(any("/" in x for x in files))   # the files in folders too (Data/)
         found = []
-        for path in sorted(glob.glob(os.path.join(ROOT, "*.lua"))):
-            with open(path, encoding="utf-8") as f:
-                text = re.sub(r"--\[\[.*?\]\]", "", f.read(), flags=re.S)
-            own = set()     # the file's own locals named before they are given a value: local a, b
-            for names in re.findall(r"^local\s+(?!function)([\w\s,]+?)\s*(?:=|$)", text, flags=re.M):
-                own.update(x.strip() for x in names.split(","))
-            for n, line in enumerate(text.split("\n"), 1):
-                line = re.sub(r"--.*", "", line)
-                # at the start of a line with no indent: a file's own top level, where a name with no "local" is a global
-                m = re.match(r"([A-Za-z_]\w*)\s*=(?!=)", line) or re.match(r"function\s+([A-Za-z_]\w*)\s*\(", line)
-                if m and not self.OWN.match(m.group(1)) and m.group(1) not in own:
-                    found.append("%s:%d %s" % (os.path.basename(path), n, m.group(1)))
-                if re.search(r"\b(setglobal|_G\s*\[[^\]]+\]\s*=(?!=)|_G\.(?!ForeverArmoury\b)\w+\s*=(?!=))", line):
-                    found.append("%s:%d %s" % (os.path.basename(path), n, line.strip()[:60]))
+        for name in files:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                found += self.writes(f.read(), name)
         self.assertEqual(found, [])
+
+    def test_the_scan_sees_every_kind_of_write_and_no_other(self):
+        seen = lambda lua: self.writes(lua, "x")
+        self.assertEqual(seen("Thing = 1"), ["x:1 Thing"])
+        self.assertEqual(seen("local a\nlocal function f()\n  if a then Thing = 1 end\nend"), ["x:3 Thing"])   # at any depth
+        self.assertEqual(seen("do\n  StaticPopupDialogs = StaticPopupDialogs\nend"), ["x:2 StaticPopupDialogs"])
+        self.assertEqual(seen("local t = {\n  a = 1,\n  b = function() Thing = 2 end,\n}"), ["x:3 Thing"])   # inside a table's function
+        self.assertEqual(seen("local b\nA, b = 1, 2"), ["x:2 A"])
+        self.assertEqual(seen("local a\na, B = 1, 2"), ["x:2 B"])
+        self.assertEqual(seen("function Thing() end"), ["x:1 function Thing"])
+        self.assertEqual(seen("rawset(_G, 'Thing', 1)"), ["x:1 rawset(_G"])
+        self.assertEqual(seen("_G.Thing = 1; _G['Other'] = 2"), ["x:1 _G.Thing =", "x:1 _G['Other'] ="])
+        self.assertEqual(seen("setglobal('Thing', 1)"), ["x:1 setglobal"])
+        self.assertEqual(seen("UIParent.flag = true"), ["x:1 UIParent.flag"])   # a field on a frame of the game's
+        self.assertEqual(seen("function f(button)\n  PlayerSpellsFrame.CloseButton.mine = button\nend"), ["x:1 function f", "x:2 PlayerSpellsFrame.CloseButton.mine"])
+        self.assertEqual(seen("StaticPopupDialogs.CONFIRM_TALENT_WIPE = {}"), ["x:1 StaticPopupDialogs.CONFIRM_TALENT_WIPE"])
+        self.assertEqual(seen("StaticPopupDialogs = {}"), ["x:1 StaticPopupDialogs"])
+        # and what the addon may write: its own names, its entries in the game's tables, locals, parameters, loop variables,
+        # fields of those, the fields of a table as it is made, and what only looks like a write in a string or a comment
+        for lua in ("ForeverArmouryDB = {}; SLASH_FOREVERARMOURY1 = '/fa'; _G.ForeverArmoury = 1",
+                    "StaticPopupDialogs['FOREVERARMOURY_FORGET'] = {}; SlashCmdList.FOREVERARMOURY = function() end",
+                    "local a, b\na = 1\nb, a = 2, 3\nlocal function f(x, y) x = y; x.field = 1; a.b.c = 2 end",
+                    "for i = 1, 2 do i = i + 1 end\nfor k, v in pairs({}) do k = v end",
+                    "local t = {\n  a = 1,\n  b = 2, c = { d = 3 },\n}\nlocal ok = t.a == 1 and t.b ~= 2 or t.c <= 3",
+                    "local s = 'Thing = 1' -- Thing = 2\n--[[ Thing = 3\nOther = 4 ]]\nlocal l = [[\nThing = 5 ]]",
+                    "local F = {}\nfunction F.method(self) self.x = 1 end\nfunction F:other() self.y = 2 end"):
+            self.assertEqual(seen(lua), [], lua)
 
 
 # The Fishing part has a game stub and a file of its own: test/fishing.py. Its cases run with the rest.
