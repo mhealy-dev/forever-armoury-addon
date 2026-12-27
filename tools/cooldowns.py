@@ -9,7 +9,10 @@ the longer of its own and its category's), and the items whose use has one (Item
 that teaches a recipe is left out). A recipe is kept from an hour up, an item from three: the Cooldowns part lists
 them for every character. A profession's spell that makes no item (SpellEffect: no create-item effect; the
 summoning of a Mechanical Dragonling, which the tables hang on Engineering) is no recipe and is left out. Recipes whose cooldown is their category's and whose names start alike ("Transmute: ")
-are one group: the game puts them all on cooldown together. It stops, writing nothing, when a table isn't there.
+are one group: the game puts them all on cooldown together. OTHER names the spells with a long cooldown
+that are to do with professions and are no recipe of one (Dedicated Study, a point of skill a day in the lowest
+profession): each is listed with the name and the cooldown the tables give it, and the tool stops if one is gone or
+its cooldown is under an hour. It stops, writing nothing, when a table isn't there.
 Python 3 standard library only."""
 import argparse
 import csv
@@ -21,6 +24,7 @@ RECIPE_MIN, ITEM_MIN = 3600, 3 * 3600            # seconds
 PROFESSIONS, SECONDARY = "11", "9"               # SkillLine.CategoryID
 OWN = {"Cooking", "First Aid", "Fishing"}        # the secondary lines that are professions (the rest are riding, racials, ...)
 CREATE = "24"                                    # SpellEffect.Effect: the spell makes an item
+OTHER = [1225469]                                # Dedicated Study
 LEARN = "6"                                      # ItemEffect.TriggerType: the item teaches its spell
 
 
@@ -68,6 +72,12 @@ def main():
         name = names[spell]
         group = name.split(":")[0] if spell in shared and ":" in name else None
         spells.append((int(spell), name, secs, lines[line], group))
+    for spell in OTHER:
+        secs = cool.get(str(spell), 0) // 1000
+        if str(spell) not in names or secs < RECIPE_MIN:
+            raise SystemExit("spell %d of OTHER isn't in the tables with a cooldown of an hour or more" % spell)
+        spells.append((spell, names[str(spell)], secs, None, None))
+    spells.sort()
     # a group of one is no group
     count = {}
     for s in spells:
@@ -87,11 +97,11 @@ def main():
 
     out = ["-- Written by tools/cooldowns.py from the client's tables of build %s: don't edit it by hand." % build,
            "-- The profession recipes with a cooldown of an hour or more, and the items whose use has one of three hours or more.",
-           "-- secs: the cooldown; skill: the profession; group: recipes the game puts on cooldown together.",
+           "-- secs: the cooldown; skill: the profession (none: a spell of no one profession); group: recipes the game puts on cooldown together.",
            "local _, FA = ...",
            "FA.CooldownSpells = {"]
     for spell, name, secs, line, group in spells:
-        out.append("  { spell = %d, name = %s, secs = %d, skill = %s%s }," % (spell, q(name), secs, q(line), ", group = " + q(group) if group else ""))
+        out.append("  { spell = %d, name = %s, secs = %d%s%s }," % (spell, q(name), secs, ", skill = " + q(line) if line else "", ", group = " + q(group) if group else ""))
     out += ["}", "FA.CooldownItems = {"]
     for item, secs in sorted(items.items()):
         out.append("  { item = %d, name = %s, secs = %d }," % (item, q(item_names[str(item)]), secs))
@@ -99,7 +109,7 @@ def main():
     os.makedirs(os.path.join(ROOT, "Data"), exist_ok=True)
     with io.open(os.path.join(ROOT, "Data", "Cooldowns.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out))
-    print("%s: %d recipes and %d items with a long cooldown" % (build, len(spells), len(items)))
+    print("%s: %d spells and %d items with a long cooldown" % (build, len(spells), len(items)))
 
 
 if __name__ == "__main__":

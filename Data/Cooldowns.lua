@@ -1,6 +1,6 @@
 -- Written by tools/cooldowns.py from the client's tables of build 1.60.1.71427: don't edit it by hand.
 -- The profession recipes with a cooldown of an hour or more, and the items whose use has one of three hours or more.
--- secs: the cooldown; skill: the profession; group: recipes the game puts on cooldown together.
+-- secs: the cooldown; skill: the profession (none: a spell of no one profession); group: recipes the game puts on cooldown together.
 local _, FA = ...
 FA.CooldownSpells = {
   { spell = 11479, name = "Transmute: Iron to Gold", secs = 3600, skill = "Alchemy" },
@@ -16,6 +16,7 @@ FA.CooldownSpells = {
   { spell = 17566, name = "Transmute: Earth to Life", secs = 82800, skill = "Alchemy", group = "Transmute" },
   { spell = 18560, name = "Mooncloth", secs = 342000, skill = "Tailoring" },
   { spell = 22430, name = "Refined Scale of Onyxia", secs = 7200, skill = "Alchemy" },
+  { spell = 1225469, name = "Dedicated Study", secs = 82800 },
   { spell = 1317279, name = "Transmute: Legionite", secs = 169200, skill = "Alchemy", group = "Transmute" },
 }
 FA.CooldownItems = {

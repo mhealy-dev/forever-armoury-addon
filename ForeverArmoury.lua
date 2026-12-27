@@ -82,7 +82,7 @@ FA.PARTS = {
   { key = "sell", name = "Auction Buddy", panel = "the Auction Buddy tab", text = "A tab in the auction house: your bags priced under the cheapest auction, never under your floor, and posted a click at a time" },
   { key = "fishing", name = "Fishing Buddy", panel = "the fishing window", text = "One key that puts a lure on, eats fishing food, casts and picks up the bobber, and a window that counts the catch" },
   { key = "prof", name = "Profession Guide", panel = "the Profession Guide", text = "What to craft next for each profession, the trainer's recipes to learn, the vendor's supplies bought in a click, and where patterns are sold" },
-  { key = "cooldowns", name = "Profession Cooldowns", panel = "the Profession Cooldowns window", text = "Every character's long cooldowns in one window: transmutes, Mooncloth, a Salt Shaker, each Ready or with its time left" },
+  { key = "cooldowns", name = "Profession Cooldowns", panel = "the Profession Cooldowns window", text = "Every character's long cooldowns in one window: transmutes, Mooncloth, Dedicated Study, a Salt Shaker, each Ready or with its time left" },
 }
 if not FA.LEDGER then
   for i = #FA.PARTS, 1, -1 do if FA.PARTS[i].key == "ledger" then table.remove(FA.PARTS, i) end end

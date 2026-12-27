@@ -333,6 +333,19 @@ local r = row("Mooncloth")
 check(r and math.abs(r.left - 341900) < 3, "read: " .. tostring(r and r.left))
 ''',
 
+"Dedicated Study: a line of its own, apart from the transmutes": r'''
+login()
+known[1225469] = true; learned[17559] = true; learned[17560] = true
+fire("TRADE_SKILL_SHOW"); advance(2)
+check(rowNames() == "Dedicated Study/Alda/Ready | Transmute/Alda/Ready", rowNames())
+use(1225469, 82800); fire("SPELL_UPDATE_COOLDOWN"); advance(2)
+check(rowNames() == "Transmute/Alda/Ready | Dedicated Study/Alda/22h 59m", "its own cooldown, the transmutes still ready: " .. rowNames())
+local r = row("Dedicated Study")
+check(r.kind == "spell" and r.id == 1225469 and r.secs == 82800 and r.n == 1 and not r.shared, "its row")
+check(C.Kind("s1225469") == "s1225469", "a kind of its own in Choose")
+C.SetKind("s1225469", false); check(rowNames() == "Transmute/Alda/Ready", "switched off: " .. rowNames())
+''',
+
 "a long list scrolls with the wheel": r'''
 login()
 local chars = {}
@@ -410,6 +423,7 @@ class CooldownsPart(unittest.TestCase):
         self.assertEqual(spells[18560].secs, 342000)
         self.assertEqual(spells[17187].group, "Transmute")
         self.assertEqual(spells[18560].group, None)
+        self.assertEqual((spells[1225469].name, spells[1225469].secs, spells[1225469].skill), ("Dedicated Study", 82800, None))
         self.assertTrue(all(s.secs >= 3600 for s in spells.values()))
         for use in (4073, 12749, 19804):        # a Dragonling's summoning, hung on Engineering: no recipes
             self.assertNotIn(use, spells)
