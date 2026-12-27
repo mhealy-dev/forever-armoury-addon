@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fishing: the key eats first and puts the lure on after the meal, so none of the lure's 5 minutes go on eating.
 - New: Profession Guide, off until you turn it on with /fa prof on. At a profession trainer the recipes on your route are marked and learned in a click. At a vendor one click buys the supplies your route still needs, after what is in your bags and bank. Beside the profession window: what to craft now and how many, what comes next, where each pattern is sold, and a shopping list for Auctionator. /fa prof shows every profession's next step, gathering and Fishing included, and chat says when a rank is about to stop your skill. A Craft button makes the step from your bags and stops at the step's end, your rank's cap or the skill you set. Way to the trainer, a vendor or a pattern's seller marks the nearest on your map, by TomTom when you have it. The lists look to the next step, your rank's cap, 300, or a skill you type for that profession (230 Tailoring, 275 Alchemy). Routes after the WoW Forever guides of wow-professions.com.
 - The Legacy panel folds to its title bar: the sign at its top right corner, and again to open it. The strip of ranks stays.
 - A click on the build you follow lets it go again, as the Legacy panel's plans do; it did nothing.

@@ -130,8 +130,8 @@ Fishing is a part that is off until you turn it on: `/fa fishing on`, or its swi
 **The key.** Click **Set key** in the fishing window and press the key or combination to use. With a fishing pole on and out of a fight, each press does one thing, the first that applies:
 
 1. Line is out: picks up the bobber.
-2. Pole has no lure: puts a lure on.
-3. No Well Fed buff: eats fishing food. The key waits while you eat, until Well Fed comes, so a press can't interrupt it. If you stand up or move before then, the next press eats again.
+2. No Well Fed buff: eats fishing food. The key waits while you eat, until Well Fed comes, so a press can't interrupt it. If you stand up or move before then, the next press eats again.
+3. Pole has no lure: puts a lure on. It comes after the meal, so none of the lure's 5 minutes go on eating.
 4. Otherwise: casts.
 
 Every action takes a key press of your own; the part only decides what the next press does. No key is bound until you choose one. If another addon has one-key fishing on the same key (Forever Angler: `/angler off`), turn that off.
@@ -197,7 +197,7 @@ With `/fa fishing look classic` Cooking is the plain window from before:
 | `/fa fishing line reel` / `lake` / `stream` / `river` / `sea` | which sound: the soft clicks of a fly reel ([recorded](https://freesound.org/people/paulprit/packs/28410/) by paulprit, CC0), about once a second with a pause now and then, or one of the game's own water sounds (the lake is the quietest); a few seconds of it play as you pick |
 | `/fa fishing line volume <0-100>` | how loud, next to the splash (50 to start with) |
 | `/fa fishing log [n]` | the last n lines of the fishing log (10 if not said): day, place, skill and its parts, casts, got away, worth |
-| `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (lure, food, cast, bobber); right-click it for the full window (also the window's Mini button) |
+| `/fa fishing mini` / `mini on` / `off` | just one icon: what the key does next (food, lure, cast, bobber); right-click it for the full window (also the window's Mini button) |
 | `/fa fishing hide` | the window away |
 | `/fa fishing look waterline` / `classic` | which window |
 | `/fa fishing cook` | the Cooking window |
