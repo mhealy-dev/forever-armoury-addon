@@ -21,6 +21,8 @@ local TOOLS = {
     out = function() return FA.Fishing.Showing("fishing") end },
   { key = "cook", part = "fishing", name = "Cooking Buddy", icon = "INV_Misc_Food_15", open = function() FA.Fishing.Toggle("cook") end,
     out = function() return FA.Fishing.Showing("cook") end },
+  { key = "prof", part = "prof", name = "Professions", icon = "INV_Misc_Book_11", open = function() FA.ToggleProfGuide() end,
+    out = function() return FA.ProfGuideShowing() end },
 }
 local function toolOf(key) for _, t in ipairs(TOOLS) do if t.key == key then return t end end end
 local function has(tool) for _, p in ipairs(FA.PARTS) do if p.key == tool.part then return true end end return false end

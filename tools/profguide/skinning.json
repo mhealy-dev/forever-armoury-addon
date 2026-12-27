@@ -1,0 +1,28 @@
+{
+  "prof": "skinning",
+  "source": "https://www.wow-professions.com/forever/skinning-leveling-guide",
+  "steps": [
+    { "from": 1, "to": 75, "side": "H", "what": ["Mottled Boar"], "where": { "H": ["Durotar"] } },
+    { "from": 1, "to": 75, "side": "A", "what": ["Young Wolf", "Timber Wolf"], "where": { "A": ["Elwynn Forest"] } },
+    { "from": 75, "to": 150, "side": "H", "what": ["Sunscale Scytheclaw", "Zhevra Charger", "Ornery Plainstrider"], "where": { "H": ["The Barrens"] } },
+    { "from": 75, "to": 130, "side": "A", "what": ["Elder Mountain Boar", "Black Bear Patriarch", "Loch Crocolisk"], "where": { "A": ["Loch Modan"] } },
+    { "from": 130, "to": 150, "side": "A", "what": ["Mottled Scytheclaw", "Mottled Razormaw"], "where": { "A": ["Wetlands"] } },
+    { "from": 150, "to": 160, "what": ["Vicious Gray Bear", "Starving Mountain Lion", "Nightbane Worgen", "Nightbane Shadow Weaver", "Nightbane Dark Runner", "Highperch Wyvern", "Highperch Consort"], "where": { "both": ["Hillsbrad Foothills", "Duskwood", "Thousand Needles"] } },
+    { "from": 160, "to": 225, "what": ["Cave Yeti", "Ferocious Yeti", "Nightbane Worgen", "Nightbane Shadow Weaver", "Nightbane Dark Runner", "Highperch Wyvern", "Highperch Consort", "Highperch Patriarch"], "where": { "both": ["Hillsbrad Foothills", "Duskwood", "Thousand Needles"] } },
+    { "from": 225, "to": 250, "what": ["Feral Scar Yeti", "Enraged Feral Scar", "Hulking Feral Scar", "Frayfeather Hippogryph", "Frayfeather Stagwing", "Frayfeather Skystormer", "Frayfeather Patriarch"], "where": { "both": ["Feralas"] } },
+    { "from": 250, "to": 280, "what": ["Ravasaur", "Ravasaur Runner", "Ravasaur Hunter", "Venomhide Ravasaur"], "where": { "both": ["Un'Goro Crater"] } },
+    { "from": 280, "to": 300, "what": ["Ravasaur", "Ravasaur Runner", "Ravasaur Hunter", "Venomhide Ravasaur", "Elder Diemetradon", "Frenzied Pterrordax"], "where": { "both": ["Un'Goro Crater"] } }
+  ],
+  "notes": [
+    "150-225: the guide gives three separate places to choose from. The format can't tie a creature to a zone, so creatures and zones are listed in the same order: bears, lions and yetis = Hillsbrad Foothills; Nightbane = Duskwood; Highperch = Thousand Needles.",
+    "150-225: only the Hillsbrad choice is split at 160 in the guide; the other two run the whole stretch.",
+    "Highperch Patriarch (level 31) is skinnable from 155 by the guide; listed from 160 because the step boundary is there.",
+    "Skill needed inside a step (level x 5): Hulking Feral Scar level 46 = 230; Frayfeather Patriarch level 47 = 235; Venomhide Ravasaur level 51 = 255. Wetlands raptors of level 27 = 135; Barrens creatures of level 18 = 80.",
+    "Un'Goro Crater, the 280 boundary is the guide's; by level x 5 its level 52-55 creatures need 260-275.",
+    "Skill needed by creature level: guide and client file agree. Rank skills (50, 125, 200) agree; the guide gives no character level or cost.",
+    "Trainers: the client file's list for skinning is empty, so the guide's 23 trainers were looked up in the site's public/data/map.js instead: 15 are there; Yonn Deepcut (Mulgore), Rand Rhobart (Tirisfal Glades), Ishlee Breezewhisper and Mendalass Tattermend (Zephras Isle), Dranh (The Barrens), Helene Peltskinner (Elwynn Forest), Radnaal Maneweaver (Teldrassil) and Jayla (Ashenvale) are not.",
+    "Creature names, levels and zones are the guide's; the client file has no creature data to check them against.",
+    "The client's three skinning recipes are camp objects (Camp Chair 20, Field Guide 140, Trapper's Workbench 300) that give no skill; the guide doesn't mention them.",
+    "The site's own stretches name wider zones for the same skills; the guide's zones are used here."
+  ]
+}
