@@ -7016,6 +7016,8 @@ from fishing import FishingPart   # noqa: E402,F401
 from sell import SellPart, PackagedCopy   # noqa: E402,F401
 # And the Profession Guide: test/profguide.py.
 from profguide import ProfGuidePart, ProfGuideRoutes   # noqa: E402,F401
+# And the Cooldowns part: test/cooldowns.py.
+from cooldowns import CooldownsPart   # noqa: E402,F401
 
 
 if __name__ == "__main__":

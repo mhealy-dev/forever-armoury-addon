@@ -33,4 +33,7 @@ Fishing.lua
 Data/ProfGuide.lua
 ProfGuide.lua
 ProfGuideUI.lua
+Data/Cooldowns.lua
+Cooldowns.lua
+CooldownsUI.lua
 Minimap.lua
