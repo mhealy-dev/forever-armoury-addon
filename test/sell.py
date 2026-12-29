@@ -1271,6 +1271,47 @@ for _, r in ipairs(lines) do if r.label == "Stop posting after" then has = true 
 check(has, "the rule page has the line")
 """,
 
+"stop posting after: gear is counted a piece at a time, and a new piece starts at nothing": r"""
+give(0, 1, 15215, 1, { guid = "A" }); give(0, 2, 15215, 1, { guid = "B" }); give(0, 3, 15215, 1, { guid = "C" })
+market[15215] = { { price = 50000, qty = 1 } }
+""" + START + r"""
+FA.Ledger.SetChecks(false)
+local function up(a) return { auctionID = a, itemKey = { itemID = 15215, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 1, buyoutAmount = 49999, timeLeftSeconds = 40000 } end
+local function gone(a) for i, o in ipairs(owned) do if o.auctionID == a then table.remove(owned, i); break end end end
+local function sword() return rowOf((Sell.Plan()), "Furious Falchion") end
+openHouse(); FA.ShowSellTab(true)
+Sell.Set(nil, "tries", 1)
+Sell.Check(true); advance(6)
+eq(sword().state, "post", "three new pieces: posted"); eq(sword().qty, 3, "all three")
+check(Sell.Post(), "a post"); eq(ah.posts[1].qty, 3, "the three go up together"); advance(1)
+owned = { up(1), up(2), up(3) }; fire("OWNED_AUCTIONS_UPDATED"); advance(2)
+-- one runs out, one is taken down, one stays up: two pieces come back, and a new one is looted
+fire("AUCTION_HOUSE_AUCTIONS_EXPIRED", 1); gone(1); fire("AUCTION_CANCELED", 2); gone(2); fire("OWNED_AUCTIONS_UPDATED"); advance(40)
+give(0, 1, 15215, 1, { guid = "A" }); give(0, 2, 15215, 1, { guid = "B" }); give(0, 4, 15215, 1, { guid = "D" })
+fire("BAG_UPDATE_DELAYED"); Sell.Check(true); advance(6)
+local row = sword()
+eq(Sell.Unsold(row.e), 1, "one run between them: the cancel is none")
+eq(row.state, "post", "the item is still posted: only one piece is spent"); eq(row.qty, 1, "a piece at a time")
+check(Sell.Post(), "one"); eq(ah.posts[2].qty, 1, "one piece"); advance(8)
+row = sword()
+eq(row.state, "post", "and the next that may go"); check(Sell.Post(), "another"); eq(ah.posts[3].qty, 1, "one piece again"); advance(8)
+row = sword()
+eq(row.e.count, 1, "the spent piece is what is left"); eq(row.e.pieces[1].guid, "B", "the one that ran out")
+eq(row.state, "hold", "held"); eq(row.hold, "Held: unsold 1 time", "and says why")
+check(not Sell.Post(), "nothing more is posted")
+-- a new piece of the same item is posted, the spent one beside it is not
+give(0, 5, 15215, 1, { guid = "E" }); fire("BAG_UPDATE_DELAYED"); advance(1)
+row = sword()
+eq(row.state, "post", "a new piece: posted"); eq(row.qty, 1, "it alone"); eq(row.from.slot, 5, "from where it lies")
+-- the rule raised lets the spent piece go again; forgetting its runs does too
+Sell.Set(nil, "tries", 2); eq(sword().qty, 2, "under a limit of two: both")
+Sell.Set(nil, "tries", 1); eq(sword().qty, 1, "back at one: the new one only")
+Sell.Again(15215); eq(Sell.Unsold(sword().e), 0, "forgotten"); eq(sword().qty, 2, "and both go")
+-- a piece the game gives no id for is never held
+C_Item.GetItemGUID = nil; fire("BAG_UPDATE_DELAYED"); advance(1)
+eq(sword().state, "post", "no id: posted")
+""",
+
 "Undercut: an auction the game won't cancel is passed over": r'''
 owned = { { auctionID = 1, itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, status = 0, quantity = 20, buyoutAmount = 200, timeLeftSeconds = 40000 } }
 market[2770] = { { price = 180, qty = 50 } }
