@@ -107,6 +107,7 @@ C_Item = {
   end,
 }
 local function at(loc) return bags[loc.bag] and bags[loc.bag][loc.slot] end
+C_Item.GetItemGUID = function(loc) local it = at(loc); return it and it.guid end   -- each slot's own id, as give() set it
 local function listed(id, suffix)
   local rows = {}
   for _, r in ipairs(market[id] or {}) do if suffix == nil or (r.suffix or 0) == suffix then rows[#rows + 1] = r end end
@@ -125,7 +126,13 @@ local function listed(id, suffix)
   end
   return out
 end
-local function take(id, qty)   -- out of the bags, a slot at a time
+local function take(id, qty, loc)   -- out of the bags, a slot at a time: the slot named first
+  local first = loc and at(loc)
+  if first and first.id == id and qty > 0 then
+    local n = math.min(qty, first.count or 1)
+    first.count, qty = (first.count or 1) - n, qty - n
+    if first.count <= 0 then bags[loc.bag][loc.slot] = nil end
+  end
   for b = 0, 4 do for s = 1, 16 do
     local it = bags[b][s]
     if it and it.id == id and qty > 0 then
@@ -143,7 +150,7 @@ local function put(kind, loc, hours, qty, price)
   ah.posts[#ah.posts + 1] = { kind = kind, id = it.id, hours = hours, qty = qty, price = price }
   market[it.id] = market[it.id] or {}
   table.insert(market[it.id], { price = price, qty = qty, own = "me", suffix = it.suffix })
-  take(it.id, qty)
+  take(it.id, qty, loc)
   C_Timer.After(0.1, function() fire("AUCTION_HOUSE_AUCTION_CREATED", 9000 + #ah.posts); fire("BAG_UPDATE_DELAYED") end)
   return false
 end
@@ -259,5 +266,11 @@ end
 function click(name) local b = _G[name]; b.scripts.OnClick(b, "LeftButton", false) end
 function slash(msg) SlashCmdList.FOREVERARMOURY(msg) end
 function allSaid() return table.concat(printed, "\n") end
-function give(bag, slot, id, count, extra) local it = { id = id, count = count or 1 }; for k, v in pairs(extra or {}) do it[k] = v end; bags[bag][slot] = it end
+local given = 0
+function give(bag, slot, id, count, extra)
+  given = given + 1
+  local it = { id = id, count = count or 1, guid = "Item-1-0-" .. given }   -- a new thing each time, unless extra names it
+  for k, v in pairs(extra or {}) do it[k] = v end
+  bags[bag][slot] = it
+end
 function rowOf(rows, name) for _, r in ipairs(rows) do if r.e.name == name then return r end end end

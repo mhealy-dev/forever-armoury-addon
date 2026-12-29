@@ -412,7 +412,7 @@ function FA.SellRuleLines()
     { label = "Duration", parts = { W("2 hours", "hours", 1), W("8 hours", "hours", 2), W("24 hours", "hours", 3) } },
     { label = "Keep in your bags", parts = { E("keep"), T("of each item") } },
     { label = "Have up at most", parts = { E("most"), T("of each item at once (0: no limit)") } },
-    { label = "Stop posting after", parts = { E("tries"), T("unsold runs since it last sold (0: never stop)") } },
+    { label = "Stop posting after", parts = { E("tries"), T("unsold runs (0: never stop)") } },
   }
   if not L then
     lines[#lines + 1] = { label = "Ask first", parts = { T("when a price is under"), E("ask"), T("% of its usual price (0: never)") } }

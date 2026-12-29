@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Auction Buddy: the price rule's Stop posting after counts gear a piece at a time. Each piece is posted until it has itself run out unsold that many times; the rest of the same item still go up, and a new piece starts at nothing. Before, a few unsold pieces stopped every piece of the item. Ore, herbs and the like are counted by the item as before.
 - A druid in a shape, or a shaman in Ghost Wolf, no longer has to leave it by hand to craft: the Profession Guide's Craft and Make buttons, and Cooking Buddy's key and its click on a dish, leave the form and start the craft in the one click. Not in a fight, and not the game's own Create button, which an addon can't change.
 - Profession Guide: at a trainer who has your next rank, the route's rank step has a Learn button with its cost, in place of the way to a trainer (the game only teaches at the trainer). Dimmed when your money doesn't reach it; "Taught here" until your level and skill allow.
 - Profession Guide: the bolts (and the like) that later steps use, and that give no skill, are counted: "To make for later steps" under the step you are on says how many are still to make as far as the lists look, after the ones you hold, with a Make button for as many as the cloth in your bags allows. Their cloth was already on Still to get.

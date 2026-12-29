@@ -38,6 +38,7 @@ Sell.GAP = 0.1          -- how often a check looks whether the answer is in, and
 Sell.THINK = 0.5        -- after a yes to a price far under the usual: the same flick of the wheel doesn't post it too
 Sell.ANSWER = 4           -- a search unanswered this long was dropped: it is sent once more
 Sell.FRESH = 300        -- Sell.Check(false) leaves a price checked this lately alone (the page itself asks only when Check prices is clicked)
+Sell.LEFT = 30          -- a piece gone from the bags within this long of its item's post went up with it
 Sell.STAY = 6           -- a post still all in the bags this long after was not put up: it is offered again
 Sell.OLD = 900          -- a price checked longer ago than this is not acted on: not posted under, not cancelled for
 Sell.BUSY = 3           -- the game busy (taking no requests) for longer than this no longer holds a post or a cancel back
@@ -58,7 +59,7 @@ Sell.MAX_LISTS, Sell.MAX_SKIPS = 12, 6
      most: no more than this many are up at once, counting the character's auctions of it that are up already (0: no limit). ]]
 Sell.DEFAULT = { cut = "one", cutAmount = 100, cutPct = 1, floor = "vendor", floorFixed = 0, floorVendor = 10, floorUsual = 60,
   under = "hold", alone = "usual", aloneUsual = 100, aloneFixed = 0, suggest = true, own = true, bait = 1, hours = 3, keep = 0, most = 0,
-  tries = 0,    -- tries: an item whose auctions have run out unsold this many times since it last sold is posted no more (0: no limit)
+  tries = 0,    -- tries: what has run out unsold this many times is posted no more (0: no limit): each piece of gear by itself, what is sold by the piece since one of it last sold
   --[[ The cancel rule, of the same rule: when an auction that is undercut is offered for cancelling. cAhead: "any",
        or "more" (only with more than cAheadN of other sellers' items ahead of it). cGap: "any", "pct" (only when the
        lowest is more than cGapPct hundredths under its price) or "amount" (more than cGapAmount copper under).
@@ -114,6 +115,12 @@ function Sell.Init()
   -- auctions put up under everybody else's price, by auction id -> when: a seller at the same price came later
   if type(s.lead) ~= "table" then s.lead = {} end
   if type(s.again) ~= "table" then s.again = {} end   -- item id -> when its unsold runs were forgotten
+  -- the pieces put up, by the game's own id of each -> { id = item id, runs = times it came back unsold, up = when it
+  -- was put up (while it is away), t = when it was last put up or came back }; one not heard of in 60 days is forgotten
+  if type(s.pieces) ~= "table" then s.pieces = {} end
+  for g, p in pairs(s.pieces) do
+    if type(g) ~= "string" or type(p) ~= "table" or time() - (tonumber(p.t) or 0) > 60 * 86400 then s.pieces[g] = nil end
+  end
   for a, t in pairs(s.lead) do if type(a) ~= "number" or type(t) ~= "number" or time() - t > 3 * 86400 then s.lead[a] = nil end end
   if type(s.lists) ~= "table" then s.lists = {} end
   for i = #s.lists, 1, -1 do
@@ -655,7 +662,58 @@ local function itemInfo(what)
   if get then return get(what) end
 end
 
+--[[ The pieces. What is not sold by the piece (gear) is told apart piece by piece, by the id the game gives each one
+     (C_Item.GetItemGUID), so that twenty like pairs of trousers are twenty things to the rule's Stop posting after:
+     each is counted by itself, and a new one starts at nothing. A piece that leaves the bags just after a post of its
+     item is up (pending says which were there to go). One that is back in the bags was not sold: it ran out, a run,
+     unless the Ledger has an auction of the item cancelled since that no piece has answered for yet. Like pieces
+     being like, which of them answers for which auction makes no difference to the count. ]]
+local pending = {}   -- by item key: { id, guids = the pieces in the bags as it was posted, qty = how many went, at }
+local function pieceRuns(x)
+  local p = x.guid and data().pieces[x.guid]
+  return p and p.runs or 0
+end
+local function cameBack(e, p)
+  if FA.PartOn("ledger") then
+    local suffix = (e.k and e.k.itemSuffix) or 0
+    for _, rec in ipairs(Ledger.Auctions(nil, char())) do
+      if rec.id == e.id and ((rec.k and rec.k[3]) or 0) == suffix and rec.out == "cancelled" and not rec.back and (rec.done or 0) >= p.up - 5 then
+        rec.back = true   -- taken down, not left to run out: no run
+        return
+      end
+    end
+  end
+  p.runs = (p.runs or 0) + 1
+end
+local function piecesSeen(list)
+  local store, here = data().pieces, {}
+  for _, e in ipairs(list) do
+    for _, x in ipairs(e.pieces or {}) do
+      if x.guid then
+        here[x.guid] = true
+        local p = store[x.guid]
+        if p and p.up then cameBack(e, p); p.up, p.t = nil, time() end
+      end
+    end
+  end
+  for key, w in pairs(pending) do
+    if time() - w.at > Sell.LEFT then pending[key] = nil   -- what leaves the bags later left some other way
+    else
+      for guid in pairs(w.guids) do
+        if not here[guid] and w.qty > 0 then
+          local p = store[guid] or { id = w.id, runs = 0 }
+          p.up, p.t = w.at, time()
+          store[guid] = p
+          w.guids[guid], w.qty = nil, w.qty - 1
+        end
+      end
+      if w.qty <= 0 then pending[key] = nil end
+    end
+  end
+end
+
 --[[ The bags, read: one entry an item, { key, id, name, link, icon, quality, count, bag, slot = where the first of it is,
+     pieces = { { bag, slot, guid }, ... } each one of what is not sold by the piece,
      commodity = sold by the piece, k = its item key for a search, vendor, usual, class, kind, ilvl, set = in an
      equipment set }. What is bound, or what the auction house won't take, is not in it. Things sold by the piece are
      one entry however many slots they fill; the rest are one entry for each different link. ]]
@@ -689,15 +747,20 @@ function Sell.ReadBags()
             e = { key = key, id = id, link = link, name = name or (link and link:match("%[(.+)%]")) or ("Item " .. id),
               icon = info.iconFileID or icon, quality = info.quality or quality or 1, count = 0, bag = bag, slot = slot,
               commodity = commodity, k = okK and type(k) == "table" and k or nil, vendor = tonumber(vendor), usual = Sell.Usual(id),
-              class = class, kind = kind, ilvl = tonumber(ilvl), set = inSet }
+              class = class, kind = kind, ilvl = tonumber(ilvl), set = inSet, pieces = not commodity and {} or nil }
             by[key] = e
             list[#list + 1] = e
           end
           e.count = e.count + (info.stackCount or 1)
+          if e.pieces then
+            local okG, guid = pcall(function() return C_Item and C_Item.GetItemGUID and C_Item.GetItemGUID(loc) end)
+            e.pieces[#e.pieces + 1] = { bag = bag, slot = slot, guid = okG and type(guid) == "string" and guid or nil }
+          end
         end
       end
     end
   end
+  piecesSeen(list)
   table.sort(list, function(x, y)
     if (x.quality == 0) ~= (y.quality == 0) then return y.quality == 0 end   -- junk after everything else: posted last
     if x.name ~= y.name then return x.name < y.name end
@@ -761,9 +824,11 @@ local function deposit(e, hours, qty)
   return ok and tonumber(dep) or nil
 end
 
---[[ Unsold runs: how many times each item's auctions ran out with nobody buying since one of it last sold, from the
-     Ledger's record of this character's auctions. An auction cancelled is no run: it was taken down, not left to run
-     out. By item and version, "id:suffix" -> count; Sell.Again(id) forgets an item's runs up to now. ]]
+--[[ Unsold runs of what is sold by the piece (ore, herbs, cloth: one lot is like another, so the item is counted):
+     how many times its auctions ran out with nobody buying since one of it last sold, from the Ledger's record of
+     this character's auctions. An auction cancelled is no run: it was taken down, not left to run out. By item and
+     version, "id:suffix" -> count. Gear is counted piece by piece instead (The pieces, above). Sell.Unsold(e) is an
+     entry's runs, those of all its pieces together; Sell.Again(id) forgets an item's runs up to now. ]]
 local function unsoldRuns()
   local runs = {}
   if not FA.PartOn("ledger") then return runs end
@@ -781,8 +846,17 @@ local function unsoldRuns()
   return runs
 end
 local function runKey(e) return e.id .. ":" .. ((e.k and e.k.itemSuffix) or 0) end
-function Sell.Unsold(e) return unsoldRuns()[runKey(e)] or 0 end
-function Sell.Again(id) data().again[id] = time(); redraw() end
+function Sell.Unsold(e)
+  if not e.pieces then return unsoldRuns()[runKey(e)] or 0 end
+  local n = 0
+  for _, x in ipairs(e.pieces) do n = n + pieceRuns(x) end
+  return n
+end
+function Sell.Again(id)
+  data().again[id] = time()
+  for _, p in pairs(data().pieces) do if p.id == id then p.runs = 0 end end
+  redraw()
+end
 --[[ The list: a row for each entry the filters keep, { e, qty = how many go up, up = how many are up already, list =
      its list's name, rule, checked, price, why, hold, ask, dep, state = "post", "ask", "hold", "wait" (price not
      checked yet), "sent" (put up this visit), "gone" (out of the bags some other way) or "full" (as many up already as
@@ -815,6 +889,21 @@ local function planNow()
     local row = { e = e, put = was, qty = math.max(0, qty), up = facts.up, rule = rule, checked = scan ~= nil and time() - scan.t <= Sell.OLD and not (scan.brief and (rule.bait or 1) > 1) }
     local _, list = Sell.ListOf(e.id)
     row.list = list and list.name or nil
+    -- run out unsold too often: posted no more. Gear a piece at a time: with some pieces spent and some not, one goes
+    -- up at a time, from a piece that may (the game chooses for itself among like pieces when asked for several)
+    local spent
+    if rule.tries > 0 then
+      if e.pieces then
+        local fresh, least = {}, nil
+        for _, x in ipairs(e.pieces) do
+          local n = pieceRuns(x)
+          if n < rule.tries then fresh[#fresh + 1] = x end
+          least = math.min(least or n, n)
+        end
+        if #fresh == 0 and #e.pieces > 0 then spent = least
+        elseif #fresh < #e.pieces then row.from, row.qty = fresh[1], math.min(row.qty, 1) end
+      elseif (runs[runKey(e)] or 0) >= rule.tries then spent = runs[runKey(e)] end
+    end
     if row.checked then
       if e.vendor == nil then e.vendor = vendorOf(e.link or e.id); facts.vendor = e.vendor end
       local p = e.vendor == nil and { hold = "Held: item still loading" } or Sell.Price(rule, facts)
@@ -834,8 +923,8 @@ local function planNow()
       elseif spare <= 0 and not posted[e.key] then row.state, row.hold = "hold", "Held: kept in your bags"   -- listed already: it stays where it is
       elseif posted[e.key] then row.state = "sent"
       elseif cut then row.state, row.hold = "hold", "Held: left out by your rules"   -- its price, just found, says so: it was listed, and stays
-      elseif rule.tries > 0 and (runs[runKey(e)] or 0) >= rule.tries then   -- run out unsold too often: posted no more
-        row.state, row.unsold = "hold", runs[runKey(e)]
+      elseif spent then
+        row.state, row.unsold = "hold", spent
         row.hold = "Held: unsold " .. row.unsold .. (row.unsold == 1 and " time" or " times")
       elseif not row.checked then row.state = "wait"
       elseif row.hold then row.state = "hold"
@@ -1161,7 +1250,8 @@ function Sell.Post(key)
   local row, e = n.row, n.row.e
   if waiting() then return false end   -- the question too: it isn't answered by a click meant for the post before it
   if n.step == "ask" then confirmed[e.key], waitTill = row.price, now() + Sell.THINK; redraw(); return true end
-  local loc = location(e.bag, e.slot)
+  local from = row.from or e
+  local loc = location(from.bag, from.slot)
   if not loc then return false end
   local hours, ok, need = row.rule.hours, nil, nil
   if n.step == "confirm" then
@@ -1174,6 +1264,11 @@ function Sell.Post(key)
   gameAsks = nil
   local at, had = now(), e.count
   posted[e.key] = at
+  if e.pieces then   -- which pieces were there to go: those gone from the bags next are up
+    local guids = {}
+    for _, x in ipairs(e.pieces) do if x.guid then guids[x.guid] = true end end
+    pending[e.key] = { id = e.id, guids = guids, qty = row.qty, at = time() }
+  end
   last[e.key] = { qty = row.qty, price = row.price, low = row.low, dep = row.dep }
   waitTill, actedAt = now() + Sell.WAIT, now()
   -- It is up once the game says so (AUCTION_HOUSE_AUCTION_CREATED). The game drops without a word a post it doesn't
