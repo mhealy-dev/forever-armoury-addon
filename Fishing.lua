@@ -1908,6 +1908,7 @@ local function boot()
     if pole or not camp or not on or not DB.enabled or DB.key == "" then return nil end
     if not (camp.frame:IsShown() or camp.mini:IsShown()) then return nil end
     local macro, what = camp.hob.macro()
+    if macro and what == "cook" then return "ForeverArmouryFishingUnform" end   -- a form to leave, then the cooking
     if macro then
       if not InCombatLockdown() then P.kitBtn:SetAttribute("macrotext", macro) end
       return "ForeverArmouryFishingKit"
@@ -2038,6 +2039,11 @@ local function boot()
       P.kitBtn = secureButton("ForeverArmouryFishingKit")
       P.kitBtn:SetAttribute("type", "macro")
       P.kitBtn:SetScript("PreClick", function(_, _, down) if actingClick(down) then P.camp.hob.placing() end end)
+      -- in a form the game won't cook in, the key presses this one: it leaves the form, then cooks
+      P.formBtn = secureButton("ForeverArmouryFishingUnform")
+      P.formBtn:SetAttribute("type", "macro")
+      P.formBtn:SetAttribute("macrotext", FA.UNFORM)
+      P.formBtn:SetScript("PostClick", function(_, _, down) if actingClick(down) then P.camp.hob.step() end end)
       local btn = CreateFrame("Button", "ForeverArmouryFishingCook", UIParent)
       btn:RegisterForClicks("AnyDown")
       btn:SetScript("OnClick", function(_, _, down) if down ~= false then P.camp.hob.step() end end)
@@ -2453,6 +2459,8 @@ local function boot()
       end
       if P.camp and e == "BAG_UPDATE_DELAYED" then P.camp.hob.stale() end
       if not channeling then update() end      -- update() looks at the meal
+    elseif e == "UPDATE_SHAPESHIFT_FORM" then
+      if not channeling then update() end      -- a form taken or left: the cooking key is another button
     elseif e == "UNIT_SPELLCAST_START" then
       if a3 and isRecipe(a3) and UnitCastingInfo then          -- a cook: its real time
         local _, _, _, from, to = UnitCastingInfo("player")
@@ -2513,7 +2521,7 @@ local function boot()
     on = true
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
                             "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "LOOT_READY", "LOOT_CLOSED",
-                            "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
+                            "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM", "PLAYER_LOGOUT", "SKILL_LINES_CHANGED", "UPDATE_SHAPESHIFT_FORM" }) do pcall(ev.RegisterEvent, ev, name) end
     for _, name in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
                             "UNIT_SPELLCAST_INTERRUPTED", "UNIT_INVENTORY_CHANGED",
                             "UNIT_AURA" }) do pcall(ev.RegisterUnitEvent, ev, name, "player") end

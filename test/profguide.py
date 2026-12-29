@@ -80,6 +80,8 @@ local function obj(name, kind)
     SetShown = function(self, on) self.shown = on and true or false end,
     IsShown = function(self) return self.shown end,
     SetTexCoord = function(self, ...) self.coords = { ... } end,
+    SetAttribute = function(self, k, v) self.attrs = self.attrs or {}; self.attrs[k] = v end,
+    GetAttribute = function(self, k) return self.attrs and self.attrs[k] end,
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetHeight = function(self, h) self.h = h end,
@@ -1038,6 +1040,71 @@ check(not learn(w), "another profession's trainer: no Learn on this route")
 -- away from the trainer: the way again
 ClassTrainerFrame:Hide(); fire("TRAINER_CLOSED"); run()
 check(not learn(w) and button(w, "Way to the trainer"), "the trainer left: the way to one")
+''',
+
+'in a form the game won\'t craft in, Craft leaves it first': START + r'''
+local crafted = {}
+C_TradeSkillUI.CraftRecipe = function(id, n) crafted[#crafted + 1] = { id, n } end
+local form, fight = 1, false
+function GetShapeshiftForm() return form end
+function InCombatLockdown() return fight end
+local function class(name) UnitClass = function() return name, name:upper() end; FA.SetClass() end
+skills[197] = { 131, 225 }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth", "Small Silk Pack" } }
+for _, g in ipairs(R("tailoring", "Small Silk Pack").reagents) do bags[g[1]] = g[2] * 5 end
+fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local function craftButton() return find(w, function(c) return c.kind == "Button" and type(c.text) == "string" and c.text:find("^Craft ") end) end
+local b = craftButton(); check(b, "Craft")
+b.GetLeft = function() return 400 end; b.GetBottom = function() return 300 end; b.GetWidth = function() return 90 end; b.GetHeight = function() return 22 end
+-- a mage: nothing lies over it, whatever the game says of a form
+class("Mage"); b.scripts.OnEnter(b); check(not ForeverArmouryProfCraftClick, "no secure button for a mage")
+-- a druid out of form: nothing either
+class("Druid"); form = 0; b.scripts.OnEnter(b); check(not (ForeverArmouryProfCraftClick and ForeverArmouryProfCraftClick:IsShown()), "nor for a druid out of form")
+b:Click(); eq(#crafted, 1, "the plain click crafts")
+-- in a form: the game's secure button over Craft, with the macro that leaves it
+form = 1; b.scripts.OnEnter(b)
+local cover = ForeverArmouryProfCraftClick
+check(cover and cover:IsShown(), "laid over Craft"); eq(cover.template, "SecureActionButtonTemplate", "the game's secure button"); eq(cover.parent, UIParent, "on the screen, not in the window")
+eq(cover.attrs.type1, "macro", "a macro"); eq(cover.attrs.macrotext1, "/cancelform", "that leaves the form")
+local at, size
+cover.SetPoint = function(_, a, to, c, x, y) at = { a, to, c, x, y } end; cover.SetSize = function(_, x, y) size = { x, y } end
+b.scripts.OnEnter(b); eq(at[2], UIParent, "placed on the screen"); eq(at[4], 400, "at Craft's left"); eq(at[5], 300, "and bottom"); eq(size[1], 90, "its width"); eq(size[2], 22, "its height")
+-- a window drawn smaller: the same place on the screen
+b.GetEffectiveScale = function() return 0.5 end; UIParent.GetEffectiveScale = function() return 1 end
+b.scripts.OnEnter(b); eq(at[4], 200, "half as far, in the screen's measure"); eq(size[1], 45, "and half as wide")
+b.GetEffectiveScale = nil
+-- its click, the form left by the game, crafts; another mouse button doesn't
+cover.scripts.PostClick(cover, "RightButton"); eq(#crafted, 1, "a right click crafts nothing")
+b.scripts.OnEnter(b); cover.scripts.PostClick(cover, "LeftButton"); eq(#crafted, 2, "the click crafts"); eq(crafted[2][1], crafted[1][1], "the same recipe as the plain click")
+check(not cover:IsShown(), "and it is put away")
+-- the mouse gone: away
+b.scripts.OnEnter(b); check(cover:IsShown(), "back under the mouse"); cover.scripts.OnLeave(cover); check(not cover:IsShown(), "away with the mouse")
+-- a shaman's Ghost Wolf: the same; a priest's Shadowform is left alone
+class("Shaman"); b.scripts.OnEnter(b); check(cover:IsShown(), "a shaman's form"); cover.scripts.OnLeave(cover)
+class("Priest"); b.scripts.OnEnter(b); check(not cover:IsShown(), "a priest's is left")
+-- a fight: never laid, moved or put away in one, and put away as one begins
+class("Druid"); b.scripts.OnEnter(b); check(cover:IsShown(), "laid")
+fire("PLAYER_REGEN_DISABLED"); check(not cover:IsShown(), "away as the fight begins")
+fight = true; local moved = 0; cover.Show = function() moved = moved + 1 end; cover.Hide = function() moved = moved + 1 end; cover.SetPoint = function() moved = moved + 1 end
+b.scripts.OnEnter(b); cover.scripts.OnLeave(cover); eq(moved, 0, "untouched in the fight")
+cover.Show, cover.Hide = nil, nil; fight = false
+-- Make, for the bolts later steps use, is covered the same way, and its click makes them
+fight = false; bags[4306] = 40; fire("BAG_UPDATE_DELAYED"); run()
+local mk = find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Make ") end)
+check(mk, "Make"); mk.GetLeft = function() return 400 end; mk.GetBottom = function() return 200 end; mk.GetWidth = function() return 90 end; mk.GetHeight = function() return 22 end
+local before = #crafted
+form = 0; mk.scripts.OnEnter(mk); check(not cover:IsShown(), "out of form: nothing over Make")
+form = 1; mk.scripts.OnEnter(mk); check(cover:IsShown(), "in a form: laid over Make")
+cover.scripts.PostClick(cover, "LeftButton"); eq(#crafted, before + 1, "its click makes"); eq(crafted[#crafted][1], 1, "the bolts, not the step's craft")
+-- the window's other buttons have nothing of it
+local other = button(w, "Way to a vendor") or button(w, "Send to Auctionator")
+check(other and other.scripts.OnEnter == nil, "no other button lays it")
+-- the buttons are used again from one draw to the next: the one that was Craft, now another, lays nothing
+bags = {}; fire("BAG_UPDATE_DELAYED"); run()
+check(not craftButton() and b:IsShown() and b.text ~= nil and not b.text:find("^Craft "), "Craft's button, now " .. tostring(b.text))
+eq(b.scripts.OnEnter, nil, "with nothing of Craft's left on it")
 ''',
 
 "the list for Auctionator: handed over, or as text to paste": START + r'''
