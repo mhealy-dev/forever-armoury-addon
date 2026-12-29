@@ -79,6 +79,7 @@ local function obj(name, kind)
     Hide = function(self) self.shown = false end,
     SetShown = function(self, on) self.shown = on and true or false end,
     IsShown = function(self) return self.shown end,
+    SetTexCoord = function(self, ...) self.coords = { ... } end,
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetHeight = function(self, h) self.h = h end,
@@ -863,6 +864,62 @@ click(); text = ""; box:ClearFocus(); eq(G.Goal("tailoring"), nil, "emptied: tak
 ProfessionsFrame.BookPage = CreateFrame("Frame", nil, ProfessionsFrame); ProfessionsFrame.BookPage:Hide()
 fire("BAG_UPDATE_DELAYED"); run(); check(w:IsShown(), "shown by the crafting page")
 ProfessionsFrame.BookPage:Show(); fire("BAG_UPDATE_DELAYED"); run(); check(not w:IsShown(), "away by the page of professions")
+''',
+
+'a vendor\'s buying looks as far as its own choice, apart from the route\'s': START + r'''
+skills[197] = { 131, 225 }
+local function thread(to) local n = need(G.Needs("tailoring", 131, to), "Fine Thread"); return n and n.total or 0 end
+local step = G.StepAt("tailoring", 131).to
+check(thread(134) < thread(225), "more thread to the cap than to 134: " .. thread(134) .. ", " .. thread(225))
+local function reach() return G.BuyReach("tailoring", 131, 225) end
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+wares = { { 2321, 100 } }; fire("MERCHANT_SHOW"); run()
+local vw = ForeverArmouryProfVendor
+local function pick(w, label) for _, b in ipairs(w.buys) do if b:IsShown() and b.label.text == label then return b end end end
+local function lit(w) for _, b in ipairs(w.buys) do if b:IsShown() and b.dot.coords and b.dot.coords[1] == 0.25 then return b.label.text end end end
+local function total() return G.Vendor().lines[1].total end
+-- no choice made: as far as the route's lists look, a skill of the player's own included
+eq(G.Buy(), nil, "no choice yet"); eq(lit(vw), "as the route", "the route's dot lit"); check(pick(vw, "as the route") and pick(vw, "next step") and pick(vw, "to 225") and pick(vw, "to 300"), "the four choices")
+eq(total(), thread(225), "the route's reach, the rank's cap")
+G.SetGoal("tailoring", 134); run(); eq(total(), thread(134), "and its skill to stop at")
+-- to the cap for the buying, the route still stopping at 134
+pick(vw, "to 225"):Click(); run()
+eq(G.Buy(), "rank", "the buying's own choice"); eq(lit(vw), "to 225", "its dot lit"); eq(reach(), 225, "to the cap"); eq(total(), thread(225), "bought for to the cap")
+eq(G.Goal("tailoring"), 134, "the route's skill untouched"); eq(G.DB().reach, "rank", "and its reach")
+eq(need(G.NeedsOf("tailoring", 131, 225), "Fine Thread").total, thread(134), "the route's own list still stops at 134")
+local want = need(G.Needs("tailoring", 131, 225), "Fine Thread").short
+button(vw, "Buy what's missing"):Click(); eq(boughtOf(2321), want, "and that is what the click buys")
+bought = {}
+pick(vw, "to 300"):Click(); run(); eq(G.Buy(), "all", "to the end"); eq(reach(), 300, "to 300"); eq(total(), thread(300), "all of it")
+pick(vw, "next step"):Click(); run(); eq(G.Buy(), "step", "the step"); eq(reach(), step, "to the step's end"); eq(total(), thread(step), "the step's")
+pick(vw, "as the route"):Click(); run(); eq(G.Buy(), nil, "back with the route"); eq(reach(), 134, "its 134"); eq(total(), thread(134), "its 134 again")
+-- the route's choice changes nothing of the buying's
+G.SetBuy("rank"); G.SetReach("all", "tailoring"); run(); eq(G.Buy(), "rank", "kept"); eq(total(), thread(225), "the cap still")
+G.SetReach("rank"); G.SetGoal("tailoring", 134)
+-- a pattern past the player's skill: left out with the route, offered once the buying looks further
+skills[197] = { 236, 300 }; G.SetGoal("tailoring", 238); G.SetBuy(nil); wares = { { 14481, 16000, 1, 1 } }; fire("MERCHANT_UPDATE"); run()
+eq(G.Vendor().patterns[1], nil, "as the route, stopping at 238: no pattern of 240")
+G.SetBuy("all"); run(); eq(G.Vendor().patterns[1] and G.Vendor().patterns[1].id, 14481, "to 300: its pattern")
+-- at the last rank the cap is the route's end: that choice is there once
+local n = 0; for _, b in ipairs(vw.buys) do if b:IsShown() and b.label.text == "to 300" then n = n + 1 end end
+eq(n, 1, "to 300 once"); check(not pick(vw, "to cap") and #vw.buys >= 3, "and no second cap")
+-- by command
+SlashCmdList.FOREVERARMOURY("prof buy rank"); eq(G.Buy(), "rank", "/fa prof buy rank"); check(said("buys to your rank's cap"), "said")
+SlashCmdList.FOREVERARMOURY("prof buy route"); eq(G.Buy(), nil, "/fa prof buy route"); check(said("as far as your route's lists look"), "said")
+-- a saved value that is no choice is none
+G.DB().buy = "everything"; eq(G.Buy(), nil, "not a choice")
+G.SetBuy("everything"); eq(G.DB().buy, nil, "nor kept as one")
+-- in the route's window, at the vendor: the vendor's rows have the buying's choice, the route its own
+skills[197] = { 131, 225 }; G.SetGoal("tailoring", 134); G.DB().buy = nil; wares = { { 2321, 100 } }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(w:IsShown() and not vw:IsShown(), "one window"); check(pick(w, "to 225") and pick(w, "as the route"), "the buying's choices in it")
+pick(w, "to 225"):Click(); run()
+eq(G.Buy(), "rank", "set from there"); eq(G.Goal("tailoring"), 134, "the route still at 134"); eq(total(), thread(225), "the vendor's rows to the cap")
+check(texts(w):find("At this vendor", 1, true), "under the vendor's heading")
+-- the trainer's rows have no such choice, nor the route alone
+MerchantFrame:Hide(); fire("MERCHANT_CLOSED"); run(); check(not pick(w, "as the route"), "gone with the vendor")
 ''',
 
 "the list for Auctionator: handed over, or as text to paste": START + r'''

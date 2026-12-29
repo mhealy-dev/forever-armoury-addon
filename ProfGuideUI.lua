@@ -48,7 +48,7 @@ local function newWindow(name, parent)
   end
   f.sub = fontString(f, "GameFontHighlightSmall")
   f.sub:SetPoint("TOPRIGHT", -30, -6)
-  f.lefts, f.rights, f.buttons, f.picks = {}, {}, {}, {}
+  f.lefts, f.rights, f.buttons, f.picks, f.buys = {}, {}, {}, {}, {}
   -- the rows stand on a frame of their own above the window's art, whatever layers the game's template draws in
   f.body = CreateFrame("Frame", nil, f)
   f.body:SetAllPoints()
@@ -67,6 +67,7 @@ local function newWindow(name, parent)
     for _, s in ipairs(self.rights) do s:Hide() end
     for _, b in ipairs(self.buttons) do b:Hide(); b.money:Hide() end
     for _, b in ipairs(self.picks) do b:Hide() end
+    for _, b in ipairs(self.buys) do b:Hide() end
   end
   local function pair(font, rightText)
     nl = nl + 1
@@ -184,6 +185,39 @@ local function newWindow(name, parent)
       end
       b:Show()
       x = x + wide + 10
+    end
+    y = y + ROW + 4
+  end
+  --[[ how far ahead a vendor's buying looks: a choice of its own, apart from the route's (G.Buy). "as the route" is no
+       choice made: the buying follows the route's lists, a skill of the player's own included. ]]
+  function f:Buy(cap)
+    local x, chosen = PAD, G.Buy() or "route"
+    local choices = { { "route", "as the route" }, { "step", "next step" }, { "rank", "to " .. tostring(cap or "cap") }, { "all", "to " .. G.TOP } }
+    if (tonumber(cap) or 0) >= G.TOP then
+      table.remove(choices, 3)
+      if chosen == "rank" then chosen = "all" end
+    end
+    for i, c in ipairs(choices) do
+      local b = self.buys[i]
+      if not b then
+        b = CreateFrame("Button", nil, self.body)
+        b.dot = b:CreateTexture(nil, "ARTWORK")
+        b.dot:SetTexture("Interface\\Buttons\\UI-RadioButton")
+        b.dot:SetSize(14, 14); b.dot:SetPoint("LEFT", 0, 0)
+        b.label = fontString(b, "GameFontHighlightSmall")
+        b.label:SetPoint("LEFT", 16, 0)
+        self.buys[i] = b
+      end
+      b.label:SetText(c[2])
+      if c[1] == chosen then b.dot:SetTexCoord(0.25, 0.5, 0, 1); b.label:SetTextColor(1, 1, 1)
+      else b.dot:SetTexCoord(0, 0.25, 0, 1); b.label:SetTextColor(0.6, 0.6, 0.6) end
+      local w = 18 + (tonumber(b.label:GetStringWidth()) or 50)
+      if x > PAD and x + w > WIDTH - PAD then x = PAD; y = y + ROW + 4 end   -- no room left: a line of its own
+      b:SetSize(w, 16)
+      b:ClearAllPoints(); b:SetPoint("TOPLEFT", x, -y)
+      b:SetScript("OnClick", function() G.SetBuy(c[1]) end)
+      b:Show()
+      x = x + w + 10
     end
     y = y + ROW + 4
   end
@@ -395,10 +429,16 @@ end
 
 --[[ The vendor's rows: what is sold here of what is missing, the route's patterns, what is not sold here. head: the
      first section's heading. ]]
-local function vendorRows(f, v, head)
+local function vendorRows(f, v, head, cap)
   if #v.lines == 0 and head ~= SOLD then f:Head("At this vendor") end
-  if #v.lines > 0 then
+  if head ~= SOLD then
+    -- in the route's window the buying's choice is the vendor's own, under its heading
+    if #v.lines > 0 then f:Head(head) end
+    f:Buy(cap)
+  elseif #v.lines > 0 then
     f:Head(head)
+  end
+  if #v.lines > 0 then
     for _, n in ipairs(v.lines) do
       f:Line(n.name, n.total .. DOT .. n.have .. (n.short == 0 and " " .. OK or n.out and " |cffff6060sold out|r" or ""))
     end
@@ -433,7 +473,7 @@ local function drawVendor()
   local mine = G.Mine()
   local cap = #mine == 1 and math.max(mine[1].cap, 1) or nil
   f:Begin("Profession supplies", #mine == 1 and (D.profs[mine[1].key].name .. " " .. mine[1].skill) or "")
-  f:Reach(cap, #mine == 1 and mine[1].key or nil)
+  f:Buy(cap)
   vendorRows(f, v, SOLD)
   f:End()
   place(f, host, 2, awayFromBook(host))
@@ -551,7 +591,10 @@ local function drawProf()
   local tk = trainerAt()
   if tk then trainerRows(f, "At this trainer" .. (tk ~= key and DOT .. D.profs[tk].name or ""), 3) end
   local v = vendorAt()
-  if v then vendorRows(f, v, "At this vendor" .. DOT .. "need" .. DOT .. "have") end
+  if v then
+    local mine = G.Mine()
+    vendorRows(f, v, "At this vendor" .. DOT .. "need" .. DOT .. "have", #mine == 1 and math.max(mine[1].cap, 1) or nil)
+  end
   if tk or v then f:Head("Your route") end
   local steps = G.Steps(key)
   local st, at = G.StepAt(key, skill)

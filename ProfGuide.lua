@@ -169,10 +169,7 @@ end
 
 --[[ How far ahead the lists look from a skill: the end of the step, the cap of the rank (the next rank's when the skill
      is at the cap), or the end of the route. ]]
-function G.Reach(key, skill, cap)
-  local goal = G.Goal(key)
-  if goal then return goal end
-  local reach = db().reach
+local function reachOf(reach, key, skill, cap)
   local st = G.StepAt(key, skill)
   if reach == "all" then return G.TOP end
   if reach == "step" then return st and st.to or G.TOP end
@@ -184,6 +181,28 @@ function G.Reach(key, skill, cap)
     end
   end
   return math.min(G.TOP, math.max(to, st and math.min(st.to, to) or to))
+end
+function G.Reach(key, skill, cap)
+  local goal = G.Goal(key)
+  if goal then return goal end
+  return reachOf(db().reach, key, skill, cap)
+end
+
+--[[ How far ahead a vendor's buying looks. It has a choice of its own, "step", "rank" or "all", so that supplies can be
+     bought to the rank's cap while the route's lists stop at a skill of the player's own; until one is made (nil) it
+     looks as far as the route's lists do, that skill included. ]]
+function G.Buy()
+  local how = db().buy
+  return (how == "step" or how == "rank" or how == "all") and how or nil
+end
+function G.BuyReach(key, skill, cap)
+  local how = G.Buy()
+  if not how then return G.Reach(key, skill, cap) end
+  return reachOf(how, key, skill, cap)
+end
+function G.SetBuy(how)
+  db().buy = (how == "step" or how == "rank" or how == "all") and how or nil
+  if G.Changed then G.Changed() end
 end
 --[[ key: the profession whose window the choice was made in. Its own skill to stop at, if it has one, steps aside. ]]
 function G.SetReach(reach, key)
@@ -858,7 +877,7 @@ function G.Vendor()
   local out = { lines = {}, cost = 0, patterns = {}, away = {} }
   local byId, order, stock = {}, {}, {}
   for _, mine in ipairs(G.Mine()) do
-    local reach = G.Reach(mine.key, mine.skill, mine.cap)
+    local reach = G.BuyReach(mine.key, mine.skill, mine.cap)
     for _, n in ipairs(G.Needs(mine.key, mine.skill, reach, stock)) do
       if n.vendor or wares[n.id] then
         if not byId[n.id] then byId[n.id] = { id = n.id, name = n.name, total = 0, short = 0 }; order[#order + 1] = n.id end
@@ -871,7 +890,7 @@ function G.Vendor()
       for _, a in ipairs(st.alts or {}) do list[#list + 1] = a end
       for i, index in ipairs(list) do
         local r = G.Recipe(mine.key, index or nil)
-        local goal = G.Goal(mine.key)
+        local goal = not G.Buy() and G.Goal(mine.key) or nil   -- the buying's own choice sets the player's skill aside
         local ahead = st.to > mine.skill and (goal and st.from < goal and goal > mine.skill or not goal and st.from <= reach)
         local w = r and r.pattern and ahead and wares[r.pattern]
         local knows = r and G.Knows(mine.key, r)
@@ -1067,6 +1086,13 @@ function G.Login() G.Sync() end
 --[[ /fa prof: the window of every profession, or a word. ]]
 function G.Command(rest)
   rest = (rest or ""):lower()
+  local buy = rest:match("^buy%s+(%a+)$")
+  if buy == "step" or buy == "rank" or buy == "all" or buy == "route" then
+    G.SetBuy(buy)
+    FA.Print("At a vendor the Profession Guide buys " .. (buy == "step" and "to the end of the step" or buy == "rank" and "to your rank's cap"
+      or buy == "all" and "to 300" or "as far as your route's lists look") .. ".")
+    return
+  end
   if rest == "step" or rest == "rank" or rest == "all" then
     G.SetReach(rest)
     FA.Print("The Profession Guide's lists look " .. (rest == "step" and "to the end of the step" or rest == "rank" and "to your rank's cap" or "to 300") .. ".")

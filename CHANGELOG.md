@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Profession Guide: a vendor's buying has its own amount choice (as the route, next step, to the cap, to 300), apart from the route's Up to, in the vendor's own window and in the route's. So supplies can be bought to the cap while the route stops at 230. `/fa prof buy step|rank|all|route` sets it too.
 - Profession Guide: the next rank is a step of the route, in words: "Go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring", for your side, the nearest who gives it, with the level or skill it waits for. It comes first once your skill has stopped.
 - Profession Guide: at a trainer or a vendor with the profession window open there is one window: the trainer's or vendor's rows, with their buttons, stand at the top of the route. Before, two windows stood on one another.
 - New: Profession Cooldowns. One window lists the long cooldowns of every character on your account: transmutes, Mooncloth, Dedicated Study, a Salt Shaker and the like, each Ready or with its time left, the ready ones first. Open it from the minimap icon or with /fa cooldowns. Hover the minimap icon to see the same list at once. A character is read when you log in on it. The transmutes share one cooldown and are one line, named by the transmute you made. Choose, at the top of the window, switches off the cooldowns you never use, for every character; right-click a line to hide it for one character. An item's line goes when you no longer carry it and its cooldown is over.
