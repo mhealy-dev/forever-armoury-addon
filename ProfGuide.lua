@@ -169,10 +169,7 @@ end
 
 --[[ How far ahead the lists look from a skill: the end of the step, the cap of the rank (the next rank's when the skill
      is at the cap), or the end of the route. ]]
-function G.Reach(key, skill, cap)
-  local goal = G.Goal(key)
-  if goal then return goal end
-  local reach = db().reach
+local function reachOf(reach, key, skill, cap)
   local st = G.StepAt(key, skill)
   if reach == "all" then return G.TOP end
   if reach == "step" then return st and st.to or G.TOP end
@@ -184,6 +181,28 @@ function G.Reach(key, skill, cap)
     end
   end
   return math.min(G.TOP, math.max(to, st and math.min(st.to, to) or to))
+end
+function G.Reach(key, skill, cap)
+  local goal = G.Goal(key)
+  if goal then return goal end
+  return reachOf(db().reach, key, skill, cap)
+end
+
+--[[ How far ahead a vendor's buying looks. It has a choice of its own, "step", "rank" or "all", so that supplies can be
+     bought to the rank's cap while the route's lists stop at a skill of the player's own; until one is made (nil) it
+     looks as far as the route's lists do, that skill included. ]]
+function G.Buy()
+  local how = db().buy
+  return (how == "step" or how == "rank" or how == "all") and how or nil
+end
+function G.BuyReach(key, skill, cap)
+  local how = G.Buy()
+  if not how then return G.Reach(key, skill, cap) end
+  return reachOf(how, key, skill, cap)
+end
+function G.SetBuy(how)
+  db().buy = (how == "step" or how == "rank" or how == "all") and how or nil
+  if G.Changed then G.Changed() end
 end
 --[[ key: the profession whose window the choice was made in. Its own skill to stop at, if it has one, steps aside. ]]
 function G.SetReach(reach, key)
@@ -226,10 +245,15 @@ end
      counted as what makes it, unless it is held; what a step makes is there for the steps after it. Not so a thing
      that is gathered or made on a cooldown (a leather, a transmute: raw in the data), which is asked for as itself.
      stock, when given, is what is left of the holdings after other lists took theirs ({ [item] = n }, filled as items
-     are first looked at): two professions sharing a thread or a cloth don't both count the same ones. ]]
+     are first looked at): two professions sharing a thread or a cloth don't both count the same ones.
+     The list's `make` is what the stretch has still to be made of such materials, which no step of the route makes
+     for it and which give no skill (the bolts the later steps use): { id, name, r, n, runs }, n of the thing by
+     `runs` crafts of recipe r, after what is held and what the route's own steps leave over, a thing made of
+     another before the one that takes it. ]]
 function G.Needs(key, skill, to, stock)
   local p, side = D.profs[key], G.Side()
   local made, total, short, order = {}, {}, {}, {}
+  local makeN, makeOrder = {}, {}
   stock = stock or {}
   for _, r in ipairs(p.recipes) do
     if r.out and not r.raw and not made[r.out] and (not r.side or r.side == side) then made[r.out] = r end
@@ -255,6 +279,8 @@ function G.Needs(key, skill, to, stock)
       local runs = math.ceil(k / r.makes)
       stock[id] = stock[id] + runs * r.makes - k
       for _, g in ipairs(r.reagents) do use(g[1], g[2] * runs, depth + 1) end
+      if not makeN[id] then makeN[id] = 0; makeOrder[#makeOrder + 1] = id end
+      makeN[id] = makeN[id] + runs
     else
       if not total[id] then total[id] = 0; order[#order + 1] = id end
       total[id] = total[id] + k
@@ -274,6 +300,11 @@ function G.Needs(key, skill, to, stock)
   local out = {}
   for _, id in ipairs(order) do
     out[#out + 1] = { id = id, name = G.ItemName(id), total = total[id], short = short[id] or 0, vendor = D.vendor[id] }
+  end
+  out.make = {}
+  for _, id in ipairs(makeOrder) do
+    local r = made[id]
+    out.make[#out.make + 1] = { id = id, name = G.ItemName(id), r = r, n = makeN[id] * r.makes, runs = makeN[id] }
   end
   return out
 end
@@ -382,6 +413,36 @@ function G.Craft(key)
   if not ok then FA.Print("The game refused to craft " .. plan.r.name .. ".") return nil end
   crafting = plan
   return plan.n
+end
+
+--[[ The crafts a click makes of a material the later steps use (an entry of a needs list's `make`): { id, n, r }, n
+     the crafts still to make or as many of them as the bags' materials allow; nil when its recipe isn't known or its
+     window not read, or the bags have nothing for it. No skill is waited on: these are made for what they are. ]]
+function G.MakePlan(key, m)
+  local T = C_TradeSkillUI
+  if not (m and m.r and T and T.CraftRecipe) then return nil end
+  local id = G.ids[key] and G.ids[key][m.r.name]
+  if not id then return nil end
+  local can
+  if T.GetCraftableCount then local ok, n = pcall(T.GetCraftableCount, id); can = ok and tonumber(n) or nil end
+  if not can then can = G.CanMake(m.r, true) end
+  if can <= 0 or m.runs <= 0 then return nil end
+  return { id = id, n = math.min(can, m.runs), r = m.r }
+end
+--[[ The click: that material made, as many as the plan says. The crafts started, or nil. ]]
+function G.Make(key, item)
+  local skill, cap = G.Skill(key)
+  if not skill then return nil end
+  for _, m in ipairs(G.NeedsOf(key, skill, cap).make) do
+    if m.id == item then
+      local plan = G.MakePlan(key, m)
+      if not plan then return nil end
+      local ok = pcall(C_TradeSkillUI.CraftRecipe, plan.id, plan.n)
+      if not ok then FA.Print("The game refused to craft " .. m.r.name .. ".") return nil end
+      return plan.n
+    end
+  end
+  return nil
 end
 
 --[[ As the skill rises: crafting this part started is stopped where it should end, and a line says why. ]]
@@ -587,6 +648,13 @@ function G.GoVendor(key)
   return G.Go(ids, "vendor", count)
 end
 function G.GoSeller(r) return G.Go(G.SellerIds(r), "seller") end
+--[[ The way to whoever gives the next rank: its trainer, its book's seller, its quest's giver. ]]
+function G.GoRank(key)
+  local skill, cap = G.Skill(key)
+  local step = skill and G.RankStep(key, skill, cap)
+  if not step then return false end
+  return G.Go(step.ids, "trainer")
+end
 
 --[[ How a recipe is come by, in a line: a trainer's cost, the nearest seller of its pattern for the character's side,
      or that it drops. nil for one that comes with the profession. ]]
@@ -650,6 +718,59 @@ function G.NextRank(key, skill, cap)
 end
 
 --[[ The rank's own line: "Level 35 · 5g · Daryl Stack, Tarren Mill". ]]
+--[[ The next rank as a step of the route, in a sentence: "Go to Doctor Herbert Halsey in Undercity and learn Expert
+     Alchemy." Who: of those giving the rank to the character's side, the nearest with a known spot, else the first the
+     data names. A rank had from a book is bought and read, one from a quest is done. A character too low in level or
+     skill for it is told from when. nil at the last rank. { rank, text, sub (its cost), ids (who has a spot), stopped
+     (the skill is at its cap: nothing more is gained until this is done), ready (it can be learned now) } ]]
+function G.RankStep(key, skill, cap)
+  local rank = G.NextRank(key, skill, cap)
+  if not rank then return nil end
+  local p, side = D.profs[key], G.Side()
+  local t = p.trainers[rank.name] or p.trainers.any
+  local rows, ids = {}, {}
+  local function take(from)
+    if type(from) ~= "table" then return end
+    for _, list in ipairs({ from[side] or false, from.both or false }) do
+      if list then
+        for _, w in ipairs(list) do
+          rows[#rows + 1] = w
+          if w[3] and D.spots[w[3]] then ids[#ids + 1] = w[3] end
+        end
+      end
+    end
+  end
+  take(t)
+  -- a trainer of a higher rank teaches this one too
+  if t ~= p.trainers.any and type(t) == "table" and not t.book and not t.quest then
+    for _, r in ipairs(p.ranks) do
+      local higher = p.trainers[r[1]]
+      if r[3] > rank.cap and type(higher) == "table" and not higher.book and not higher.quest then take(higher) end
+    end
+  end
+  local near = G.Nearest(ids)
+  local who = rows[1]
+  for _, w in ipairs(rows) do if near and w[3] == near then who = w; break end end
+  local whom = who and (who[2] .. " in " .. who[1]) or nil
+  local what = rank.name .. " " .. p.name
+  local text
+  if type(t) == "table" and t.book then
+    text = "buy " .. t.book .. (whom and " from " .. whom or "") .. " and read it to learn " .. what
+  elseif type(t) == "table" and t.quest then
+    text = "do the quest " .. t.quest .. (whom and " from " .. whom or "") .. " to learn " .. what
+  else
+    text = "go to " .. (whom or "a " .. p.name .. " trainer") .. " and learn " .. what
+  end
+  local level = UnitLevel and tonumber(UnitLevel("player")) or nil
+  local when = {}
+  if level and rank.level > level then when[#when + 1] = "level " .. rank.level end
+  if not rank.can then when[#when + 1] = "skill " .. rank.from end
+  if #when > 0 then text = "At " .. table.concat(when, " and ") .. ", " .. text .. "."
+  else text = text:sub(1, 1):upper() .. text:sub(2) .. "." end
+  return { rank = rank, text = text, sub = rank.cost > 0 and G.Money(rank.cost) or "", ids = ids, stopped = skill >= cap,
+           ready = #when == 0 }
+end
+
 function G.RankLine(rank)
   local said = {}
   if rank.level > 0 then said[#said + 1] = "Level " .. rank.level end
@@ -733,6 +854,29 @@ function G.Trainer()
   return out
 end
 
+--[[ The next rank of the open trainer's profession, as the trainer has it: { index, name, kind, cost, can }. The game
+     keeps it apart from the recipes, as the trainer's "step" (GetTrainerServiceStepIndex); kind is "available" once
+     the character's level and skill allow it, can whether its money reaches too. nil at no trainer, at one with no
+     rank left to teach the character, or in a game without that call. Learning is only ever done at the trainer:
+     the game has no way to learn from afar. ]]
+function G.RankHere()
+  if not (GetTrainerServiceStepIndex and GetTrainerServiceInfo) then return nil end
+  local ok, i = pcall(GetTrainerServiceStepIndex)
+  i = ok and tonumber(i) or nil
+  if not i or i < 1 or i > (GetNumTrainerServices and GetNumTrainerServices() or 0) then return nil end
+  local name, kind = GetTrainerServiceInfo(i)
+  if not name or (kind ~= "available" and kind ~= "unavailable") then return nil end
+  local cost = GetTrainerServiceCost and tonumber((GetTrainerServiceCost(i))) or 0
+  return { index = i, name = name, kind = kind, cost = cost, can = kind == "available" and cost <= (GetMoney and GetMoney() or 0) }
+end
+--[[ The click: that rank learned. Whether it was asked of the game. ]]
+function G.LearnRank()
+  local here = G.RankHere()
+  if not (here and here.can and BuyTrainerService) then return false end
+  BuyTrainerService(here.index)
+  return true
+end
+
 --[[ Learns the route's recipes the trainer has for the character now, as far as its money goes. Returns how many. ]]
 function G.Learn()
   if not BuyTrainerService then return 0 end
@@ -798,7 +942,7 @@ function G.Vendor()
   local out = { lines = {}, cost = 0, patterns = {}, away = {} }
   local byId, order, stock = {}, {}, {}
   for _, mine in ipairs(G.Mine()) do
-    local reach = G.Reach(mine.key, mine.skill, mine.cap)
+    local reach = G.BuyReach(mine.key, mine.skill, mine.cap)
     for _, n in ipairs(G.Needs(mine.key, mine.skill, reach, stock)) do
       if n.vendor or wares[n.id] then
         if not byId[n.id] then byId[n.id] = { id = n.id, name = n.name, total = 0, short = 0 }; order[#order + 1] = n.id end
@@ -811,7 +955,7 @@ function G.Vendor()
       for _, a in ipairs(st.alts or {}) do list[#list + 1] = a end
       for i, index in ipairs(list) do
         local r = G.Recipe(mine.key, index or nil)
-        local goal = G.Goal(mine.key)
+        local goal = not G.Buy() and G.Goal(mine.key) or nil   -- the buying's own choice sets the player's skill aside
         local ahead = st.to > mine.skill and (goal and st.from < goal and goal > mine.skill or not goal and st.from <= reach)
         local w = r and r.pattern and ahead and wares[r.pattern]
         local knows = r and G.Knows(mine.key, r)
@@ -1007,6 +1151,13 @@ function G.Login() G.Sync() end
 --[[ /fa prof: the window of every profession, or a word. ]]
 function G.Command(rest)
   rest = (rest or ""):lower()
+  local buy = rest:match("^buy%s+(%a+)$")
+  if buy == "step" or buy == "rank" or buy == "all" or buy == "route" then
+    G.SetBuy(buy)
+    FA.Print("At a vendor the Profession Guide buys " .. (buy == "step" and "to the end of the step" or buy == "rank" and "to your rank's cap"
+      or buy == "all" and "to 300" or "as far as your route's lists look") .. ".")
+    return
+  end
   if rest == "step" or rest == "rank" or rest == "all" then
     G.SetReach(rest)
     FA.Print("The Profession Guide's lists look " .. (rest == "step" and "to the end of the step" or rest == "rank" and "to your rank's cap" or "to 300") .. ".")
