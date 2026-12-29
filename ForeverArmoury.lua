@@ -107,6 +107,20 @@ function FA.ShownName(build) return build.name ~= "" and FA.Esc(build.name) or "
 --[[ The character's class as the site names it ("warrior"). ]]
 function FA.SetClass() FA.class = (select(2, UnitClass("player")) or ""):lower() end
 
+--[[ Whether the character is in a form the game won't craft in, and that /cancelform leaves: a druid's shapes, a
+     shaman's Ghost Wolf. Leaving one is the game's to do: only a secure button's click may (its macro, "/cancelform"),
+     so a part that crafts lays one over its own button while this holds. Other classes' forms (a priest's Shadowform,
+     a rogue's Stealth, a warrior's stances) are left alone. ]]
+FA.UNFORM = "/cancelform"
+function FA.Shifted()
+  local class = FA.class
+  if class == nil and UnitClass then class = (select(2, UnitClass("player")) or ""):lower() end
+  if class ~= "druid" and class ~= "shaman" then return false end
+  if not GetShapeshiftForm then return false end
+  local ok, form = pcall(GetShapeshiftForm)
+  return ok and (tonumber(form) or 0) > 0
+end
+
 --[[ The saved variables, with anything a new version added filled in. ]]
 function FA.Init()
   ForeverArmouryDB = ForeverArmouryDB or {}

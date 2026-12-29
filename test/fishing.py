@@ -1663,6 +1663,42 @@ press(binding); advance(1); check(crafted[1] == "13933x2", "two cooks of five lo
 advance(4); check(DB.session.cooked["Darkclaw Lobster"] == 2 and lane("Darkclaw Lobster").count.text == "x3", "one cook: two of them done, three left: " .. tostring(lane("Darkclaw Lobster").count.text))
 advance(8); check(DB.session.cooks == 2 and DB.session.cooked["Darkclaw Lobster"] == 4 and held[13888] == 1, "both: four done, one left over")
 """,
+"cooking buddy: in a form the game won't cook in, the key and the click leave it first": r"""
+inv[16] = 900
+""" + CAMP + r"""
+local form = 0
+function GetShapeshiftForm() return form end
+local function class(name) UnitClass = function() return name, name:upper() end; ForeverArmoury.SetClass() end
+nearFire = true; readBook(); pick("Cooking"); fished(13888, 3); has(159, 9); poleOff()
+check(binding == "ForeverArmouryFishingCook", "no form: the plain button: " .. tostring(binding))
+-- a druid in a shape: the key presses the game's own button, which leaves the shape and then cooks
+class("Druid"); form = 1; fire("UPDATE_SHAPESHIFT_FORM"); advance(1)
+check(binding == "ForeverArmouryFishingUnform", "the button that leaves the form: " .. tostring(binding))
+local b = ForeverArmouryFishingUnform
+check(b.type == "macro" and b.macrotext == "/cancelform", "its macro: " .. tostring(b.macrotext))
+press(binding); advance(1); check(#crafted == 1 and crafted[1] == "13933x3", "and the cooking, in the same press: " .. tostring(crafted[1]))
+advance(14); fished(13888, 2)
+-- a click on the dish: the secure button lies over it
+local l = lane("Darkclaw Lobster"); l.scripts.OnEnter(l)
+local cover = ForeverArmouryFishingKitClick
+check(cover.shown and cover.macrotext1 == "/cancelform", "over the dish, to leave the form: " .. tostring(cover.macrotext1))
+cover.scripts.PreClick(cover, "RightButton"); cover.scripts.PostClick(cover, "RightButton"); advance(1); check(#crafted == 1, "a right click cooks nothing")
+l.scripts.OnEnter(l); cover.scripts.PreClick(cover, "LeftButton"); cover.scripts.PostClick(cover, "LeftButton"); advance(1)
+check(#crafted == 2 and crafted[2] == "13933x2", "and its click cooks: " .. tostring(crafted[2])); check(not cover.shown, "put away after")
+advance(14); fished(13888, 1)
+-- out of the shape again: the plain button, and no cover over the dish
+form = 0; fire("UPDATE_SHAPESHIFT_FORM"); advance(1); check(binding == "ForeverArmouryFishingCook", "out of it: " .. tostring(binding))
+l = lane("Darkclaw Lobster"); l.scripts.OnEnter(l); check(not cover.shown, "nothing over the dish")
+-- a shaman's Ghost Wolf is such a form; a priest's Shadowform and a rogue's Stealth are left alone
+form = 1
+class("Shaman"); fire("UPDATE_SHAPESHIFT_FORM"); advance(1); check(binding == "ForeverArmouryFishingUnform", "a shaman's: " .. tostring(binding))
+class("Priest"); fire("UPDATE_SHAPESHIFT_FORM"); advance(1); check(binding == "ForeverArmouryFishingCook", "a priest's is left: " .. tostring(binding))
+class("Rogue"); fire("UPDATE_SHAPESHIFT_FORM"); advance(1); check(binding == "ForeverArmouryFishingCook", "a rogue's too")
+l.scripts.OnEnter(l); check(not cover.shown, "and no cover for them")
+-- a kit to use comes before the form: its own button and macro, as ever
+class("Druid"); nearFire = false; has(279981, 1); fire("UPDATE_SHAPESHIFT_FORM"); advance(1)
+check(binding == "ForeverArmouryFishingKit" and ForeverArmouryFishingKit.macrotext == "/use item:279981", "a kit first: " .. tostring(binding))
+""",
 "the X on Fishing leaves a Cooking window opened from its menu": r"""
 inv[16] = 900
 """ + CAMP + r"""

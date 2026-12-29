@@ -125,6 +125,7 @@ local function newWindow(name, parent)
     b:SetSize(math.max(90, (tonumber(b.GetTextWidth and b:GetTextWidth()) or 80) + 26), 22)
     b:ClearAllPoints(); b:SetPoint("TOPRIGHT", -PAD + 2, -y)
     b:SetScript("OnClick", fn)
+    b:SetScript("OnEnter", nil)
     if on == false then b:Disable() else b:Enable() end
     b:Show()
     b.money:ClearAllPoints(); b.money:SetPoint("TOPLEFT", PAD, -y - 5)
@@ -434,6 +435,46 @@ local function openProf()
   return G.ByLine(base.professionID) or G.ByLine(base.parentProfessionID)
 end
 
+--[[ In a form the game won't craft in (FA.Shifted: a druid's shapes, a shaman's Ghost Wolf) the click on Craft has to
+     leave the form first, and only one of the game's secure buttons may do that. So while the mouse is on Craft in
+     such a form, a secure button lies over it: its click leaves the form (/cancelform) and then crafts, the one click
+     doing both. It is laid on the screen, not tied to the window, so a fight locks nothing of the window's; it is
+     never laid, moved or put away in a fight, and is put away as one begins. ]]
+local cover
+local function fighting() return InCombatLockdown and InCombatLockdown() and true or false end
+local function uncover() if cover and not fighting() then cover:Hide() end end
+local function coverCraft(b, key)
+  if fighting() then return end
+  if not (FA.Shifted and FA.Shifted()) then uncover() return end
+  if not cover then
+    local ok, made = pcall(CreateFrame, "Button", "ForeverArmouryProfCraftClick", UIParent, "SecureActionButtonTemplate")
+    if not ok or not made then return end
+    cover = made
+    cover:RegisterForClicks("AnyUp")
+    cover:SetAttribute("useOnKeyDown", false)
+    cover:SetAttribute("type1", "macro")
+    cover:SetAttribute("macrotext1", FA.UNFORM)
+    cover:SetFrameStrata("HIGH")
+    cover:SetScript("PostClick", function(self, button)
+      if button == "LeftButton" and self.key then G.Craft(self.key) end
+      uncover()
+    end)
+    cover:SetScript("OnLeave", uncover)
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("PLAYER_REGEN_DISABLED")   -- sent before the fight locks it
+    watch:SetScript("OnEvent", function() cover:Hide() end)
+  end
+  -- where Craft is on the screen, in the screen's own measure
+  local scale = (tonumber(b:GetEffectiveScale()) or 1) / (UIParent and tonumber(UIParent:GetEffectiveScale()) or 1)
+  local left, bottom = tonumber(b:GetLeft()), tonumber(b:GetBottom())
+  if not (left and bottom) then return end
+  cover.key = key
+  cover:ClearAllPoints()
+  cover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, bottom * scale)
+  cover:SetSize((tonumber(b:GetWidth()) or 90) * scale, (tonumber(b:GetHeight()) or 22) * scale)
+  cover:Show()
+end
+
 --[[ The rows both the side window and Professions draw for a step: the step, its alternatives, how its recipe is come by. ]]
 local function stepRows(f, key, st, skill, big)
   local line, r = G.StepLine(key, st, skill)
@@ -451,7 +492,10 @@ local function stepRows(f, key, st, skill, big)
     elseif can > 0 then f:Note("The materials for " .. can .. " are in the bank") end
     local _, cap = G.Skill(key)
     local plan = G.CraftPlan(key, skill, cap)
-    if plan then f:Act("Craft " .. plan.n, "", function() G.Craft(key) end, true) end
+    if plan then
+      local b = f:Act("Craft " .. plan.n, "", function() G.Craft(key) end, true)
+      b:SetScript("OnEnter", function(self) coverCraft(self, key) end)
+    end
     if st.alts then
       local names = {}
       for _, a in ipairs(st.alts) do names[#names + 1] = G.Recipe(key, a).name end

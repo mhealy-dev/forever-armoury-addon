@@ -402,8 +402,11 @@ function Campfire.Hob(api)
     return "cook", pick
   end
   -- what a secure button has to say to use the item the next press is for, or nil
+  -- The macro a secure button's click runs for the next step, and the step: a kit or the oven used, or, in a form
+  -- the game won't cook in (a druid's shapes, a shaman's Ghost Wolf), the form left before the cooking.
   function hob.macro(want)
     local what, _, item = hob.next(want)
+    if what == "cook" and FA.Shifted and FA.Shifted() then return FA.UNFORM, what end
     return (what == "light" or what == "oven") and "/use item:" .. item or nil, what
   end
   function hob.choose(name) chosen = name end
@@ -1028,10 +1031,13 @@ function Campfire.New(api)
   cover:SetFrameStrata("MEDIUM"); cover:Hide()
   camp.cover = cover
   local over, dragging                                   -- the part of the window the mouse is on: { part, name }
+  local covered                                          -- the step the cover's click is for: "cook" after leaving a form
   local function lay()
     if InCombatLockdown() or dragging then return end
     local name = over and over.name and over.name()
-    local macro = over and over.part:IsShown() and not (over.name and not name) and hob.macro(name) or nil
+    local macro
+    covered = nil
+    if over and over.part:IsShown() and not (over.name and not name) then macro, covered = hob.macro(name) end
     if not macro then cover:Hide() return end
     local p = over.part
     cover:SetAttribute("macrotext1", macro)
@@ -1064,7 +1070,15 @@ function Campfire.New(api)
     if over.name then hob.choose(over.name()) end
     hob.placing()
   end)
-  cover:SetScript("PostClick", function(_, button) if button == "RightButton" then water.menu() end end)
+  cover:SetScript("PostClick", function(_, button)
+    if button == "RightButton" then water.menu() return end
+    -- the form left by the click: the cooking it was for, as a click on the part itself would have started
+    if button == "LeftButton" and covered == "cook" then
+      local name = over and over.name and over.name() or nil
+      if not InCombatLockdown() then cover:Hide() end
+      hob.step(name)
+    end
+  end)
 
   local function act() hob.step() end
   local function pair(t, a, b) t:AddDoubleLine(a, b, 0.7, 0.8, 0.82, 1, 1, 1) end

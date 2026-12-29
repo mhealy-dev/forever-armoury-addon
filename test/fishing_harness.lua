@@ -245,7 +245,12 @@ function fire(e, ...)
 end
 function slash(msg) SlashCmdList.FOREVERARMOURY("fishing " .. msg) end
 function hears(e) for _, f in ipairs(frames) do if f.heard[e] then return true end end return false end
-function press(name) local b = _G[name]; local f = b.scripts.PreClick or b.scripts.OnClick; f(b, "LeftButton", true); f(b, "LeftButton", false) end
+function press(name)
+  local b = _G[name]
+  for _, f in ipairs({ b.scripts.PreClick or b.scripts.OnClick or false, b.scripts.PostClick or false }) do
+    if f then f(b, "LeftButton", true); f(b, "LeftButton", false) end
+  end
+end
 function lastSaid() return printed[#printed] or "" end
 function allSaid() return table.concat(printed, "\n") end
 function equipFromBag(id, slot)       -- the player doing it by hand
