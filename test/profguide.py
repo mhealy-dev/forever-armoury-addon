@@ -405,6 +405,21 @@ recipesKnown = { line = 197, names = { "Small Silk Pack", "Bolt of Silk Cloth" }
 fire("TRADE_SKILL_SHOW"); run()
 local w = ForeverArmouryProfWindow
 check(w and w:IsShown(), "the window at the profession's side")
+-- what the bags make is said, and the bank's share apart: a craft takes from the bags alone
+do
+  local pack, bags0, bank0 = R("tailoring", "Small Silk Pack"), bags, bank
+  local function with(inBags, inBank)
+    bags, bank = {}, {}
+    for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * inBags; bank[g[1]] = g[2] * inBank end
+    fire("BAG_UPDATE_DELAYED"); run()
+    return texts(w)
+  end
+  check(with(0, 9):find("The materials for 9 are in the bank", 1, true), "none in the bags: where they are")
+  check(with(2, 9):find("You have the materials for 2 (9 more in the bank)", 1, true), "the bags' count, the bank's apart")
+  local said = with(2, 0)
+  check(said:find("You have the materials for 2", 1, true) and not said:find("in the bank", 1, true), "no bank: the count alone")
+  bags, bank = bags0, bank0; fire("BAG_UPDATE_DELAYED"); run()
+end
 local said = texts(w)
 check(said:find("Small Silk Pack \195\151 ", 1, true), "what to craft and how many")
 check(said:find("Then", 1, true) and said:find("Still to get", 1, true) and said:find("Silk Cloth", 1, true), "what follows and what is missing")
@@ -622,6 +637,10 @@ eq(G.CanMake(pack), 9, "held for nine, in the bank"); eq(G.InBags(pack.reagents[
 C_TradeSkillUI.CraftRecipe = function() end
 recipesKnown = { line = 197, names = { "Small Silk Pack" } }; fire("TRADE_SKILL_SHOW")
 eq(G.CraftPlan("tailoring", 131, 225), nil, "nothing to craft from the bank")
+eq(G.CanMake(pack, true), 0, "the bags alone make none")
+for _, g in ipairs(pack.reagents) do bags[g[1]] = g[2] * 2 end
+eq(G.CanMake(pack), 11, "eleven with the bank"); eq(G.CanMake(pack, true), 2, "two from the bags")
+bags = {}
 bank = {}
 -- crafting of this part's that ended is forgotten: the player's own crafting afterwards is not stopped
 local stops = 0

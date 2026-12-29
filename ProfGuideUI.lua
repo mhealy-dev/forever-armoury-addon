@@ -445,8 +445,10 @@ local function stepRows(f, key, st, skill, big)
     return
   end
   if big then
-    local can = G.CanMake(r)
-    if can > 0 then f:Note("You have the materials for " .. can) end
+    -- a craft takes from the bags alone, so the bank's share is named apart
+    local can, now = G.CanMake(r), G.CanMake(r, true)
+    if now > 0 then f:Note("You have the materials for " .. now .. (can > now and " (" .. (can - now) .. " more in the bank)" or ""))
+    elseif can > 0 then f:Note("The materials for " .. can .. " are in the bank") end
     local _, cap = G.Skill(key)
     local plan = G.CraftPlan(key, skill, cap)
     if plan then f:Act("Craft " .. plan.n, "", function() G.Craft(key) end, true) end

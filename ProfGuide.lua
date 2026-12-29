@@ -289,11 +289,12 @@ function G.NeedsOf(key, skill, cap)
   return G.Needs(key, skill, G.Reach(key, skill, cap))
 end
 
---[[ How many of a recipe the held materials make. ]]
-function G.CanMake(r)
+--[[ How many of a recipe the held materials make, bags and bank; with `bags`, what the bags alone make: what can be
+     crafted now. ]]
+function G.CanMake(r, bags)
   local n
   for _, g in ipairs(r.reagents) do
-    local k = math.floor(G.Have(g[1]) / g[2])
+    local k = math.floor((bags and G.InBags or G.Have)(g[1]) / g[2])
     n = n and math.min(n, k) or k
   end
   return n or 0
