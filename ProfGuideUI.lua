@@ -554,14 +554,15 @@ local function openProf()
 end
 
 --[[ In a form the game won't craft in (FA.Shifted: a druid's shapes, a shaman's Ghost Wolf) the click on Craft has to
-     leave the form first, and only one of the game's secure buttons may do that. So while the mouse is on Craft in
+     leave the form first, and only one of the game's secure buttons may do that. So while the mouse is on Craft (or on
+     Make, for the bolts later steps use) in
      such a form, a secure button lies over it: its click leaves the form (/cancelform) and then crafts, the one click
      doing both. It is laid on the screen, not tied to the window, so a fight locks nothing of the window's; it is
      never laid, moved or put away in a fight, and is put away as one begins. ]]
 local cover
 local function fighting() return InCombatLockdown and InCombatLockdown() and true or false end
 local function uncover() if cover and not fighting() then cover:Hide() end end
-local function coverCraft(b, key)
+local function coverCraft(b, run)
   if fighting() then return end
   if not (FA.Shifted and FA.Shifted()) then uncover() return end
   if not cover then
@@ -574,7 +575,7 @@ local function coverCraft(b, key)
     cover:SetAttribute("macrotext1", FA.UNFORM)
     cover:SetFrameStrata("HIGH")
     cover:SetScript("PostClick", function(self, button)
-      if button == "LeftButton" and self.key then G.Craft(self.key) end
+      if button == "LeftButton" and self.run then self.run() end
       uncover()
     end)
     cover:SetScript("OnLeave", uncover)
@@ -586,7 +587,7 @@ local function coverCraft(b, key)
   local scale = (tonumber(b:GetEffectiveScale()) or 1) / (UIParent and tonumber(UIParent:GetEffectiveScale()) or 1)
   local left, bottom = tonumber(b:GetLeft()), tonumber(b:GetBottom())
   if not (left and bottom) then return end
-  cover.key = key
+  cover.run = run
   cover:ClearAllPoints()
   cover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, bottom * scale)
   cover:SetSize((tonumber(b:GetWidth()) or 90) * scale, (tonumber(b:GetHeight()) or 22) * scale)
@@ -612,7 +613,7 @@ local function stepRows(f, key, st, skill, big)
     local plan = G.CraftPlan(key, skill, cap)
     if plan then
       local b = f:Act("Craft " .. plan.n, "", function() G.Craft(key) end, true)
-      b:SetScript("OnEnter", function(self) coverCraft(self, key) end)
+      b:SetScript("OnEnter", function(self) coverCraft(self, function() G.Craft(key) end) end)
     end
     if st.alts then
       local names = {}
@@ -656,7 +657,8 @@ local function makeRows(f, key, skill, cap)
     end
     if plan then
       local item = m.id
-      f:Act("Make " .. plan.n * m.r.makes, "", function() G.Make(key, item) end, true)
+      local b = f:Act("Make " .. plan.n * m.r.makes, "", function() G.Make(key, item) end, true)
+      b:SetScript("OnEnter", function(self) coverCraft(self, function() G.Make(key, item) end) end)
     end
   end
   if #list > MAKE_MAX then f:Line("and " .. (#list - MAKE_MAX) .. " more", nil, true) end

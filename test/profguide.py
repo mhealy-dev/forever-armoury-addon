@@ -1090,6 +1090,14 @@ fire("PLAYER_REGEN_DISABLED"); check(not cover:IsShown(), "away as the fight beg
 fight = true; local moved = 0; cover.Show = function() moved = moved + 1 end; cover.Hide = function() moved = moved + 1 end; cover.SetPoint = function() moved = moved + 1 end
 b.scripts.OnEnter(b); cover.scripts.OnLeave(cover); eq(moved, 0, "untouched in the fight")
 cover.Show, cover.Hide = nil, nil; fight = false
+-- Make, for the bolts later steps use, is covered the same way, and its click makes them
+fight = false; bags[4306] = 40; fire("BAG_UPDATE_DELAYED"); run()
+local mk = find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Make ") end)
+check(mk, "Make"); mk.GetLeft = function() return 400 end; mk.GetBottom = function() return 200 end; mk.GetWidth = function() return 90 end; mk.GetHeight = function() return 22 end
+local before = #crafted
+form = 0; mk.scripts.OnEnter(mk); check(not cover:IsShown(), "out of form: nothing over Make")
+form = 1; mk.scripts.OnEnter(mk); check(cover:IsShown(), "in a form: laid over Make")
+cover.scripts.PostClick(cover, "LeftButton"); eq(#crafted, before + 1, "its click makes"); eq(crafted[#crafted][1], 1, "the bolts, not the step's craft")
 -- the window's other buttons have nothing of it
 local other = button(w, "Way to a vendor") or button(w, "Send to Auctionator")
 check(other and other.scripts.OnEnter == nil, "no other button lays it")
