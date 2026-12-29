@@ -245,10 +245,15 @@ end
      counted as what makes it, unless it is held; what a step makes is there for the steps after it. Not so a thing
      that is gathered or made on a cooldown (a leather, a transmute: raw in the data), which is asked for as itself.
      stock, when given, is what is left of the holdings after other lists took theirs ({ [item] = n }, filled as items
-     are first looked at): two professions sharing a thread or a cloth don't both count the same ones. ]]
+     are first looked at): two professions sharing a thread or a cloth don't both count the same ones.
+     The list's `make` is what the stretch has still to be made of such materials, which no step of the route makes
+     for it and which give no skill (the bolts the later steps use): { id, name, r, n, runs }, n of the thing by
+     `runs` crafts of recipe r, after what is held and what the route's own steps leave over, a thing made of
+     another before the one that takes it. ]]
 function G.Needs(key, skill, to, stock)
   local p, side = D.profs[key], G.Side()
   local made, total, short, order = {}, {}, {}, {}
+  local makeN, makeOrder = {}, {}
   stock = stock or {}
   for _, r in ipairs(p.recipes) do
     if r.out and not r.raw and not made[r.out] and (not r.side or r.side == side) then made[r.out] = r end
@@ -274,6 +279,8 @@ function G.Needs(key, skill, to, stock)
       local runs = math.ceil(k / r.makes)
       stock[id] = stock[id] + runs * r.makes - k
       for _, g in ipairs(r.reagents) do use(g[1], g[2] * runs, depth + 1) end
+      if not makeN[id] then makeN[id] = 0; makeOrder[#makeOrder + 1] = id end
+      makeN[id] = makeN[id] + runs
     else
       if not total[id] then total[id] = 0; order[#order + 1] = id end
       total[id] = total[id] + k
@@ -293,6 +300,11 @@ function G.Needs(key, skill, to, stock)
   local out = {}
   for _, id in ipairs(order) do
     out[#out + 1] = { id = id, name = G.ItemName(id), total = total[id], short = short[id] or 0, vendor = D.vendor[id] }
+  end
+  out.make = {}
+  for _, id in ipairs(makeOrder) do
+    local r = made[id]
+    out.make[#out.make + 1] = { id = id, name = G.ItemName(id), r = r, n = makeN[id] * r.makes, runs = makeN[id] }
   end
   return out
 end
@@ -401,6 +413,36 @@ function G.Craft(key)
   if not ok then FA.Print("The game refused to craft " .. plan.r.name .. ".") return nil end
   crafting = plan
   return plan.n
+end
+
+--[[ The crafts a click makes of a material the later steps use (an entry of a needs list's `make`): { id, n, r }, n
+     the crafts still to make or as many of them as the bags' materials allow; nil when its recipe isn't known or its
+     window not read, or the bags have nothing for it. No skill is waited on: these are made for what they are. ]]
+function G.MakePlan(key, m)
+  local T = C_TradeSkillUI
+  if not (m and m.r and T and T.CraftRecipe) then return nil end
+  local id = G.ids[key] and G.ids[key][m.r.name]
+  if not id then return nil end
+  local can
+  if T.GetCraftableCount then local ok, n = pcall(T.GetCraftableCount, id); can = ok and tonumber(n) or nil end
+  if not can then can = G.CanMake(m.r, true) end
+  if can <= 0 or m.runs <= 0 then return nil end
+  return { id = id, n = math.min(can, m.runs), r = m.r }
+end
+--[[ The click: that material made, as many as the plan says. The crafts started, or nil. ]]
+function G.Make(key, item)
+  local skill, cap = G.Skill(key)
+  if not skill then return nil end
+  for _, m in ipairs(G.NeedsOf(key, skill, cap).make) do
+    if m.id == item then
+      local plan = G.MakePlan(key, m)
+      if not plan then return nil end
+      local ok = pcall(C_TradeSkillUI.CraftRecipe, plan.id, plan.n)
+      if not ok then FA.Print("The game refused to craft " .. m.r.name .. ".") return nil end
+      return plan.n
+    end
+  end
+  return nil
 end
 
 --[[ As the skill rises: crafting this part started is stopped where it should end, and a line says why. ]]

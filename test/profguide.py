@@ -922,6 +922,70 @@ check(texts(w):find("At this vendor", 1, true), "under the vendor's heading")
 MerchantFrame:Hide(); fire("MERCHANT_CLOSED"); run(); check(not pick(w, "as the route"), "gone with the vendor")
 ''',
 
+'what later steps use and no step makes: how many to make, and a click that makes them': START + r'''
+local crafted = {}
+C_TradeSkillUI.CraftRecipe = function(id, n) crafted[#crafted + 1] = { id, n } end
+skills[197] = { 122, 225 }
+local hood, bolt = R("tailoring", "Azure Silk Hood"), R("tailoring", "Bolt of Silk Cloth")
+local st = G.StepAt("tailoring", 122)
+local k = G.Crafts(hood, 122, st.to)
+local function made(list, name) for _, m in ipairs(list.make) do if m.name == name then return m end end end
+-- 2 bolts a hood, and no step makes them: all of them are to be made
+local list = G.Needs("tailoring", 122, st.to)
+local m = made(list, "Bolt of Silk Cloth")
+eq(m.n, 2 * k, "two bolts a hood"); eq(m.runs, 2 * k, "a bolt a craft"); eq(m.r, bolt, "by its recipe"); eq(m.id, 4305, "the bolt")
+eq(need(list, "Silk Cloth").short, 8 * k, "and their cloth is still on the list to get")
+-- bolts held are taken off; cloth held changes nothing of what is to be made
+bags[4305] = 3; eq(made(G.Needs("tailoring", 122, st.to), "Bolt of Silk Cloth").n, 2 * k - 3, "three held")
+bags[4306] = 1000; list = G.Needs("tailoring", 122, st.to)
+eq(made(list, "Bolt of Silk Cloth").n, 2 * k - 3, "cloth held: the bolts are still to make"); eq(need(list, "Silk Cloth").short, 0, "and no cloth to get")
+bags[4305] = 2 * k; eq(made(G.Needs("tailoring", 122, st.to), "Bolt of Silk Cloth"), nil, "all held: nothing to make")
+bags = {}
+-- the bolts a step of the route makes are that step's: only the rest is to be made besides
+local bs; for _, s in ipairs(G.Steps("tailoring")) do if G.Recipe("tailoring", s.r) == bolt then bs = s end end
+check(bs, "the route has a step of silk bolts")
+list = G.Needs("tailoring", bs.from, 225)
+local own = G.Crafts(bolt, bs.from, bs.to) * bolt.makes
+m = made(list, "Bolt of Silk Cloth")
+check(m and m.n > 0, "more bolts than the step makes: " .. tostring(m and m.n))
+eq(need(list, "Silk Cloth").total, 4 * (own + m.n), "the step's bolts and the rest, together all the cloth")
+-- a longer stretch takes more of them
+check(made(G.Needs("tailoring", 122, 225), "Bolt of Silk Cloth").n > 2 * k, "to the cap: more than the step's")
+-- in the window: how many, and what a bolt takes while there is no cloth
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Azure Silk Hood", "Bolt of Silk Cloth" } }
+G.SetReach("step"); fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local function makeButton() return find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Make ") end) end
+local said = texts(w)
+check(said:find("To make for later steps", 1, true) and said:find("to " .. st.to, 1, true), "the heading, and how far it looks")
+check(said:find("Bolt of Silk Cloth", 1, true) and said:find("Each takes Silk Cloth ×4", 1, true), "the bolts, and what one takes")
+check(not makeButton(), "nothing to make them of: no button")
+-- cloth for some in the bags: a button for those, and its click asks the game for them
+bags[4306] = 4 * 5 + 3; fire("BAG_UPDATE_DELAYED"); run()
+check(texts(w):find("You have the materials for 5", 1, true), "five can be made")
+eq(makeButton().text, "Make 5", "the button"); makeButton():Click()
+eq(#crafted, 1, "one call"); eq(crafted[1][1], 2, "the bolt's recipe"); eq(crafted[1][2], 5, "five of it")
+-- more cloth than is wanted: no more than the bolts still to make
+bags[4306] = 4000; fire("BAG_UPDATE_DELAYED"); run()
+eq(makeButton().text, "Make " .. 2 * k, "all of them, and no more"); check(not texts(w):find("You have the materials for 1000", 1, true), "and no count of what the cloth could make beyond them")
+-- the bank's cloth is said, not crafted with
+bags[4306] = nil; bank[4306] = 40; fire("BAG_UPDATE_DELAYED"); run()
+check(texts(w):find("The materials for " .. math.min(10, 2 * k) .. " are in the bank", 1, true), "the bank's"); check(not makeButton(), "and no button for it")
+bank = {}
+-- the recipe not learnt: no button
+bags[4306] = 40; recipesKnown.unlearned = { ["Bolt of Silk Cloth"] = true }; G.ids.tailoring = nil; fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(not makeButton(), "a recipe the character hasn't: no button")
+recipesKnown.unlearned = nil; fire("TRADE_SKILL_LIST_UPDATE"); run(); check(makeButton(), "learnt: back")
+-- the game refusing is said
+C_TradeSkillUI.CraftRecipe = function() error("no") end
+eq(G.Make("tailoring", 4305), nil, "refused"); check(said and _G.said("The game refused to craft Bolt of Silk Cloth"), "and said")
+eq(G.Make("tailoring", 1), nil, "a thing that isn't to be made: nothing")
+-- all the bolts held: the rows are gone
+bags[4305] = 2 * k; fire("BAG_UPDATE_DELAYED"); run()
+check(not texts(w):find("To make for later steps", 1, true), "nothing to make: no heading")
+''',
+
 "the list for Auctionator: handed over, or as text to paste": START + r'''
 skills[197] = { 131, 225 }
 local list = G.ToBuy("tailoring", 131, 225)

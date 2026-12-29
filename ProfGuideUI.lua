@@ -569,6 +569,37 @@ local function stepRows(f, key, st, skill, big)
   end
 end
 
+--[[ What the later steps use that has still to be made, and gives no skill (bolts of cloth): how many as far as the
+     lists look, after what is held, and a button that makes as many of them as the bags' materials allow. ]]
+local MAKE_MAX = 3
+local function makeRows(f, key, skill, cap)
+  local list = G.NeedsOf(key, skill, cap).make
+  if not list or #list == 0 then return end
+  f:Head("To make for later steps" .. DOT .. "to " .. G.Reach(key, skill, cap))
+  for i = 1, math.min(#list, MAKE_MAX) do
+    local m = list[i]
+    f:Line(m.name, tostring(m.n))
+    local plan = G.MakePlan(key, m)
+    local can, now = G.CanMake(m.r), G.CanMake(m.r, true)
+    if now >= m.runs then
+      -- all of them can be made now
+    elseif now > 0 then
+      f:Note("You have the materials for " .. now * m.r.makes .. (can > now and " (" .. (math.min(can, m.runs) - now) * m.r.makes .. " more in the bank)" or ""))
+    elseif can > 0 then
+      f:Note("The materials for " .. math.min(can, m.runs) * m.r.makes .. " are in the bank")
+    else
+      local parts = {}
+      for _, g in ipairs(m.r.reagents) do parts[#parts + 1] = G.ItemName(g[1]) .. " ×" .. g[2] end
+      f:Note("Each takes " .. table.concat(parts, ", "))
+    end
+    if plan then
+      local item = m.id
+      f:Act("Make " .. plan.n * m.r.makes, "", function() G.Make(key, item) end, true)
+    end
+  end
+  if #list > MAKE_MAX then f:Line("and " .. (#list - MAKE_MAX) .. " more", nil, true) end
+end
+
 --[[ The profession whose route stands at the profession window's side: the window open on a profession of the
      character's, and the route not put away by its X. ]]
 function routeKey()
@@ -610,6 +641,7 @@ local function drawProf()
     else
       stepRows(f, key, st, skill, true)
     end
+    makeRows(f, key, skill, cap)
     local rows = {}
     if rank and not ranked and st.to > cap then rows[#rows + 1] = "rank"; ranked = true end
     for i = first, math.min(#steps, first + THEN_MAX - 1) do

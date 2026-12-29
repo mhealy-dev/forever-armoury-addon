@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Profession Guide: the bolts (and the like) that later steps use, and that give no skill, are counted: "To make for later steps" under the step you are on says how many are still to make as far as the lists look, after the ones you hold, with a Make button for as many as the cloth in your bags allows. Their cloth was already on Still to get.
 - Profession Guide: a vendor's buying has its own amount choice (as the route, next step, to the cap, to 300), apart from the route's Up to, in the vendor's own window and in the route's. So supplies can be bought to the cap while the route stops at 230. `/fa prof buy step|rank|all|route` sets it too.
 - Profession Guide: the next rank is a step of the route, in words: "Go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring", for your side, the nearest who gives it, with the level or skill it waits for. It comes first once your skill has stopped.
 - Profession Guide: at a trainer or a vendor with the profession window open there is one window: the trainer's or vendor's rows, with their buttons, stand at the top of the route. Before, two windows stood on one another.
