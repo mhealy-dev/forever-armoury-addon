@@ -587,6 +587,13 @@ function G.GoVendor(key)
   return G.Go(ids, "vendor", count)
 end
 function G.GoSeller(r) return G.Go(G.SellerIds(r), "seller") end
+--[[ The way to whoever gives the next rank: its trainer, its book's seller, its quest's giver. ]]
+function G.GoRank(key)
+  local skill, cap = G.Skill(key)
+  local step = skill and G.RankStep(key, skill, cap)
+  if not step then return false end
+  return G.Go(step.ids, "trainer")
+end
 
 --[[ How a recipe is come by, in a line: a trainer's cost, the nearest seller of its pattern for the character's side,
      or that it drops. nil for one that comes with the profession. ]]
@@ -650,6 +657,59 @@ function G.NextRank(key, skill, cap)
 end
 
 --[[ The rank's own line: "Level 35 · 5g · Daryl Stack, Tarren Mill". ]]
+--[[ The next rank as a step of the route, in a sentence: "Go to Doctor Herbert Halsey in Undercity and learn Expert
+     Alchemy." Who: of those giving the rank to the character's side, the nearest with a known spot, else the first the
+     data names. A rank had from a book is bought and read, one from a quest is done. A character too low in level or
+     skill for it is told from when. nil at the last rank. { rank, text, sub (its cost), ids (who has a spot), stopped
+     (the skill is at its cap: nothing more is gained until this is done), ready (it can be learned now) } ]]
+function G.RankStep(key, skill, cap)
+  local rank = G.NextRank(key, skill, cap)
+  if not rank then return nil end
+  local p, side = D.profs[key], G.Side()
+  local t = p.trainers[rank.name] or p.trainers.any
+  local rows, ids = {}, {}
+  local function take(from)
+    if type(from) ~= "table" then return end
+    for _, list in ipairs({ from[side] or false, from.both or false }) do
+      if list then
+        for _, w in ipairs(list) do
+          rows[#rows + 1] = w
+          if w[3] and D.spots[w[3]] then ids[#ids + 1] = w[3] end
+        end
+      end
+    end
+  end
+  take(t)
+  -- a trainer of a higher rank teaches this one too
+  if t ~= p.trainers.any and type(t) == "table" and not t.book and not t.quest then
+    for _, r in ipairs(p.ranks) do
+      local higher = p.trainers[r[1]]
+      if r[3] > rank.cap and type(higher) == "table" and not higher.book and not higher.quest then take(higher) end
+    end
+  end
+  local near = G.Nearest(ids)
+  local who = rows[1]
+  for _, w in ipairs(rows) do if near and w[3] == near then who = w; break end end
+  local whom = who and (who[2] .. " in " .. who[1]) or nil
+  local what = rank.name .. " " .. p.name
+  local text
+  if type(t) == "table" and t.book then
+    text = "buy " .. t.book .. (whom and " from " .. whom or "") .. " and read it to learn " .. what
+  elseif type(t) == "table" and t.quest then
+    text = "do the quest " .. t.quest .. (whom and " from " .. whom or "") .. " to learn " .. what
+  else
+    text = "go to " .. (whom or "a " .. p.name .. " trainer") .. " and learn " .. what
+  end
+  local level = UnitLevel and tonumber(UnitLevel("player")) or nil
+  local when = {}
+  if level and rank.level > level then when[#when + 1] = "level " .. rank.level end
+  if not rank.can then when[#when + 1] = "skill " .. rank.from end
+  if #when > 0 then text = "At " .. table.concat(when, " and ") .. ", " .. text .. "."
+  else text = text:sub(1, 1):upper() .. text:sub(2) .. "." end
+  return { rank = rank, text = text, sub = rank.cost > 0 and G.Money(rank.cost) or "", ids = ids, stopped = skill >= cap,
+           ready = #when == 0 }
+end
+
 function G.RankLine(rank)
   local said = {}
   if rank.level > 0 then said[#said + 1] = "Level " .. rank.level end

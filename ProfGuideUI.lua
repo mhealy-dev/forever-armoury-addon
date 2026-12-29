@@ -1,6 +1,7 @@
 --[[ The Profession Guide's windows (FA.ProfGuide, ProfGuide.lua): one at the side of the trainer's window, one at the side
      of the vendor's, one at the side of the profession window, and Professions, a window of its own with a line for each
-     of the character's professions. Each is drawn with the game's own window, buttons and fonts, and stands outside the
+     of the character's professions. At a trainer or a vendor with the profession window open there is one window, not
+     two: their rows stand at the top of the route's, which goes beside whichever window is outermost. Each is drawn with the game's own window, buttons and fonts, and stands outside the
      window it goes with, so it covers none of that window's tabs or buttons. Its X puts it away until that window is
      opened again.
 
@@ -15,6 +16,7 @@ local WIDTH, PAD, TOP, ROW = 300, 14, 32, 16
 local DOT = " \194\183 "
 local OK = "|cff40c040ok|r"
 local LATER_MAX, THEN_MAX, GET_MAX = 6, 5, 9
+local SOLD = "Sold here" .. DOT .. "need" .. DOT .. "have"
 
 ------------------------------------------------------------------------
 -- a window of the game's, filled a row at a time
@@ -52,7 +54,7 @@ local function newWindow(name, parent)
   f.body:SetAllPoints()
   f.body:SetFrameLevel((tonumber(f:GetFrameLevel()) or 1) + 10)
   if f.CloseButton and f.CloseButton.SetScript then
-    f.CloseButton:SetScript("OnClick", function() f.away = true; f:Hide() end)
+    f.CloseButton:SetScript("OnClick", function() f.away = true; f:Hide(); G.Changed() end)   -- the others take its place, or its rows
   end
 
   local y, nl, nb
@@ -104,8 +106,8 @@ local function newWindow(name, parent)
     l:SetText(left)
     y = y + ROW + 4
   end
-  function f:Note(text, red)
-    local l = pair(red and "GameFontRedSmall" or "GameFontDisableSmall")
+  function f:Note(text, red, font)
+    local l = pair(font or red and "GameFontRedSmall" or "GameFontDisableSmall")
     l:SetWordWrap(true)
     l:SetText(text)
     local h = tonumber(l:GetStringHeight()) or 0
@@ -258,6 +260,21 @@ local function rankRows(f, key, skill, cap)
   end
 end
 
+--[[ The next rank as a step of the route: who to go to and what to learn there, with the way to them once it can be
+     learned or the skill is about to stop. big: the step the route is at, the skill having stopped. ]]
+local function rankStep(f, key, skill, cap, big)
+  local step = G.RankStep(key, skill, cap)
+  if not step then return end
+  f:Note(step.text, nil, big and "GameFontNormal" or "GameFontHighlightSmall")
+  if big then f:Note("Your skill stops at " .. cap .. " until you do", true)
+  elseif step.rank.near then f:Note("Your skill stops at " .. cap, true) end
+  if (step.ready or step.rank.near) and #step.ids > 0 then
+    f:Act("Way to the trainer", step.sub, function() G.GoRank(key) end, true)
+  elseif step.sub ~= "" then
+    f:Note(step.sub)
+  end
+end
+
 ------------------------------------------------------------------------
 -- at a trainer
 ------------------------------------------------------------------------
@@ -271,18 +288,23 @@ local function trainerProf()
   end
 end
 
-local function drawTrainer()
+--[[ The profession of the trainer whose window is open, with the character's skill and cap in it; nil at no trainer,
+     or at one of a profession the character hasn't. ]]
+local function trainerAt()
   local host = ClassTrainerFrame
   local open = host and host:IsShown() and FA.PartOn("prof") and (not IsTradeskillTrainer or IsTradeskillTrainer())
   local key = open and trainerProf()
-  local skill, cap
-  if key then skill, cap = G.Skill(key) end
-  if not skill then hide("Trainer") return end
-  local f = sideWindow("Trainer", host)
-  if f.away then return end
+  if not key then return nil end
+  local skill, cap = G.Skill(key)
+  if not skill then return nil end
+  return key, skill, cap
+end
+
+--[[ What to learn from the trainer, and a click that learns it. head: the section's heading; most: how many of the
+     later ones are named. ]]
+local function trainerRows(f, head, most)
   local t = G.Trainer()
-  f:Begin(D.profs[key].name .. " route", skill .. " / " .. cap)
-  f:Head("Learn now")
+  f:Head(head)
   if #t.now == 0 then f:Note("Nothing on your route to learn here now") end
   for _, s in ipairs(t.now) do f:Line(s.name, G.Money(s.cost)) end
   if #t.now > 0 then
@@ -293,12 +315,34 @@ local function drawTrainer()
   end
   if #t.later > 0 then
     f:Head("Later, from this trainer")
-    for i = 1, math.min(#t.later, LATER_MAX) do f:Line(t.later[i].name, "at " .. t.later[i].at) end
-    if #t.later > LATER_MAX then f:Line("and " .. (#t.later - LATER_MAX) .. " more", nil, true) end
+    for i = 1, math.min(#t.later, most) do f:Line(t.later[i].name, "at " .. t.later[i].at) end
+    if #t.later > most then f:Line("and " .. (#t.later - most) .. " more", nil, true) end
   end
+end
+
+local routeKey   -- below: the profession whose route window stands open
+
+--[[ Whether a window at a trainer's or a vendor's side goes to the left: the profession window is open beside it, and
+     not at its left. ]]
+local function awayFromBook(host)
+  local book = ProfessionsFrame
+  if not (book and book ~= host and book.IsShown and book:IsShown()) then return nil end
+  local b, h = tonumber(book:GetLeft()), tonumber(host:GetLeft())
+  return not (b and h and b < h)
+end
+
+local function drawTrainer()
+  local host = ClassTrainerFrame
+  local key, skill, cap = trainerAt()
+  -- with the profession window's route open the trainer's rows are in it: two windows would stand on one another
+  if not key or routeKey() then hide("Trainer") return end
+  local f = sideWindow("Trainer", host)
+  if f.away then return end
+  f:Begin(D.profs[key].name .. " route", skill .. " / " .. cap)
+  trainerRows(f, "Learn now", LATER_MAX)
   rankRows(f, key, skill, cap)
   f:End()
-  place(f, host, 2)
+  place(f, host, 2, awayFromBook(host))
   f:Show()
 end
 
@@ -341,18 +385,20 @@ end
 ------------------------------------------------------------------------
 -- at a vendor
 ------------------------------------------------------------------------
-local function drawVendor()
+--[[ What the open vendor has for the routes; nil at no vendor, or at one with nothing for them. ]]
+local function vendorAt()
   local host = MerchantFrame
   local v = host and host:IsShown() and FA.PartOn("prof") and G.Vendor()
-  if not v or #v.lines == 0 and #v.patterns == 0 then hide("Vendor") return end
-  local f = sideWindow("Vendor", host)
-  if f.away then return end
-  local mine = G.Mine()
-  local cap = #mine == 1 and math.max(mine[1].cap, 1) or nil
-  f:Begin("Profession supplies", #mine == 1 and (D.profs[mine[1].key].name .. " " .. mine[1].skill) or "")
-  f:Reach(cap, #mine == 1 and mine[1].key or nil)
+  if not v or #v.lines == 0 and #v.patterns == 0 then return nil end
+  return v
+end
+
+--[[ The vendor's rows: what is sold here of what is missing, the route's patterns, what is not sold here. head: the
+     first section's heading. ]]
+local function vendorRows(f, v, head)
+  if #v.lines == 0 and head ~= SOLD then f:Head("At this vendor") end
   if #v.lines > 0 then
-    f:Head("Sold here" .. DOT .. "need" .. DOT .. "have")
+    f:Head(head)
     for _, n in ipairs(v.lines) do
       f:Line(n.name, n.total .. DOT .. n.have .. (n.short == 0 and " " .. OK or n.out and " |cffff6060sold out|r" or ""))
     end
@@ -371,12 +417,26 @@ local function drawVendor()
     if unsure then f:Note("Open your " .. D.profs[unsure].name .. " window once: you may know " .. (#v.patterns == 1 and "it" or "some") .. " already", true) end
     if own > 0 then f:Act(own == 1 and "Buy the pattern" or "Buy the patterns", "", function() G.BuyPatterns() end) end
   end
-  if #v.away > 0 then
+  if #v.away > 0 and head == SOLD then
     f:Head("Not sold here")
     for _, n in ipairs(v.away) do f:Line(n.name, tostring(n.short), true) end
   end
+end
+
+local function drawVendor()
+  local host = MerchantFrame
+  local v = vendorAt()
+  -- with the profession window's route open the vendor's rows are in it
+  if not v or routeKey() then hide("Vendor") return end
+  local f = sideWindow("Vendor", host)
+  if f.away then return end
+  local mine = G.Mine()
+  local cap = #mine == 1 and math.max(mine[1].cap, 1) or nil
+  f:Begin("Profession supplies", #mine == 1 and (D.profs[mine[1].key].name .. " " .. mine[1].skill) or "")
+  f:Reach(cap, #mine == 1 and mine[1].key or nil)
+  vendorRows(f, v, SOLD)
   f:End()
-  place(f, host, 2)
+  place(f, host, 2, awayFromBook(host))
   f:Show()
 end
 
@@ -469,6 +529,15 @@ local function stepRows(f, key, st, skill, big)
   end
 end
 
+--[[ The profession whose route stands at the profession window's side: the window open on a profession of the
+     character's, and the route not put away by its X. ]]
+function routeKey()
+  local key = FA.PartOn("prof") and openProf()
+  if not key or not G.Skill(key) then return nil end
+  if sides.Window and sides.Window.away then return nil end
+  return key
+end
+
 local function drawProf()
   local key = FA.PartOn("prof") and openProf()
   local skill, cap
@@ -478,15 +547,37 @@ local function drawProf()
   local f = sideWindow("Window", host)
   if f.away then return end
   f:Begin(D.profs[key].name .. " route", skill .. " / " .. cap)
+  -- at a trainer or a vendor with this window open, their rows come first, here: one window, nothing covered
+  local tk = trainerAt()
+  if tk then trainerRows(f, "At this trainer" .. (tk ~= key and DOT .. D.profs[tk].name or ""), 3) end
+  local v = vendorAt()
+  if v then vendorRows(f, v, "At this vendor" .. DOT .. "need" .. DOT .. "have") end
+  if tk or v then f:Head("Your route") end
   local steps = G.Steps(key)
   local st, at = G.StepAt(key, skill)
+  local rank, ranked = G.RankStep(key, skill, cap), false
   if not st then
     f:Note("The route is done: " .. skill .. ".")
   else
-    stepRows(f, key, st, skill, true)
-    if steps[at + 1] then
+    -- the next rank is a step of the route: first when the skill has stopped, else before the first step that needs it
+    local first = at + 1
+    if rank and rank.stopped then
+      rankStep(f, key, skill, cap, true)
+      ranked, first = true, at
+    else
+      stepRows(f, key, st, skill, true)
+    end
+    local rows = {}
+    if rank and not ranked and st.to > cap then rows[#rows + 1] = "rank"; ranked = true end
+    for i = first, math.min(#steps, first + THEN_MAX - 1) do
+      if rank and not ranked and steps[i].to > cap then rows[#rows + 1] = "rank"; ranked = true end
+      rows[#rows + 1] = steps[i]
+    end
+    if #rows > 0 then
       f:Head("Then")
-      for i = at + 1, math.min(#steps, at + THEN_MAX) do stepRows(f, key, steps[i], skill, false) end
+      for _, row in ipairs(rows) do
+        if row == "rank" then rankStep(f, key, skill, cap, false) else stepRows(f, key, row, skill, false) end
+      end
     end
     local to = G.Reach(key, skill, cap)
     local needs, shown, more, any = G.NeedsOf(key, skill, cap), 0, 0, false
@@ -510,7 +601,10 @@ local function drawProf()
     if any then f:Act("Send to Auctionator", "", function() send(key, skill, cap) end) end
     if #G.ShopIds(key, skill, cap) > 0 then f:Act("Way to a vendor", "", function() G.GoVendor(key) end, true) end
   end
-  rankRows(f, key, skill, cap)
+  if rank and not ranked then
+    f:Head("Next rank")
+    rankStep(f, key, skill, cap, false)
+  end
   f:End()
   -- past the window's own side tabs, the widest of them; at the left when Cooking Buddy stands at the right
   local dx = 0
@@ -520,7 +614,17 @@ local function drawProf()
     if tab and tab.IsShown and tab:IsShown() then dx = math.max(dx, tonumber(tab:GetWidth()) or 0) end
   end
   dx = dx + 4
-  place(f, host, dx, key == "cooking" and FA.PartOn("fishing"))
+  -- beside whichever of the open windows is outermost, so it stands on neither
+  local left = key == "cooking" and FA.PartOn("fishing")
+  local by, byDx = host, dx
+  for _, other in ipairs({ tk and ClassTrainerFrame or false, v and MerchantFrame or false }) do
+    if other then
+      local a, b
+      if left then a, b = tonumber(by:GetLeft()), tonumber(other:GetLeft()) else a, b = tonumber(other:GetRight()), tonumber(by:GetRight()) end
+      if a and b and a > b then by, byDx = other, 2 end
+    end
+  end
+  place(f, by, byDx, left)
   f:Show()
 end
 
@@ -539,11 +643,10 @@ local function drawOwn()
     f:Head(D.profs[m.key].name .. DOT .. m.skill .. " / " .. m.cap)
     local st = G.StepAt(m.key, m.skill)
     if st then stepRows(f, m.key, st, m.skill, false) else f:Note("The route is done.") end
-    local rank = G.NextRank(m.key, m.skill, m.cap)
-    if rank and rank.near then
-      f:Note((rank.can and "Learn " or "Next is ") .. rank.name .. (rank.can and " now" or " from " .. rank.from) .. ": your skill stops at " .. m.cap, true)
-      local line = G.RankLine(rank)
-      if line ~= "" then f:Note(line) end
+    local rank = G.RankStep(m.key, m.skill, m.cap)
+    if rank and (rank.rank.near or rank.stopped) then
+      f:Note(rank.text, nil, "GameFontHighlightSmall")
+      f:Note("Your skill stops at " .. m.cap .. (rank.sub ~= "" and DOT .. rank.sub or ""), true)
     end
   end
   f:Head(" ")
