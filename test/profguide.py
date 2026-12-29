@@ -79,6 +79,7 @@ local function obj(name, kind)
     Hide = function(self) self.shown = false end,
     SetShown = function(self, on) self.shown = on and true or false end,
     IsShown = function(self) return self.shown end,
+    SetTexCoord = function(self, ...) self.coords = { ... } end,
     SetText = function(self, t) self.text = t end,
     GetText = function(self) return self.text end,
     SetHeight = function(self, h) self.h = h end,
@@ -147,6 +148,8 @@ function GetTime() return now end
 function wait(s) now = now + s end
 function GetMoney() return money end
 function UnitFactionGroup() return faction end
+level = 60
+function UnitLevel() return level end
 function UnitClass() return "Mage", "MAGE" end
 function hooksecurefunc(a, b, c) if type(a) == "string" then hooked[a] = b else hooked[b] = c end end
 function GetPhysicalScreenSize() return 1920, 1080 end
@@ -424,7 +427,7 @@ local said = texts(w)
 check(said:find("Small Silk Pack \195\151 ", 1, true), "what to craft and how many")
 check(said:find("Then", 1, true) and said:find("Still to get", 1, true) and said:find("Silk Cloth", 1, true), "what follows and what is missing")
 check(said:find("vendor", 1, true), "a vendor's supply is marked")
-check(said:find("Artisan", 1, true) and said:find("at 200", 1, true), "the next rank")
+check(said:find("At skill 200, go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring.", 1, true), "the next rank, and who gives it")
 eq(G.Knows("tailoring", R("tailoring", "Small Silk Pack")), true, "the window's recipes are read")
 eq(G.Knows("tailoring", R("tailoring", "Azure Silk Cloak")), false, "and what isn't among them")
 -- the X puts it away until the window is opened again
@@ -432,7 +435,7 @@ w.CloseButton:Click(); check(not w:IsShown(), "put away"); fire("BAG_UPDATE_DELA
 ProfessionsFrame.scripts.OnHide(ProfessionsFrame); fire("TRADE_SKILL_SHOW"); run(); check(w:IsShown(), "back when the window is opened again")
 -- near the cap the rank is asked for
 skills[197] = { 220, 225 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
-check(texts(w):find("your skill stops at 225", 1, true), "the skill is about to stop")
+check(texts(w):find("Your skill stops at 225", 1, true), "the skill is about to stop")
 -- at the last rank the rank's cap is the route's end: that choice is there once
 skills[197] = { 250, 300 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
 local choices = texts(w):match("\nnext step\n(.*)") or ""
@@ -450,6 +453,140 @@ skills[182] = { 141, 150 }; recipesKnown = { line = 182, names = {} }; fire("TRA
 check(texts(w):find("Herbalism route", 1, true), "herbalism")
 ''',
 
+"the next rank is a step of the route: who to go to and what to learn there": START + r'''
+local GOLD = "|cffffd100g|r"
+-- a trainer's rank: the character's side, and from what skill and level
+skills[197] = { 131, 225 }
+local s = G.RankStep("tailoring", 131, 225)
+eq(s.text, "At skill 200, go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring.", "from a skill")
+check(not s.ready and not s.stopped, "not yet"); eq(s.sub, "5" .. GOLD, "its cost"); eq(s.ids[1], 2399, "his spot")
+s = G.RankStep("tailoring", 210, 225)
+eq(s.text, "Go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring.", "the skill there"); check(s.ready and not s.stopped, "to be learned now")
+level = 30
+eq(G.RankStep("tailoring", 210, 225).text, "At level 35, go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring.", "a level short")
+check(not G.RankStep("tailoring", 210, 225).ready, "which is not yet")
+eq(G.RankStep("tailoring", 131, 225).text, "At level 35 and skill 200, go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring.", "both short")
+level = 35; check(G.RankStep("tailoring", 210, 225).ready, "the level exactly: enough")
+level = 60
+check(G.RankStep("tailoring", 225, 225).stopped, "at the cap: stopped"); check(not G.RankStep("tailoring", 224, 225).stopped, "a point under it: not")
+eq(G.RankStep("tailoring", 290, 300), nil, "the last rank: none after it")
+-- the rank the character is at decides whose it is
+eq(G.RankStep("tailoring", 140, 150).text, "Go to Josef Gregorian in Undercity and learn Expert Tailoring.", "Expert, of its own trainer")
+-- who can be gone to for it: its own trainer and one of a higher rank, who teaches it too; none of a lower
+local has = {}; for _, id in ipairs(G.RankStep("tailoring", 140, 150).ids) do has[id] = true end
+check(has[4576] and has[2399], "Expert's and Artisan's")
+local lower = 0
+for _, w in ipairs(D.profs.tailoring.trainers.Journeyman.H) do if D.spots[w[3]] and w[3] ~= 4576 and w[3] ~= 2399 then lower = lower + 1; check(not has[w[3]], w[2] .. ", of Journeyman, does not teach Expert") end end
+check(lower > 0, "a Journeyman trainer with a spot")
+faction = "Alliance"
+eq(G.RankStep("tailoring", 210, 225).text, "Go to Timothy Worthington in Theramore Isle, Dustwallow Marsh and learn Artisan Tailoring.", "the Alliance's")
+eq(G.RankStep("tailoring", 140, 150).text, "Go to Georgio Bolero in Stormwind City and learn Expert Tailoring.", "and its Expert")
+faction = "Horde"
+-- a rank from a book, and one from a quest
+eq(G.RankStep("cooking", 140, 150).text, "Buy Expert Cookbook from Wulan in Shadowprey Village, Desolace and read it to learn Expert Cooking.", "a book")
+eq(G.RankStep("cooking", 225, 225).text, "Do the quest Clamlette Surprise from Dirge Quikcleave in Gadgetzan, Tanaris to learn Artisan Cooking.", "a quest")
+eq(G.RankStep("cooking", 140, 150).sub, "", "no cost said for it")
+-- of several who give it, the nearest
+local here = { 0, 0, 0 }
+function UnitPosition() return here[2], here[3], 0, here[1] end
+local rows, far = D.profs.herbalism.trainers.any.H, nil
+for _, w in ipairs(rows) do if D.spots[w[3]] then far = w end end
+check(far and far ~= rows[1], "a later trainer with a spot")
+local spot = D.spots[far[3]]; here = { spot[6], spot[7], spot[8] }
+eq(G.RankStep("herbalism", 140, 150).text, "Go to " .. far[2] .. " in " .. far[1] .. " and learn Expert Herbalism.", "the one stood by")
+local first = D.spots[rows[1][3]]; here = { first[6], first[7], first[8] }
+eq(G.RankStep("herbalism", 140, 150).text, "Go to " .. rows[1][2] .. " in " .. rows[1][1] .. " and learn Expert Herbalism.", "and another, stood by that one")
+
+-- in the route's window: the step the route is at once the skill has stopped
+local marks = {}
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map, x, y } end }
+C_Map = { SetUserWaypoint = function(p) marks[#marks + 1] = p end, GetMapInfo = function(map) return { name = "Zone " .. map } end }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }
+skills[197] = { 225, 225 }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local t = texts(w)
+local go = "Go to Daryl Stack in Tarren Mill, Hillsbrad Foothills and learn Artisan Tailoring."
+local at, thenAt = t:find(go, 1, true), t:find("\nThen\n", 1, true)
+check(at and thenAt and at < thenAt, "first, before what follows"); check(t:find("Your skill stops at 225 until you do", 1, true), "and why")
+check(not t:find("Next rank", 1, true), "not a second time at the foot")
+local b = button(w, "Way to the trainer"); check(b, "the way to him"); b:Click(); eq(#marks, 1, "marked"); eq(marks[1][1], D.spots[2399][3], "his map")
+-- about to stop: among the steps, before the first that needs it
+skills[197] = { 218, 225 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+t = texts(w); at, thenAt = t:find(go, 1, true), t:find("\nThen\n", 1, true)
+check(at and thenAt and at > thenAt, "after the step the route is at"); check(t:find("Your skill stops at 225\n", 1, true), "said, without the until")
+check(button(w, "Way to the trainer"), "the way to him")
+local steps, needs = G.Steps("tailoring"), nil
+for _, st in ipairs(steps) do if st.to > 225 and not needs then needs = G.Recipe("tailoring", st.r).name end end
+eq(needs, "Runecloth Belt", "the step that passes 225"); local belt = t:find("Runecloth Belt \195\151", 1, true)   -- its own line, not the alternative named above
+check(belt and belt > at, "the rank comes before it")
+-- far from it: at the foot, with from when, and no way offered yet
+skills[197] = { 131, 225 }; fire("TRADE_SKILL_LIST_UPDATE"); run()
+t = texts(w); local foot = t:find("Next rank", 1, true)
+check(foot and t:find("At skill 200, go to Daryl Stack", 1, true) > foot, "under Next rank"); check(not button(w, "Way to the trainer"), "no way yet")
+check(not t:find("Your skill stops", 1, true), "nor a warning")
+''',
+
+"at a trainer or a vendor with the profession window open: one window, theirs within the route": START + r'''
+skills[197] = { 131, 225 }
+ClassTrainerFrame = CreateFrame("Frame", "ClassTrainerFrame"); ClassTrainerFrame:Show()
+services = { { "Small Silk Pack", "available", 800, "Tailoring" }, { "Crimson Silk Vest", "unavailable", 2500, "Tailoring" } }
+fire("TRAINER_SHOW"); run()
+local tw = ForeverArmouryProfTrainer
+check(tw and tw:IsShown(), "the trainer's window, alone")
+local point
+tw.SetPoint = function(_, a, to, b) point = { a, to, b } end
+fire("TRAINER_UPDATE"); run(); eq(point[1], "TOPLEFT", "at the trainer's right"); eq(point[2], ClassTrainerFrame, "the trainer's")
+-- the profession window opens: the trainer's rows go into the route, and its own window goes
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }
+fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(w and w:IsShown(), "the route"); check(not tw:IsShown(), "the trainer's own window away")
+local t = texts(w)
+local a, b, c = t:find("At this trainer\n", 1, true), t:find("Small Silk Pack", 1, true), t:find("Your route\n", 1, true)
+check(a and b and c and a < b and b < c, "the trainer's rows first, then the route")
+check(t:find("Later, from this trainer", 1, true) and t:find("Crimson Silk Vest", 1, true), "what comes later from them")
+learned = {}; button(w, "Learn 1"):Click(); eq(#learned, 1, "learned from the route's window"); eq(learned[1], "Small Silk Pack", "the pack")
+-- a trainer of another profession is named
+skills[165] = { 60, 150 }; services = { { "Fine Leather Gloves", "available", 100, "Leatherworking" } }; fire("TRAINER_UPDATE"); run()
+check(texts(w):find("At this trainer \194\183 Leatherworking\n", 1, true), "whose trainer it is")
+services = { { "Small Silk Pack", "available", 800, "Tailoring" } }; skills[165] = nil; fire("TRAINER_UPDATE"); run()
+-- the route stands beside whichever window is outermost
+local by
+w.SetPoint = function(_, a, to, b) by = { a, to, b } end
+ProfessionsFrame.GetRight = function() return 500 end; ClassTrainerFrame.GetRight = function() return 900 end
+fire("TRAINER_UPDATE"); run(); eq(by[2], ClassTrainerFrame, "the trainer's, further right"); eq(by[1], "TOPLEFT", "at its right")
+ProfessionsFrame.GetRight = function() return 900 end; ClassTrainerFrame.GetRight = function() return 500 end
+fire("TRAINER_UPDATE"); run(); eq(by[2], ProfessionsFrame, "the profession window, further right")
+-- the route put away by its X: the trainer's window comes back, on the side away from the profession window
+w.CloseButton:Click(); run()
+check(not w:IsShown() and tw:IsShown(), "the trainer's own again"); eq(point[1], "TOPRIGHT", "at the trainer's left"); eq(point[3], "TOPLEFT", "its left edge")
+ProfessionsFrame.GetLeft = function() return 100 end; ClassTrainerFrame.GetLeft = function() return 600 end
+fire("TRAINER_UPDATE"); run(); eq(point[1], "TOPLEFT", "at its right, the profession window being at its left")
+-- the profession window shut and opened: together again
+ProfessionsFrame.scripts.OnHide(ProfessionsFrame); fire("TRADE_SKILL_SHOW"); run()
+check(w:IsShown() and not tw:IsShown(), "one window again")
+-- the trainer left: the route alone, with no rows of theirs
+ClassTrainerFrame:Hide(); fire("TRAINER_CLOSED"); run()
+t = texts(w); check(not t:find("At this trainer", 1, true) and not t:find("Your route\n", 1, true), "the route as it was")
+eq(by[2], ProfessionsFrame, "beside the profession window")
+
+-- a vendor: the same
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+wares = { { 2321, 100 } }; fire("MERCHANT_SHOW"); run()
+local vw = ForeverArmouryProfVendor
+check(not (vw and vw:IsShown()), "no vendor's window of its own")
+t = texts(w); a, b, c = t:find("At this vendor", 1, true), t:find("Fine Thread", 1, true), t:find("Your route\n", 1, true)
+check(a and b and c and a < b and b < c, "the vendor's rows first")
+local want = need(G.NeedsOf("tailoring", 131, 225), "Fine Thread").short
+check(want > 0, "thread is wanted"); button(w, "Buy what's missing"):Click(); eq(boughtOf(2321), want, "bought from the route's window")
+-- the profession window shut: the vendor's own window
+ProfessionsFrame:Hide(); ProfessionsFrame.scripts.OnHide(ProfessionsFrame); fire("TRADE_SKILL_CLOSE"); run()
+vw = ForeverArmouryProfVendor
+check(vw and vw:IsShown() and not w:IsShown(), "the vendor's own"); check(texts(vw):find("Sold here", 1, true), "with its own heading")
+''',
+
 "Professions, the window of its own, and the words in chat": START + r'''
 skills[197] = { 131, 225 }; skills[182] = { 141, 150 }; skills[185] = { 98, 150 }
 SlashCmdList.FOREVERARMOURY("prof")
@@ -457,7 +594,7 @@ local w = ForeverArmouryProfessions
 check(w and w:IsShown(), "/fa prof opens it")
 local said = texts(w)
 check(said:find("Tailoring", 1, true) and said:find("Herbalism", 1, true) and said:find("Cooking", 1, true), "a head a profession")
-check(said:find("Learn Expert now: your skill stops at 150", 1, true), "herbalism is about to stop")
+check(said:find("and learn Expert Herbalism.", 1, true) and said:find("Your skill stops at 150", 1, true), "herbalism is about to stop: who to go to")
 check(said:find("wow-professions.com", 1, true), "the guides are credited")
 SlashCmdList.FOREVERARMOURY("prof"); check(not w:IsShown(), "and puts it away")
 -- the skill rises: the rank, once
@@ -727,6 +864,180 @@ click(); text = ""; box:ClearFocus(); eq(G.Goal("tailoring"), nil, "emptied: tak
 ProfessionsFrame.BookPage = CreateFrame("Frame", nil, ProfessionsFrame); ProfessionsFrame.BookPage:Hide()
 fire("BAG_UPDATE_DELAYED"); run(); check(w:IsShown(), "shown by the crafting page")
 ProfessionsFrame.BookPage:Show(); fire("BAG_UPDATE_DELAYED"); run(); check(not w:IsShown(), "away by the page of professions")
+''',
+
+'a vendor\'s buying looks as far as its own choice, apart from the route\'s': START + r'''
+skills[197] = { 131, 225 }
+local function thread(to) local n = need(G.Needs("tailoring", 131, to), "Fine Thread"); return n and n.total or 0 end
+local step = G.StepAt("tailoring", 131).to
+check(thread(134) < thread(225), "more thread to the cap than to 134: " .. thread(134) .. ", " .. thread(225))
+local function reach() return G.BuyReach("tailoring", 131, 225) end
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+wares = { { 2321, 100 } }; fire("MERCHANT_SHOW"); run()
+local vw = ForeverArmouryProfVendor
+local function pick(w, label) for _, b in ipairs(w.buys) do if b:IsShown() and b.label.text == label then return b end end end
+local function lit(w) for _, b in ipairs(w.buys) do if b:IsShown() and b.dot.coords and b.dot.coords[1] == 0.25 then return b.label.text end end end
+local function total() return G.Vendor().lines[1].total end
+-- no choice made: as far as the route's lists look, a skill of the player's own included
+eq(G.Buy(), nil, "no choice yet"); eq(lit(vw), "as the route", "the route's dot lit"); check(pick(vw, "as the route") and pick(vw, "next step") and pick(vw, "to 225") and pick(vw, "to 300"), "the four choices")
+eq(total(), thread(225), "the route's reach, the rank's cap")
+G.SetGoal("tailoring", 134); run(); eq(total(), thread(134), "and its skill to stop at")
+-- to the cap for the buying, the route still stopping at 134
+pick(vw, "to 225"):Click(); run()
+eq(G.Buy(), "rank", "the buying's own choice"); eq(lit(vw), "to 225", "its dot lit"); eq(reach(), 225, "to the cap"); eq(total(), thread(225), "bought for to the cap")
+eq(G.Goal("tailoring"), 134, "the route's skill untouched"); eq(G.DB().reach, "rank", "and its reach")
+eq(need(G.NeedsOf("tailoring", 131, 225), "Fine Thread").total, thread(134), "the route's own list still stops at 134")
+local want = need(G.Needs("tailoring", 131, 225), "Fine Thread").short
+button(vw, "Buy what's missing"):Click(); eq(boughtOf(2321), want, "and that is what the click buys")
+bought = {}
+pick(vw, "to 300"):Click(); run(); eq(G.Buy(), "all", "to the end"); eq(reach(), 300, "to 300"); eq(total(), thread(300), "all of it")
+pick(vw, "next step"):Click(); run(); eq(G.Buy(), "step", "the step"); eq(reach(), step, "to the step's end"); eq(total(), thread(step), "the step's")
+pick(vw, "as the route"):Click(); run(); eq(G.Buy(), nil, "back with the route"); eq(reach(), 134, "its 134"); eq(total(), thread(134), "its 134 again")
+-- the route's choice changes nothing of the buying's
+G.SetBuy("rank"); G.SetReach("all", "tailoring"); run(); eq(G.Buy(), "rank", "kept"); eq(total(), thread(225), "the cap still")
+G.SetReach("rank"); G.SetGoal("tailoring", 134)
+-- a pattern past the player's skill: left out with the route, offered once the buying looks further
+skills[197] = { 236, 300 }; G.SetGoal("tailoring", 238); G.SetBuy(nil); wares = { { 14481, 16000, 1, 1 } }; fire("MERCHANT_UPDATE"); run()
+eq(G.Vendor().patterns[1], nil, "as the route, stopping at 238: no pattern of 240")
+G.SetBuy("all"); run(); eq(G.Vendor().patterns[1] and G.Vendor().patterns[1].id, 14481, "to 300: its pattern")
+-- at the last rank the cap is the route's end: that choice is there once
+local n = 0; for _, b in ipairs(vw.buys) do if b:IsShown() and b.label.text == "to 300" then n = n + 1 end end
+eq(n, 1, "to 300 once"); check(not pick(vw, "to cap") and #vw.buys >= 3, "and no second cap")
+-- by command
+SlashCmdList.FOREVERARMOURY("prof buy rank"); eq(G.Buy(), "rank", "/fa prof buy rank"); check(said("buys to your rank's cap"), "said")
+SlashCmdList.FOREVERARMOURY("prof buy route"); eq(G.Buy(), nil, "/fa prof buy route"); check(said("as far as your route's lists look"), "said")
+-- a saved value that is no choice is none
+G.DB().buy = "everything"; eq(G.Buy(), nil, "not a choice")
+G.SetBuy("everything"); eq(G.DB().buy, nil, "nor kept as one")
+-- in the route's window, at the vendor: the vendor's rows have the buying's choice, the route its own
+skills[197] = { 131, 225 }; G.SetGoal("tailoring", 134); G.DB().buy = nil; wares = { { 2321, 100 } }
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(w:IsShown() and not vw:IsShown(), "one window"); check(pick(w, "to 225") and pick(w, "as the route"), "the buying's choices in it")
+pick(w, "to 225"):Click(); run()
+eq(G.Buy(), "rank", "set from there"); eq(G.Goal("tailoring"), 134, "the route still at 134"); eq(total(), thread(225), "the vendor's rows to the cap")
+check(texts(w):find("At this vendor", 1, true), "under the vendor's heading")
+-- the trainer's rows have no such choice, nor the route alone
+MerchantFrame:Hide(); fire("MERCHANT_CLOSED"); run(); check(not pick(w, "as the route"), "gone with the vendor")
+''',
+
+'what later steps use and no step makes: how many to make, and a click that makes them': START + r'''
+local crafted = {}
+C_TradeSkillUI.CraftRecipe = function(id, n) crafted[#crafted + 1] = { id, n } end
+skills[197] = { 122, 225 }
+local hood, bolt = R("tailoring", "Azure Silk Hood"), R("tailoring", "Bolt of Silk Cloth")
+local st = G.StepAt("tailoring", 122)
+local k = G.Crafts(hood, 122, st.to)
+local function made(list, name) for _, m in ipairs(list.make) do if m.name == name then return m end end end
+-- 2 bolts a hood, and no step makes them: all of them are to be made
+local list = G.Needs("tailoring", 122, st.to)
+local m = made(list, "Bolt of Silk Cloth")
+eq(m.n, 2 * k, "two bolts a hood"); eq(m.runs, 2 * k, "a bolt a craft"); eq(m.r, bolt, "by its recipe"); eq(m.id, 4305, "the bolt")
+eq(need(list, "Silk Cloth").short, 8 * k, "and their cloth is still on the list to get")
+-- bolts held are taken off; cloth held changes nothing of what is to be made
+bags[4305] = 3; eq(made(G.Needs("tailoring", 122, st.to), "Bolt of Silk Cloth").n, 2 * k - 3, "three held")
+bags[4306] = 1000; list = G.Needs("tailoring", 122, st.to)
+eq(made(list, "Bolt of Silk Cloth").n, 2 * k - 3, "cloth held: the bolts are still to make"); eq(need(list, "Silk Cloth").short, 0, "and no cloth to get")
+bags[4305] = 2 * k; eq(made(G.Needs("tailoring", 122, st.to), "Bolt of Silk Cloth"), nil, "all held: nothing to make")
+bags = {}
+-- the bolts a step of the route makes are that step's: only the rest is to be made besides
+local bs; for _, s in ipairs(G.Steps("tailoring")) do if G.Recipe("tailoring", s.r) == bolt then bs = s end end
+check(bs, "the route has a step of silk bolts")
+list = G.Needs("tailoring", bs.from, 225)
+local own = G.Crafts(bolt, bs.from, bs.to) * bolt.makes
+m = made(list, "Bolt of Silk Cloth")
+check(m and m.n > 0, "more bolts than the step makes: " .. tostring(m and m.n))
+eq(need(list, "Silk Cloth").total, 4 * (own + m.n), "the step's bolts and the rest, together all the cloth")
+-- a longer stretch takes more of them
+check(made(G.Needs("tailoring", 122, 225), "Bolt of Silk Cloth").n > 2 * k, "to the cap: more than the step's")
+-- in the window: how many, and what a bolt takes while there is no cloth
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Azure Silk Hood", "Bolt of Silk Cloth" } }
+G.SetReach("step"); fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+local function makeButton() return find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Make ") end) end
+local said = texts(w)
+check(said:find("To make for later steps", 1, true) and said:find("to " .. st.to, 1, true), "the heading, and how far it looks")
+check(said:find("Bolt of Silk Cloth", 1, true) and said:find("Each takes Silk Cloth ×4", 1, true), "the bolts, and what one takes")
+check(not makeButton(), "nothing to make them of: no button")
+-- cloth for some in the bags: a button for those, and its click asks the game for them
+bags[4306] = 4 * 5 + 3; fire("BAG_UPDATE_DELAYED"); run()
+check(texts(w):find("You have the materials for 5", 1, true), "five can be made")
+eq(makeButton().text, "Make 5", "the button"); makeButton():Click()
+eq(#crafted, 1, "one call"); eq(crafted[1][1], 2, "the bolt's recipe"); eq(crafted[1][2], 5, "five of it")
+-- more cloth than is wanted: no more than the bolts still to make
+bags[4306] = 4000; fire("BAG_UPDATE_DELAYED"); run()
+eq(makeButton().text, "Make " .. 2 * k, "all of them, and no more"); check(not texts(w):find("You have the materials for 1000", 1, true), "and no count of what the cloth could make beyond them")
+-- the bank's cloth is said, not crafted with
+bags[4306] = nil; bank[4306] = 40; fire("BAG_UPDATE_DELAYED"); run()
+check(texts(w):find("The materials for " .. math.min(10, 2 * k) .. " are in the bank", 1, true), "the bank's"); check(not makeButton(), "and no button for it")
+bank = {}
+-- the recipe not learnt: no button
+bags[4306] = 40; recipesKnown.unlearned = { ["Bolt of Silk Cloth"] = true }; G.ids.tailoring = nil; fire("TRADE_SKILL_LIST_UPDATE"); run()
+check(not makeButton(), "a recipe the character hasn't: no button")
+recipesKnown.unlearned = nil; fire("TRADE_SKILL_LIST_UPDATE"); run(); check(makeButton(), "learnt: back")
+-- the game refusing is said
+C_TradeSkillUI.CraftRecipe = function() error("no") end
+eq(G.Make("tailoring", 4305), nil, "refused"); check(said and _G.said("The game refused to craft Bolt of Silk Cloth"), "and said")
+eq(G.Make("tailoring", 1), nil, "a thing that isn't to be made: nothing")
+-- all the bolts held: the rows are gone
+bags[4305] = 2 * k; fire("BAG_UPDATE_DELAYED"); run()
+check(not texts(w):find("To make for later steps", 1, true), "nothing to make: no heading")
+''',
+
+'at a trainer who has the next rank: learned in a click': START + r'''
+skills[197] = { 220, 225 }; money = 1000000
+ClassTrainerFrame = CreateFrame("Frame", "ClassTrainerFrame"); ClassTrainerFrame:Show()
+services = { { "Small Silk Pack", "used", 800, "Tailoring" }, { "Artisan", "available", 45000, "Tailoring" } }
+local step = nil
+function GetTrainerServiceStepIndex() return step end
+local function learn(w) return find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Learn Artisan") end) end
+-- a trainer with no rank for the character: the way to one, as before
+eq(G.RankHere(), nil, "no step at this trainer"); eq(G.LearnRank(), false, "nothing to learn")
+fire("TRAINER_SHOW"); run()
+local tw = ForeverArmouryProfTrainer
+check(tw:IsShown() and not learn(tw), "no Learn"); check(button(tw, "Way to the trainer"), "the way to one who has it")
+-- the trainer has it, and level, skill and money allow
+step = 2; fire("TRAINER_UPDATE"); run()
+local here = G.RankHere()
+eq(here.index, 2, "the trainer's step"); eq(here.kind, "available", "to be learned"); eq(here.cost, 45000, "its cost"); check(here.can, "the money reaches")
+local b = learn(tw); check(b and b:IsEnabled(), "Learn, in the trainer's window"); eq(b.text, "Learn Artisan", "named for the rank")
+check(not button(tw, "Way to the trainer"), "and no way to go: this is the trainer")
+local beside; for _, x in ipairs(tw.buttons) do if x == b then beside = x.money.text end end
+eq(beside, G.Money(45000), "its cost beside it")
+b:Click(); eq(learned[#learned], "Artisan", "the click learns the rank"); eq(#learned, 1, "and nothing else")
+-- money short: the button is there, dimmed, and says why; a click asks nothing of the game
+money = 100; fire("TRAINER_UPDATE"); run()
+b = learn(tw); check(b and not b:IsEnabled(), "dimmed"); check(texts(tw):find("Your money doesn't reach it", 1, true), "and why")
+eq(G.LearnRank(), false, "nothing asked"); eq(#learned, 1, "nor learned"); eq(refused, 0, "the game not troubled")
+money = 1000000
+-- level or skill short: taught here, with its cost, and no button
+services[2][2] = "unavailable"; fire("TRAINER_UPDATE"); run()
+check(not learn(tw), "not yet: no button"); check(texts(tw):find("Taught here", 1, true), "but taught here"); eq(G.LearnRank(), false, "and not learned")
+-- learned already, or a step that isn't in the list: none
+services[2][2] = "used"; eq(G.RankHere(), nil, "learned: none")
+services[2][2] = "available"; step = 9; eq(G.RankHere(), nil, "no such service"); step = 0; eq(G.RankHere(), nil, "nor a zero")
+-- a game without the call: as before
+step = 2; local call = GetTrainerServiceStepIndex; GetTrainerServiceStepIndex = nil
+eq(G.RankHere(), nil, "no call, no step"); fire("TRAINER_UPDATE"); run(); check(not learn(tw), "no button")
+GetTrainerServiceStepIndex = call
+-- with the profession window open: on the route's rank step, in the one window
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(w:IsShown() and not tw:IsShown(), "one window"); b = learn(w); check(b and b:IsEnabled(), "Learn on the route's step")
+check(not button(w, "Way to the trainer"), "in place of the way")
+b:Click(); eq(learned[#learned], "Artisan", "learned from there"); eq(#learned, 2, "once")
+-- the skill stopped at the cap: the step is first, and its button is Learn
+skills[197] = { 225, 225 }; fire("SKILL_LINES_CHANGED"); run()
+check(learn(w), "at the cap: Learn"); check(texts(w):find("Your skill stops at 225 until you do", 1, true), "under what it stops")
+-- a trainer of another profession: his step is not this route's
+services = { { "Expert", "available", 5000, "Leatherworking" } }; step = 1; fire("TRAINER_UPDATE"); run()
+check(not learn(w), "another profession's trainer: no Learn on this route")
+-- away from the trainer: the way again
+ClassTrainerFrame:Hide(); fire("TRAINER_CLOSED"); run()
+check(not learn(w) and button(w, "Way to the trainer"), "the trainer left: the way to one")
 ''',
 
 "the list for Auctionator: handed over, or as text to paste": START + r'''
