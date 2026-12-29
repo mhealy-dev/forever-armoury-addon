@@ -281,12 +281,29 @@ local function place(f, host, dx, left)
 end
 local function hide(key) if sides[key] then sides[key]:Hide() end end
 
+local trainerAt   -- below: the profession of the trainer whose window is open
+
+--[[ At a trainer of the profession who has its next rank for the character: the rank learned in a click, in place of
+     the way to a trainer. True when it drew (the button, or that it is taught here once level and skill allow). ]]
+local function rankLearn(f, key, rank)
+  local here = trainerAt() == key and G.RankHere()
+  if not here then return false end
+  if here.kind == "available" then
+    f:Act("Learn " .. rank.name, G.Money(here.cost), function() G.LearnRank() end, here.can)
+    if not here.can then f:Note("Your money doesn't reach it", true) end
+  else
+    f:Note("Taught here" .. DOT .. G.Money(here.cost))
+  end
+  return true
+end
+
 local function rankRows(f, key, skill, cap)
   local rank = G.NextRank(key, skill, cap)
   if not rank then return end
   f:Head("Next rank")
   f:Line(rank.name, "at " .. rank.from)
   if rank.near then f:Note((rank.can and "Learn it now: " or "") .. "your skill stops at " .. cap, true) end
+  if rankLearn(f, key, rank) then return end
   local line = G.RankLine(rank)
   if line ~= "" then f:Note(line) end
   if rank.near and #G.TrainerIds(key, skill, cap) > 0 then
@@ -302,6 +319,7 @@ local function rankStep(f, key, skill, cap, big)
   f:Note(step.text, nil, big and "GameFontNormal" or "GameFontHighlightSmall")
   if big then f:Note("Your skill stops at " .. cap .. " until you do", true)
   elseif step.rank.near then f:Note("Your skill stops at " .. cap, true) end
+  if rankLearn(f, key, step.rank) then return end
   if (step.ready or step.rank.near) and #step.ids > 0 then
     f:Act("Way to the trainer", step.sub, function() G.GoRank(key) end, true)
   elseif step.sub ~= "" then
@@ -324,7 +342,7 @@ end
 
 --[[ The profession of the trainer whose window is open, with the character's skill and cap in it; nil at no trainer,
      or at one of a profession the character hasn't. ]]
-local function trainerAt()
+function trainerAt()
   local host = ClassTrainerFrame
   local open = host and host:IsShown() and FA.PartOn("prof") and (not IsTradeskillTrainer or IsTradeskillTrainer())
   local key = open and trainerProf()

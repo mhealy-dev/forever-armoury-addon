@@ -854,6 +854,29 @@ function G.Trainer()
   return out
 end
 
+--[[ The next rank of the open trainer's profession, as the trainer has it: { index, name, kind, cost, can }. The game
+     keeps it apart from the recipes, as the trainer's "step" (GetTrainerServiceStepIndex); kind is "available" once
+     the character's level and skill allow it, can whether its money reaches too. nil at no trainer, at one with no
+     rank left to teach the character, or in a game without that call. Learning is only ever done at the trainer:
+     the game has no way to learn from afar. ]]
+function G.RankHere()
+  if not (GetTrainerServiceStepIndex and GetTrainerServiceInfo) then return nil end
+  local ok, i = pcall(GetTrainerServiceStepIndex)
+  i = ok and tonumber(i) or nil
+  if not i or i < 1 or i > (GetNumTrainerServices and GetNumTrainerServices() or 0) then return nil end
+  local name, kind = GetTrainerServiceInfo(i)
+  if not name or (kind ~= "available" and kind ~= "unavailable") then return nil end
+  local cost = GetTrainerServiceCost and tonumber((GetTrainerServiceCost(i))) or 0
+  return { index = i, name = name, kind = kind, cost = cost, can = kind == "available" and cost <= (GetMoney and GetMoney() or 0) }
+end
+--[[ The click: that rank learned. Whether it was asked of the game. ]]
+function G.LearnRank()
+  local here = G.RankHere()
+  if not (here and here.can and BuyTrainerService) then return false end
+  BuyTrainerService(here.index)
+  return true
+end
+
 --[[ Learns the route's recipes the trainer has for the character now, as far as its money goes. Returns how many. ]]
 function G.Learn()
   if not BuyTrainerService then return 0 end

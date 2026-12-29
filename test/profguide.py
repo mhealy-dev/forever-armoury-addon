@@ -986,6 +986,60 @@ bags[4305] = 2 * k; fire("BAG_UPDATE_DELAYED"); run()
 check(not texts(w):find("To make for later steps", 1, true), "nothing to make: no heading")
 ''',
 
+'at a trainer who has the next rank: learned in a click': START + r'''
+skills[197] = { 220, 225 }; money = 1000000
+ClassTrainerFrame = CreateFrame("Frame", "ClassTrainerFrame"); ClassTrainerFrame:Show()
+services = { { "Small Silk Pack", "used", 800, "Tailoring" }, { "Artisan", "available", 45000, "Tailoring" } }
+local step = nil
+function GetTrainerServiceStepIndex() return step end
+local function learn(w) return find(w, function(c) return c.kind == "Button" and c:IsShown() and type(c.text) == "string" and c.text:find("^Learn Artisan") end) end
+-- a trainer with no rank for the character: the way to one, as before
+eq(G.RankHere(), nil, "no step at this trainer"); eq(G.LearnRank(), false, "nothing to learn")
+fire("TRAINER_SHOW"); run()
+local tw = ForeverArmouryProfTrainer
+check(tw:IsShown() and not learn(tw), "no Learn"); check(button(tw, "Way to the trainer"), "the way to one who has it")
+-- the trainer has it, and level, skill and money allow
+step = 2; fire("TRAINER_UPDATE"); run()
+local here = G.RankHere()
+eq(here.index, 2, "the trainer's step"); eq(here.kind, "available", "to be learned"); eq(here.cost, 45000, "its cost"); check(here.can, "the money reaches")
+local b = learn(tw); check(b and b:IsEnabled(), "Learn, in the trainer's window"); eq(b.text, "Learn Artisan", "named for the rank")
+check(not button(tw, "Way to the trainer"), "and no way to go: this is the trainer")
+local beside; for _, x in ipairs(tw.buttons) do if x == b then beside = x.money.text end end
+eq(beside, G.Money(45000), "its cost beside it")
+b:Click(); eq(learned[#learned], "Artisan", "the click learns the rank"); eq(#learned, 1, "and nothing else")
+-- money short: the button is there, dimmed, and says why; a click asks nothing of the game
+money = 100; fire("TRAINER_UPDATE"); run()
+b = learn(tw); check(b and not b:IsEnabled(), "dimmed"); check(texts(tw):find("Your money doesn't reach it", 1, true), "and why")
+eq(G.LearnRank(), false, "nothing asked"); eq(#learned, 1, "nor learned"); eq(refused, 0, "the game not troubled")
+money = 1000000
+-- level or skill short: taught here, with its cost, and no button
+services[2][2] = "unavailable"; fire("TRAINER_UPDATE"); run()
+check(not learn(tw), "not yet: no button"); check(texts(tw):find("Taught here", 1, true), "but taught here"); eq(G.LearnRank(), false, "and not learned")
+-- learned already, or a step that isn't in the list: none
+services[2][2] = "used"; eq(G.RankHere(), nil, "learned: none")
+services[2][2] = "available"; step = 9; eq(G.RankHere(), nil, "no such service"); step = 0; eq(G.RankHere(), nil, "nor a zero")
+-- a game without the call: as before
+step = 2; local call = GetTrainerServiceStepIndex; GetTrainerServiceStepIndex = nil
+eq(G.RankHere(), nil, "no call, no step"); fire("TRAINER_UPDATE"); run(); check(not learn(tw), "no button")
+GetTrainerServiceStepIndex = call
+-- with the profession window open: on the route's rank step, in the one window
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:Show()
+recipesKnown = { line = 197, names = { "Bolt of Silk Cloth" } }; fire("TRADE_SKILL_SHOW"); run()
+local w = ForeverArmouryProfWindow
+check(w:IsShown() and not tw:IsShown(), "one window"); b = learn(w); check(b and b:IsEnabled(), "Learn on the route's step")
+check(not button(w, "Way to the trainer"), "in place of the way")
+b:Click(); eq(learned[#learned], "Artisan", "learned from there"); eq(#learned, 2, "once")
+-- the skill stopped at the cap: the step is first, and its button is Learn
+skills[197] = { 225, 225 }; fire("SKILL_LINES_CHANGED"); run()
+check(learn(w), "at the cap: Learn"); check(texts(w):find("Your skill stops at 225 until you do", 1, true), "under what it stops")
+-- a trainer of another profession: his step is not this route's
+services = { { "Expert", "available", 5000, "Leatherworking" } }; step = 1; fire("TRAINER_UPDATE"); run()
+check(not learn(w), "another profession's trainer: no Learn on this route")
+-- away from the trainer: the way again
+ClassTrainerFrame:Hide(); fire("TRAINER_CLOSED"); run()
+check(not learn(w) and button(w, "Way to the trainer"), "the trainer left: the way to one")
+''',
+
 "the list for Auctionator: handed over, or as text to paste": START + r'''
 skills[197] = { 131, 225 }
 local list = G.ToBuy("tailoring", 131, 225)

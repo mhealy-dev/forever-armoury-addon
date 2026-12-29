@@ -228,6 +228,8 @@ Next step, to your rank's cap, or to 300: the three choices on the windows (and 
 
 A material the profession makes for its own later steps and gets no skill from (a bolt of cloth) is never on the list to get: its cloth is. How many of it are still to make, as far as the lists look and after the ones held, stands under the step you are on as **To make for later steps**, with a **Make** button for as many as the bags' materials allow.
 
+The next rank is a step of the route: who to go to and what to learn there, with **Way to the trainer**. At a trainer who has it, that button is **Learn** with the cost beside it. The game teaches only at a trainer, so there is no learning it from afar.
+
 A vendor's buying has a choice of its own, on the vendor's rows: as the route, next step, to the cap, or to 300 (and `/fa prof buy route`, `step`, `rank`, `all`). As the route, it buys for as far as the route's lists look, a skill of your own to stop at included; the others buy for further or nearer without changing the route, so supplies can be bought to the cap while the route stops at 230.
 
 Which recipe to craft over which skills follows the WoW Forever guides of [wow-professions.com](https://www.wow-professions.com/forever/), with thanks. The reagents, the skills a recipe is learned at and fades, the trainers, the sellers and the prices are the game's, and how many to craft is worked out from the game's chance of a skill-up, so it holds from any skill. Where a guide and the game's data disagree the game's is used; `tools/profguide/<profession>.json` has each route with notes on where.
