@@ -809,6 +809,7 @@ def run(body, waterline=False):
       FA.Legacy = { Loaded = function() return false end, Committed = function() end, CommitFailed = function() end, Repair = function() return 0, 0 end }
     """)
     if waterline:
+        load(read("Data/CatchArt.lua"), "Data/CatchArt.lua")("ForeverArmoury", fa)
         load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
         load(read("Data/Recipes.lua"), "Data/Recipes.lua")("ForeverArmoury", fa)
         load(read("Campfire.lua"), "Campfire.lua")("ForeverArmoury", fa)
@@ -925,15 +926,44 @@ check(ForeverArmouryFishingLog.parent == W, "with the log beside it")
 inv[16] = 900
 """ + WATER + r"""
 local looks = ForeverArmoury.Waterline.Looks
-for id, want in pairs({ [6295] = "fish", [13901] = "slim", [13907] = "lobster", [13914] = "fish", [5524] = "clam", [7974] = "clam",
+for id, want in pairs({ [6295] = "fish_33", [13901] = "fish_02", [13907] = "lobster", [13914] = "head_02", [5524] = "clam", [7974] = "clam",
                         [13926] = "pearl_gold", [7971] = "pearl_black", [5498] = "pearl_white", [5500] = "pearl_iridescent", [4611] = "pearl_blue" }) do
   local shape, colour, size = looks(id, false, id == 7971 and 7 or 15)
   check(shape == want, id .. " is drawn as " .. shape)
-  check((want == "fish" or want == "slim" or want == "lobster") == (size > 1), id .. "'s size")
-  if want:find("pearl") then check(colour[1] == 1 and colour[2] == 1 and colour[3] == 1, "a pearl keeps its own colours") end
+  check(((want:find("fish_") or want:find("head_") or want == "lobster") and true or false) == (size > 1), id .. "'s size")
+  if want:find("pearl") or want:find("_") then check(colour[1] == 1 and colour[2] == 1 and colour[3] == 1, "a pearl and a painted fish keep their own colours") end
 end
 check(looks(13888, false, 7) == "lobster" and select(3, looks(13888, false, 7)) == 1, "an ordinary one is its usual size")
 check(looks(6352, "open") == "crate", "a crate")
+-- a fish is painted after its icon; the same kind bloated is the fat one, and neither is a tinted shape
+check(looks(13758, false, 7, 8) == "fish_06" and looks(13881, "open", 15, 4) == "fish_06_fat", "a Redgill, and a bloated one")
+check(select(3, looks(13758, false, 7, 8)) == 1 and select(3, looks(13887, false, 15, 0)) == 1.5, "a 52 Pound Redgill is the big one")
+check(looks(13759, false, 7, 8) ~= looks(13760, false, 7, 8), "a Nightfin and a Sunscale are not one picture")
+check(looks(9999001, false, 7, 8) == "fish" or looks(9999001, false, 7, 8) == "slim", "a fish the addon has never heard of is still a fish")
+""",
+"what never swam is drawn as itself in the water": r"""
+inv[16] = 900
+items[12359] = { "Thorium Bar", "", 7, 7, {}, 600 }
+items[10620] = { "Thorium Ore", "", 7, 7, {}, 250 }
+items[13446] = { "Major Healing Potion", "", 0, 1, {}, 250 }
+items[9999001] = { "Something New", "", 15, 0, {}, 5 }       -- on no list
+items[9999002] = { "Unheard-of Blade", "INVTYPE_WEAPON", 2, 7, {}, 5 }
+""" + WATER + r"""
+local function swims(shape)
+  local n = 0
+  for _, k in ipairs(kids) do
+    if k.shown and k.parent == W and type(k.texture) == "string" then
+      check(not k.texture:find("bubble", 1, true), "no ring in the water")
+      if k.texture:match("Textures\\(%w+)$") == shape then n = n + 1 end
+    end
+  end
+  return n
+end
+for id, shape in pairs({ [12359] = "bar", [10620] = "ore", [13446] = "potion", [9999001] = "sack", [9999002] = "sword" }) do
+  catch(id, 1); advance(2)
+  check(swims(shape) > 0, items[id][1] .. " is a " .. shape .. " in the water")
+end
+check(swims("fish") == 0 and swims("slim") == 0, "and none of them a fish")
 """,
 "the angler: idle, the cast, waiting, reeling in": r"""
 inv[16] = 900
@@ -1714,6 +1744,140 @@ check(not W:IsShown() and C:IsShown(), "Fishing closed, Cooking stays")
 
 class FishingPart(unittest.TestCase):
     pass
+
+
+class CatchArt(unittest.TestCase):
+    """What fishing brings up (tools/catch/list.json, written by tools/catch_art.py) and the picture each is drawn as."""
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        cls.listed = json.loads(read("tools", "catch", "list.json"))["items"]
+        cls.source = json.loads(read("tools", "catch", "wowhead-fishing.json"))
+        lua = runtime()
+        lua.execute("function GetLocale() return 'enUS' end")
+        load = lua.eval("function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end")
+        fa = lua.eval("{}")
+        load(read("Data/CatchArt.lua"), "Data/CatchArt.lua")("ForeverArmoury", fa)
+        load(read("Waterline.lua"), "Waterline.lua")("ForeverArmoury", fa)
+        cls.fa = fa
+        cls.looks = staticmethod(lua.eval("function(fa, id, kind, class, sub, slot) return fa.Waterline.Looks(id, kind, class, sub, slot) end"))
+
+    def look(self, id, kind=False, cls=None, sub=None, slot=None):
+        shape, colour, size = self.looks(self.fa, id, kind, cls, sub, slot)
+        return shape, [colour[1], colour[2], colour[3]], size
+
+    def drawn(self, shape, what):
+        self.assertNotEqual(shape, "bubble", what)
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "Textures", shape + ".tga")), "%s: no picture named %s" % (what, shape))
+
+    def test_every_item_wowhead_lists_is_on_the_list(self):
+        have = set(it["id"] for it in self.listed)
+        self.assertEqual(sorted(set(self.source["items"]) - have), [])
+        self.assertEqual(len(have), len(self.listed), "an item twice")
+        self.assertGreater(len(self.listed), 900)
+        self.assertEqual(set(it["from"] for it in self.listed), {"wowhead", "addon", "client"})
+        zones = set(int(z) for z in self.source["zones"]) | set(self.source["none"]) | set(self.source["unread"])
+        self.assertEqual(len(zones), 143, "each of Wowhead's zones is read, has no list or is still to read")
+
+    def test_every_item_on_the_list_is_drawn_as_the_list_says(self):
+        for it in self.listed:
+            shape, colour, size = self.look(it["id"], False, it["class"], it["sub"], it["slot"])
+            self.assertEqual(shape, it["shape"], it["name"])
+            self.drawn(shape, it["name"])
+            self.assertTrue(all(0 <= c <= 1 for c in colour) and size > 0, it["name"])
+            # and the same when its tooltip says it opens: only what nothing else is known of becomes a crate
+            if it["class"] != 15:
+                self.assertEqual(self.look(it["id"], "open", it["class"], it["sub"], it["slot"])[0], shape, it["name"])
+
+    def test_each_kind_looks_like_what_it_is(self):
+        by_name = dict((it["name"], it) for it in self.listed)
+        for name, shape in {
+                "Thorium Bar": "bar", "Mithril Bar": "bar", "Gold Bar": "bar", "Thorium Ore": "ore", "Iron Ore": "ore",
+                "Dense Stone": "stone", "Major Healing Potion": "potion", "Superior Mana Potion": "potion",
+                "Crystal Vial": "vial", "Stonescale Oil": "vial", "Star Ruby": "gem", "Rugged Leather": "hide",
+                "Thick Hide": "hide", "Black Whelp Scale": "scale", "Runecloth": "cloth", "Bolt of Mageweave": "cloth",
+                "Dreamfoil": "herb", "Stranglekelp": "herb", "Illusion Dust": "dust", "Greater Eternal Essence": "essence",
+                "Large Brilliant Shard": "shard", "Elemental Fire": "mote", "Essence of Water": "drop",
+                "Plans: Radiant Boots": "scroll", "Recipe: Draught of Water Walking": "scroll", "Scroll of Spirit II": "scroll",
+                "Mithril Bound Trunk": "chest", "Sturdy Locked Chest": "chest", "Waterlogged Crate": "crate",
+                "Bloated Redgill": "fish_06_fat", "Bloated Rockscale Cod": "fish_04_fat", "Raw Redgill": "fish_06",
+                "52 Pound Redgill": "fish_06", "Raw Sunscale Salmon": "fish_19", "Raw Whitescale Salmon": "fish_20",
+                "Raw Bristle Whisker Catfish": "fish_30", "Firefin Snapper": "head_01", "Raw Glossy Mightfish": "head_03",
+                "103 Pound Mightfish": "head_02", "Darkclaw Lobster": "lobster", "Raw Winter Squid": "squid", "Big-mouth Clam": "clam", "Golden Pearl": "pearl_gold",
+                "Small Lustrous Pearl": "pearl_white", "Raw Nightfin Snapper": "fish_23", "Oily Blackmouth": "head_04",
+                "Stonescale Eel": "eel", "22 Pound Lobster": "lobster", "Clean Fishbones": "bones", "Old Skull": "skull",
+                "Message in a Bottle": "bottle", "Rumsey Rum Black Label": "bottle", "Traveler's Backpack": "bag",
+                "Rusted Engineering Parts": "cog", "Silver Hook": "hook", "Warrior's Shield": "shield",
+                "Journeyman's Pants": "pants", "Burnt Leather Boots": "boot", "Seer's Gloves": "glove",
+                "Notched Shortsword": "sword", "Lumberjack Axe": "axe", "Flanged Mace": "mace", "Long Bo Staff": "staff",
+                "Heavy Shortbow": "bow", "Compact Shotgun": "gun", "Carving Knife": "dagger", "Warrior's Cloak": "cloak"}.items():
+            self.assertIn(name, by_name)
+            self.assertEqual(by_name[name]["shape"], shape, name)
+        fishy = [it["name"] for it in self.listed if (it["shape"] in ("fish", "slim", "bloated", "eel", "squid", "lobster") or it["shape"][:5] in ("fish_", "head_"))
+                 and __import__("re").search(r"\b(Bar|Ore|Potion|Stone|Leather|Cloth|Vial|Dust)\b", it["name"])]
+        self.assertEqual(fishy, [], "drawn as fish")
+
+    def test_a_metal_and_a_potion_have_their_own_colour(self):
+        _, thorium, small = self.look(12359, False, 7, 7, "")
+        self.assertEqual(thorium, self.look(10620, False, 7, 7, "")[1], "the bar and the ore of one metal")
+        self.assertNotEqual(thorium, self.look(3860, False, 7, 7, "")[1], "thorium and mithril")
+        self.assertLess(small, 1, "a bar is smaller than a fish")
+        healing, mana = self.look(13446, False, 0, 1, "")[1], self.look(13443, False, 0, 1, "")[1]
+        self.assertGreater(healing[0], healing[2])
+        self.assertGreater(mana[2], mana[0])
+
+    def test_an_item_on_no_list_is_drawn_from_its_class_and_never_as_a_ring(self):
+        new = 9999001
+        for (cls, sub, slot), shape in {
+                (7, 7, ""): "ore", (7, 5, ""): "cloth", (7, 6, ""): "hide", (7, 9, ""): "herb", (7, 12, ""): "dust",
+                (7, 10, ""): "mote", (7, 1, ""): "cog", (7, 11, ""): "sack", (0, 1, ""): "potion", (0, 2, ""): "potion",
+                (0, 4, ""): "scroll", (0, 5, ""): "meat", (9, 4, ""): "scroll", (9, 0, ""): "book", (1, 0, "INVTYPE_BAG"): "bag",
+                (3, 0, ""): "gem", (13, 0, ""): "key", (12, 0, ""): "sack", (15, 0, ""): "sack", (99, 3, ""): "sack",
+                (2, 7, "INVTYPE_WEAPON"): "sword", (2, 1, "INVTYPE_2HWEAPON"): "axe", (2, 19, "INVTYPE_RANGEDRIGHT"): "wand",
+                (2, 2, "INVTYPE_RANGED"): "bow", (4, 3, "INVTYPE_HEAD"): "helm", (4, 2, "INVTYPE_SHOULDER"): "shoulder",
+                (4, 1, "INVTYPE_ROBE"): "tunic", (4, 4, "INVTYPE_WAIST"): "belt", (4, 1, "INVTYPE_WRIST"): "bracer",
+                (4, 0, "INVTYPE_FINGER"): "ring", (4, 0, "INVTYPE_NECK"): "necklace", (4, 6, "INVTYPE_SHIELD"): "shield",
+                (4, 1, "INVTYPE_CLOAK"): "cloak", (4, 0, ""): "tunic"}.items():
+            got = self.look(new, False, cls, sub, slot)[0]
+            self.assertEqual(got, shape, "class %d.%d %s" % (cls, sub, slot))
+            self.drawn(got, "class %d.%d" % (cls, sub))
+        self.assertIn(self.look(new, False, 7, 8, "")[0], ("fish", "slim"), "what is cooked is a fish")
+        self.assertEqual(self.look(new)[0], "sack", "the game knows nothing of it")
+        self.assertEqual(self.look(None)[0], "sack", "nor is it an item")
+        self.assertEqual(self.look(new, "open", 15, 4, "")[0], "crate", "something to open")
+        self.assertEqual(self.look(new, "locked", 15, 4, "")[0], "chest", "something locked")
+        self.assertEqual(self.look(new, "open")[0], "crate")
+        # every class, subclass and slot there could be
+        slots = ["", "INVTYPE_HEAD", "INVTYPE_TRINKET", "INVTYPE_HOLDABLE", "INVTYPE_RELIC", "INVTYPE_AMMO", "INVTYPE_THROWN", "INVTYPE_QUIVER"]
+        for cls in list(range(0, 21)) + [None]:
+            for sub in list(range(-1, 22)) + [None]:
+                for slot in slots:
+                    for kind in (False, "open", "locked"):
+                        self.drawn(self.look(new + (sub or 0), kind, cls, sub, slot)[0], "class %s.%s %s" % (cls, sub, slot))
+
+    def test_a_fish_is_painted_after_its_icon(self):
+        fish = [it for it in self.listed if __import__("re").match(r"inv_misc_fish_\d+$", it["icon"]) and it["class"] in (7, 12, 15)
+                and it["shape"] not in ("eel", "squid", "lobster", "slim", "fish")]
+        self.assertGreater(len(fish), 50)
+        for it in fish:
+            self.assertEqual(it["shape"][:7], "fish_" + it["icon"][-2:], it["name"])
+            self.assertEqual(self.look(it["id"], False, it["class"], it["sub"], it["slot"])[1], [1, 1, 1], it["name"] + " keeps its own colours")
+        plain = [it["name"] for it in self.listed if it["from"] == "wowhead" and it["shape"] in ("fish", "slim", "bloated")]
+        self.assertEqual(plain, [], "a fish Wowhead lists with no picture of its own")
+
+    def test_mail_and_cloth_are_coloured_by_what_they_are_made_of(self):
+        self.assertNotEqual(self.look(9999001, False, 4, 1, "INVTYPE_LEGS")[1], self.look(9999001, False, 4, 3, "INVTYPE_LEGS")[1])
+
+    def test_the_file_of_pictures_names_only_pictures_there_are(self):
+        import re
+        text = read("Data", "CatchArt.lua")
+        shapes = re.findall(r"^    (\w+) = \"", text, re.M)
+        self.assertGreater(len(shapes), 40)
+        for shape in shapes:
+            self.drawn(shape, shape)
+        ids = re.findall(r"\d+", " ".join(re.findall(r'"([\d ]*)"', text[text.index("shapes = {"):text.index("tints = {")])))
+        self.assertEqual(len(ids), len(set(ids)), "an item with two pictures")
 
 
 def _case(body, waterline=False):

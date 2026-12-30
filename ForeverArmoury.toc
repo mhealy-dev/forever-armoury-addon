@@ -27,6 +27,7 @@ Sell.lua
 SellLook.lua
 Buddy.lua
 SellUI.lua
+Data/CatchArt.lua
 Waterline.lua
 Campfire.lua
 Fishing.lua

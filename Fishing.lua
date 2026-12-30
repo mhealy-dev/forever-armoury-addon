@@ -1963,7 +1963,9 @@ local function boot()
       next = function() return mode, mode == "wait" and lastFood or modeItem end,
       looks = function(f)
         local id = f.link and tonumber(tostring(f.link):match("item:(%d+)"))
-        return id, f.link and opening(f.link) or false, id and select(6, itemInstant(id))
+        if not id then return nil, false end
+        local _, _, _, slot, _, class, sub = itemInstant(id)
+        return id, opening(f.link) or false, class, sub, slot
       end,
       skill = function()
         local rank = fishingSkill()

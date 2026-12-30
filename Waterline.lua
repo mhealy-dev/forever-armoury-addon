@@ -47,26 +47,107 @@ local big = {}
 for _, b in ipairs(BIG) do for i = 3, #b do big[b[i]] = b end end
 -- Drawn in their own colours, as wide as they are high; the rest are twice as wide as high. Their width in pixels.
 local OWN = { clam = 24, pearl_black = 15, pearl_iridescent = 15, pearl_white = 14, pearl_gold = 16, pearl_blue = 14 }
-local STILL = { crate = true, drop = true, bubble = true }
+-- What never swam, each as itself (tools/waterline_art.py draws them): the colour of each, and a size of its own.
+-- Those as wide as they are high: their width in pixels.
+local THING = {
+  bar = { 0.78, 0.80, 0.84 }, ore = { 0.68, 0.61, 0.54 }, stone = { 0.64, 0.64, 0.61 }, coin = { 0.94, 0.80, 0.36 },
+  vial = { 0.80, 0.90, 0.92 }, bottle = { 0.52, 0.72, 0.52 }, scroll = { 0.93, 0.86, 0.68 }, book = { 0.66, 0.42, 0.34 },
+  chest = { 0.74, 0.54, 0.32 }, crate = { 0.76, 0.58, 0.38 }, bag = { 0.68, 0.52, 0.40 }, sack = { 0.80, 0.70, 0.52 },
+  key = { 0.88, 0.76, 0.42 }, cloth = { 0.86, 0.84, 0.80 }, hide = { 0.72, 0.54, 0.38 }, scale = { 0.52, 0.68, 0.54 },
+  herb = { 0.50, 0.76, 0.42 }, dust = { 0.80, 0.68, 0.92 }, essence = { 0.72, 0.62, 0.97 }, shard = { 0.62, 0.74, 0.98 },
+  mote = { 0.80, 0.74, 0.94 }, cog = { 0.74, 0.68, 0.50 }, bone = { 0.91, 0.89, 0.80 }, skull = { 0.91, 0.89, 0.80 },
+  bones = { 0.91, 0.89, 0.80 }, egg = { 0.93, 0.89, 0.78 }, shell = { 0.93, 0.79, 0.73 }, feather = { 0.80, 0.84, 0.90 },
+  hook = { 0.82, 0.84, 0.88 }, meat = { 0.80, 0.44, 0.38 },
+  sword = { 0.80, 0.82, 0.86 }, dagger = { 0.80, 0.82, 0.86 }, axe = { 0.76, 0.78, 0.82 }, mace = { 0.74, 0.76, 0.80 },
+  staff = { 0.70, 0.54, 0.38 }, wand = { 0.76, 0.58, 0.88 }, bow = { 0.70, 0.54, 0.38 }, gun = { 0.64, 0.60, 0.58 },
+  shield = { 0.72, 0.68, 0.62 }, ring = { 0.94, 0.80, 0.40 }, necklace = { 0.94, 0.80, 0.40 }, cloak = { 0.64, 0.52, 0.72 },
+  helm = true, shoulder = true, tunic = true, pants = true, boot = true, glove = true, bracer = true, belt = true,   -- armour: by what it is made of
+  gem = false, potion = false, bloated = false,       -- as many colours as there are kinds
+}
+local SIZE = { bar = 0.8, dagger = 0.8, key = 0.8, scroll = 0.9, feather = 0.9, bloated = 1.15, belt = 0.9 }
+local SQUARE = { chest = 21, ore = 20, stone = 20, skull = 20, sack = 20, bag = 20, tunic = 20, shield = 20, hook = 17, coin = 17 }
+local ROUND = { bubble = 13 }
+for shape, w in pairs(OWN) do ROUND[shape] = w end
+for _, shape in ipairs({ "ore", "stone", "gem", "shard", "coin", "potion", "vial", "bottle", "book", "chest", "bag", "sack", "cloth",
+                         "hide", "scale", "herb", "dust", "essence", "mote", "cog", "bone", "skull", "egg", "shell", "hook", "helm",
+                         "shoulder", "tunic", "pants", "boot", "glove", "bracer", "cloak", "shield", "ring", "necklace" }) do
+  ROUND[shape] = SQUARE[shape] or 19
+end
+local STILL = { drop = true, bubble = true }
+for shape in pairs(THING) do STILL[shape] = true end
+STILL.bloated = nil                                   -- a bloated fish swims
+local MADE_OF = { [1] = { 0.72, 0.64, 0.88 }, [2] = { 0.70, 0.52, 0.38 }, [3] = { 0.68, 0.74, 0.80 }, [4] = { 0.80, 0.82, 0.88 } }
+-- A picture from the item's class, subclass and the slot it is worn in: what the game says of every item.
+local WEAPON = { [0] = "axe", [1] = "axe", [2] = "bow", [18] = "bow", [3] = "gun", [4] = "mace", [5] = "mace", [6] = "staff",
+                 [17] = "staff", [10] = "staff", [20] = "staff", [13] = "dagger", [15] = "dagger", [16] = "dagger", [19] = "wand" }
+local WORN = { INVTYPE_HEAD = "helm", INVTYPE_NECK = "necklace", INVTYPE_SHOULDER = "shoulder", INVTYPE_BODY = "tunic",
+               INVTYPE_CHEST = "tunic", INVTYPE_ROBE = "tunic", INVTYPE_TABARD = "tunic", INVTYPE_WAIST = "belt",
+               INVTYPE_LEGS = "pants", INVTYPE_FEET = "boot", INVTYPE_WRIST = "bracer", INVTYPE_HAND = "glove",
+               INVTYPE_FINGER = "ring", INVTYPE_TRINKET = "gem", INVTYPE_CLOAK = "cloak", INVTYPE_SHIELD = "shield",
+               INVTYPE_HOLDABLE = "mote", INVTYPE_RELIC = "book" }
+local USED = { [1] = "potion", [2] = "potion", [3] = "potion", [13] = "potion", [15] = "potion", [4] = "scroll", [6] = "scroll",
+               [5] = "meat", [7] = "cloth", [14] = "cog" }
+local GOODS = { [1] = "cog", [5] = "cloth", [6] = "hide", [7] = "ore", [9] = "herb", [10] = "mote", [12] = "dust" }
+local function byClass(id, class, sub, slot)
+  if class == 2 then return WEAPON[sub] or "sword" end
+  if class == 4 then return WORN[slot] or (sub == 6 and "shield" or "tunic") end
+  if class == 1 or class == 11 then return "bag" end
+  if class == 9 then return sub == 0 and "book" or "scroll" end
+  if class == 0 then return USED[sub] or "sack" end
+  if class == 7 then
+    if sub == 8 then return (id % 3 == 0) and "slim" or "fish" end      -- what is cooked: fish, here
+    return GOODS[sub] or "sack"
+  end
+  if class == 3 then return "gem" end
+  if class == 13 then return "key" end
+  return "sack"
+end
+-- By item, where the class can't tell a bar from an ore (Data/CatchArt.lua, read once: tools/catch_art.py writes it).
+local named, tinted
+local function byItem(id)
+  if not named then
+    named, tinted = {}, {}
+    local art = FA.CatchArt or {}
+    for shape, ids in pairs(art.shapes or {}) do
+      for one in ids:gmatch("%d+") do named[tonumber(one)] = shape end
+    end
+    for _, t in pairs(art.tints or {}) do
+      for one in t[4]:gmatch("%d+") do tinted[tonumber(one)] = t end
+    end
+  end
+  return named[id], tinted[id]
+end
 local COLOUR = {
-  [13888] = { 0.78, 0.44, 0.33 }, [13755] = { 0.58, 0.55, 0.68 }, [13893] = { 0.36, 0.62, 0.64 }, [13754] = { 0.36, 0.62, 0.64 },
+  [13888] = { 0.78, 0.44, 0.33 }, [13893] = { 0.36, 0.62, 0.64 }, [13754] = { 0.36, 0.62, 0.64 },
   [13760] = { 0.88, 0.64, 0.51 }, [7080] = { 0.62, 0.86, 0.95 },
+  [13755] = { 0.74, 0.38, 0.80 }, [13422] = { 0.56, 0.62, 0.30 }, [13757] = { 0.36, 0.40, 0.78 },     -- after their icons: a purple squid, an olive eel, a blue one
 }
 local COLOURS = { { 0.78, 0.52, 0.36 }, { 0.50, 0.68, 0.58 }, { 0.85, 0.72, 0.46 }, { 0.52, 0.64, 0.80 }, { 0.76, 0.50, 0.55 },
                   { 0.66, 0.72, 0.50 }, { 0.64, 0.58, 0.74 }, { 0.44, 0.66, 0.70 } }
 
--- The item's shape, colour and size (1 the usual). kind: "open" or "locked" for a clam, a crate or a chest, false otherwise.
-function Waterline.Looks(id, kind, class)
+-- The item's shape, colour and size (1 the usual). kind: "open" or "locked" for a clam, a crate or a chest, false otherwise;
+-- class, sub, slot: the game's class and subclass ids and the slot it is worn in (GetItemInfoInstant's).
+-- Everything is drawn as something: by item where the addon knows it, otherwise from its class, and a sack when the
+-- game says nothing of it.
+function Waterline.Looks(id, kind, class, sub, slot)
   id = id or 0
+  local shape, tint = byItem(id)
+  -- a fish painted after its icon in the game, in its own colours (fish_NN and head_NN: tools/waterline_art.py)
+  if shape and (shape:find("^fish_") or shape:find("^head_")) then return shape, { 1, 1, 1 }, big[id] and 1.5 or 1 end
   if big[id] then return big[id][1], big[id][2], 1.5 end
-  local shape = SHAPE[id]
+  shape = SHAPE[id]
   if OWN[shape] then return shape, { 1, 1, 1 }, 1 end
   if not shape then
-    if kind then shape = "crate"
-    elseif class == 7 or class == 0 then shape = (id % 3 == 0) and "slim" or "fish"      -- fish are trade goods or food
-    else shape = "bubble" end
+    shape, tint = byItem(id)
+    if OWN[shape] then return shape, { 1, 1, 1 }, 1 end
+    if not shape then
+      if kind and (class == nil or class == 15) then shape = kind == "locked" and "chest" or "crate"
+      else shape = byClass(id, class, sub, slot) end
+    end
   end
-  return shape, COLOUR[id] or COLOURS[id % #COLOURS + 1], 1
+  local colour = tint or COLOUR[id] or THING[shape]
+  if colour == true then colour = MADE_OF[sub] or MADE_OF[3] end
+  return shape, colour or COLOURS[id % #COLOURS + 1], SIZE[shape] or 1
 end
 
 local function mix(a, b, t) return a + (b - a) * t end
@@ -96,7 +177,7 @@ end
 
 -- for the Cooking window (Campfire.lua) too; Round: a shape drawn as wide as it is high
 Waterline.Label = label
-function Waterline.Round(shape) return OWN[shape] ~= nil or shape == "bubble" end
+function Waterline.Round(shape) return ROUND[shape] ~= nil end
 
 ------------------------------------------------------------------------
 -- the water, drawn in the window and in the small round view
@@ -957,9 +1038,9 @@ function Waterline.New(api)
         local grey = d.from == "open" or d.from == "locked" or d.from == "vendor"
         l.worth:SetTextColor(grey and 0.62 or 0.91, grey and 0.74 or 0.95, grey and 0.76 or 0.94)
         l:Show()
-        local id, kind, class = nil, false, nil
-        if not d.more then id, kind, class = api.looks(d.f) end
-        local shape, c, large = Waterline.Looks(id, kind, class)
+        local id, kind, class, sub, slot = nil, false, nil, nil, nil
+        if not d.more then id, kind, class, sub, slot = api.looks(d.f) end
+        local shape, c, large = Waterline.Looks(id, kind, class, sub, slot)
         local n = d.more and 0 or math.min(FISH, math.ceil(math.sqrt(d.n) / 1.4))
         for k = 1, math.max(n, swimmers[i] and #swimmers[i] or 0) do
           local f = swimmer(i, k)
@@ -987,7 +1068,7 @@ function Waterline.New(api)
   function view.strike(name, proud)
     if proud then
       local shape, c, large = Waterline.Looks(api.looks(proud))
-      local own = OWN[shape] or shape == "bubble" and 13
+      local own = ROUND[shape]
       for _, a in ipairs({ sea.angler, view.small.angler }) do a.prize(shape, c, own and own * 0.75 or 24 * large, own and true or false) end
       proudFor = PROUD
     end
@@ -996,8 +1077,8 @@ function Waterline.New(api)
     local f = name and api.session().fish[name]
     if f then
       local shape, c, large = Waterline.Looks(api.looks(f))
-      leap.w = OWN[shape] or shape == "bubble" and 13 or 38 * large
-      leap.h = (OWN[shape] or shape == "bubble") and leap.w or leap.w / 2
+      leap.w = ROUND[shape] or 38 * large
+      leap.h = ROUND[shape] and leap.w or leap.w / 2
       leap.tex:SetTexture(TEX .. shape); Waterline.Free(leap.tex); leap.tex:SetVertexColor(c[1], c[2], c[3])
       leap.on = true
     end
@@ -1047,8 +1128,8 @@ function Waterline.New(api)
             if f.x > 0.85 then f.x, f.v = 0.85, -math.abs(f.v) elseif f.x < 0.15 then f.x, f.v = 0.15, math.abs(f.v) end
           elseif f.x > 1.08 then f.x = -0.08 elseif f.x < -0.08 then f.x = 1.08 end
           local edge = math.max(0, math.min(1, math.min(f.x, 1 - f.x) * 7))
-          local w = (OWN[f.shape] or f.shape == "bubble" and 13 or 36 * f.large) * f.size
-          f.tex:SetSize(w, (OWN[f.shape] or f.shape == "bubble") and w or w / 2)
+          local w = (ROUND[f.shape] or 36 * f.large) * f.size
+          f.tex:SetSize(w, ROUND[f.shape] and w or w / 2)
           if f.v < 0 and not f.still then f.tex:SetTexCoord(1, 0, 0, 1) else f.tex:SetTexCoord(0, 1, 0, 1) end
           f.tex:SetAlpha(edge * (1 - (i - 1) * 0.05) * 0.95)
           f.tex:ClearAllPoints()
