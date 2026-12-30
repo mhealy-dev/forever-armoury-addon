@@ -118,8 +118,9 @@ local function byItem(id)
   return named[id], tinted[id]
 end
 local COLOUR = {
-  [13888] = { 0.78, 0.44, 0.33 }, [13755] = { 0.58, 0.55, 0.68 }, [13893] = { 0.36, 0.62, 0.64 }, [13754] = { 0.36, 0.62, 0.64 },
+  [13888] = { 0.78, 0.44, 0.33 }, [13893] = { 0.36, 0.62, 0.64 }, [13754] = { 0.36, 0.62, 0.64 },
   [13760] = { 0.88, 0.64, 0.51 }, [7080] = { 0.62, 0.86, 0.95 },
+  [13755] = { 0.74, 0.38, 0.80 }, [13422] = { 0.56, 0.62, 0.30 }, [13757] = { 0.36, 0.40, 0.78 },     -- after their icons: a purple squid, an olive eel, a blue one
 }
 local COLOURS = { { 0.78, 0.52, 0.36 }, { 0.50, 0.68, 0.58 }, { 0.85, 0.72, 0.46 }, { 0.52, 0.64, 0.80 }, { 0.76, 0.50, 0.55 },
                   { 0.66, 0.72, 0.50 }, { 0.64, 0.58, 0.74 }, { 0.44, 0.66, 0.70 } }
@@ -130,8 +131,11 @@ local COLOURS = { { 0.78, 0.52, 0.36 }, { 0.50, 0.68, 0.58 }, { 0.85, 0.72, 0.46
 -- game says nothing of it.
 function Waterline.Looks(id, kind, class, sub, slot)
   id = id or 0
+  local shape, tint = byItem(id)
+  -- a fish painted after its icon in the game, in its own colours (fish_NN and head_NN: tools/waterline_art.py)
+  if shape and (shape:find("^fish_") or shape:find("^head_")) then return shape, { 1, 1, 1 }, big[id] and 1.5 or 1 end
   if big[id] then return big[id][1], big[id][2], 1.5 end
-  local shape, tint = SHAPE[id], nil
+  shape = SHAPE[id]
   if OWN[shape] then return shape, { 1, 1, 1 }, 1 end
   if not shape then
     shape, tint = byItem(id)

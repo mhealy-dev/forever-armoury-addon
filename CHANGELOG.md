@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fishing: each fish in the water is painted after its icon in the game, in its own colours: a Redgill is red, a Nightfin Snapper dark blue with a pale belly, a Whitescale Salmon blue with a spiny fin, a Mightfish a great toothed head. A bloated one is the fat one of its kind. They were two shapes in eight colours.
 - Fishing: everything the line brings up is drawn as what it is. A bar is a bar, ore a rock, a potion a bottle, a recipe a scroll, a trunk a chest, and armour and weapons are themselves, each in a fitting colour (a Thorium Bar and Thorium Ore share theirs). Bars, ore and potions were drawn as fish, and anything the addon didn't know as a ring; nothing is a ring any more.
 - A druid in a shape, or a shaman in Ghost Wolf, no longer has to leave it by hand to craft: the Profession Guide's Craft and Make buttons, and Cooking Buddy's key and its click on a dish, leave the form and start the craft in the one click. Not in a fight, and not the game's own Create button, which an addon can't change.
 - Profession Guide: at a trainer who has your next rank, the route's rank step has a Learn button with its cost, in place of the way to a trainer (the game only teaches at the trainer). Dimmed when your money doesn't reach it; "Taught here" until your level and skill allow.

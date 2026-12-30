@@ -926,15 +926,20 @@ check(ForeverArmouryFishingLog.parent == W, "with the log beside it")
 inv[16] = 900
 """ + WATER + r"""
 local looks = ForeverArmoury.Waterline.Looks
-for id, want in pairs({ [6295] = "fish", [13901] = "slim", [13907] = "lobster", [13914] = "fish", [5524] = "clam", [7974] = "clam",
+for id, want in pairs({ [6295] = "fish_33", [13901] = "fish_02", [13907] = "lobster", [13914] = "head_02", [5524] = "clam", [7974] = "clam",
                         [13926] = "pearl_gold", [7971] = "pearl_black", [5498] = "pearl_white", [5500] = "pearl_iridescent", [4611] = "pearl_blue" }) do
   local shape, colour, size = looks(id, false, id == 7971 and 7 or 15)
   check(shape == want, id .. " is drawn as " .. shape)
-  check((want == "fish" or want == "slim" or want == "lobster") == (size > 1), id .. "'s size")
-  if want:find("pearl") then check(colour[1] == 1 and colour[2] == 1 and colour[3] == 1, "a pearl keeps its own colours") end
+  check(((want:find("fish_") or want:find("head_") or want == "lobster") and true or false) == (size > 1), id .. "'s size")
+  if want:find("pearl") or want:find("_") then check(colour[1] == 1 and colour[2] == 1 and colour[3] == 1, "a pearl and a painted fish keep their own colours") end
 end
 check(looks(13888, false, 7) == "lobster" and select(3, looks(13888, false, 7)) == 1, "an ordinary one is its usual size")
 check(looks(6352, "open") == "crate", "a crate")
+-- a fish is painted after its icon; the same kind bloated is the fat one, and neither is a tinted shape
+check(looks(13758, false, 7, 8) == "fish_06" and looks(13881, "open", 15, 4) == "fish_06_fat", "a Redgill, and a bloated one")
+check(select(3, looks(13758, false, 7, 8)) == 1 and select(3, looks(13887, false, 15, 0)) == 1.5, "a 52 Pound Redgill is the big one")
+check(looks(13759, false, 7, 8) ~= looks(13760, false, 7, 8), "a Nightfin and a Sunscale are not one picture")
+check(looks(9999001, false, 7, 8) == "fish" or looks(9999001, false, 7, 8) == "slim", "a fish the addon has never heard of is still a fish")
 """,
 "what never swam is drawn as itself in the water": r"""
 inv[16] = 900
@@ -1796,8 +1801,11 @@ class CatchArt(unittest.TestCase):
                 "Large Brilliant Shard": "shard", "Elemental Fire": "mote", "Essence of Water": "drop",
                 "Plans: Radiant Boots": "scroll", "Recipe: Draught of Water Walking": "scroll", "Scroll of Spirit II": "scroll",
                 "Mithril Bound Trunk": "chest", "Sturdy Locked Chest": "chest", "Waterlogged Crate": "crate",
-                "Bloated Redgill": "bloated", "Big-mouth Clam": "clam", "Golden Pearl": "pearl_gold",
-                "Small Lustrous Pearl": "pearl_white", "Raw Nightfin Snapper": "fish", "Oily Blackmouth": "fish",
+                "Bloated Redgill": "fish_06_fat", "Bloated Rockscale Cod": "fish_04_fat", "Raw Redgill": "fish_06",
+                "52 Pound Redgill": "fish_06", "Raw Sunscale Salmon": "fish_19", "Raw Whitescale Salmon": "fish_20",
+                "Raw Bristle Whisker Catfish": "fish_30", "Firefin Snapper": "head_01", "Raw Glossy Mightfish": "head_03",
+                "103 Pound Mightfish": "head_02", "Darkclaw Lobster": "lobster", "Raw Winter Squid": "squid", "Big-mouth Clam": "clam", "Golden Pearl": "pearl_gold",
+                "Small Lustrous Pearl": "pearl_white", "Raw Nightfin Snapper": "fish_23", "Oily Blackmouth": "head_04",
                 "Stonescale Eel": "eel", "22 Pound Lobster": "lobster", "Clean Fishbones": "bones", "Old Skull": "skull",
                 "Message in a Bottle": "bottle", "Rumsey Rum Black Label": "bottle", "Traveler's Backpack": "bag",
                 "Rusted Engineering Parts": "cog", "Silver Hook": "hook", "Warrior's Shield": "shield",
@@ -1806,7 +1814,7 @@ class CatchArt(unittest.TestCase):
                 "Heavy Shortbow": "bow", "Compact Shotgun": "gun", "Carving Knife": "dagger", "Warrior's Cloak": "cloak"}.items():
             self.assertIn(name, by_name)
             self.assertEqual(by_name[name]["shape"], shape, name)
-        fishy = [it["name"] for it in self.listed if it["shape"] in ("fish", "slim", "bloated", "eel", "squid", "lobster")
+        fishy = [it["name"] for it in self.listed if (it["shape"] in ("fish", "slim", "bloated", "eel", "squid", "lobster") or it["shape"][:5] in ("fish_", "head_"))
                  and __import__("re").search(r"\b(Bar|Ore|Potion|Stone|Leather|Cloth|Vial|Dust)\b", it["name"])]
         self.assertEqual(fishy, [], "drawn as fish")
 
@@ -1848,6 +1856,16 @@ class CatchArt(unittest.TestCase):
                     for kind in (False, "open", "locked"):
                         self.drawn(self.look(new + (sub or 0), kind, cls, sub, slot)[0], "class %s.%s %s" % (cls, sub, slot))
 
+    def test_a_fish_is_painted_after_its_icon(self):
+        fish = [it for it in self.listed if __import__("re").match(r"inv_misc_fish_\d+$", it["icon"]) and it["class"] in (7, 12, 15)
+                and it["shape"] not in ("eel", "squid", "lobster", "slim", "fish")]
+        self.assertGreater(len(fish), 50)
+        for it in fish:
+            self.assertEqual(it["shape"][:7], "fish_" + it["icon"][-2:], it["name"])
+            self.assertEqual(self.look(it["id"], False, it["class"], it["sub"], it["slot"])[1], [1, 1, 1], it["name"] + " keeps its own colours")
+        plain = [it["name"] for it in self.listed if it["from"] == "wowhead" and it["shape"] in ("fish", "slim", "bloated")]
+        self.assertEqual(plain, [], "a fish Wowhead lists with no picture of its own")
+
     def test_mail_and_cloth_are_coloured_by_what_they_are_made_of(self):
         self.assertNotEqual(self.look(9999001, False, 4, 1, "INVTYPE_LEGS")[1], self.look(9999001, False, 4, 3, "INVTYPE_LEGS")[1])
 
@@ -1858,7 +1876,7 @@ class CatchArt(unittest.TestCase):
         self.assertGreater(len(shapes), 40)
         for shape in shapes:
             self.drawn(shape, shape)
-        ids = re.findall(r"\d+", text[text.index("shapes = {"):text.index("tints = {")])
+        ids = re.findall(r"\d+", " ".join(re.findall(r'"([\d ]*)"', text[text.index("shapes = {"):text.index("tints = {")])))
         self.assertEqual(len(ids), len(set(ids)), "an item with two pictures")
 
 

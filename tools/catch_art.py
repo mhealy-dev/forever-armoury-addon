@@ -111,6 +111,19 @@ ICON = [
 ]
 # the fish that have a shape of their own, as Waterline.lua has always drawn them
 SLIM = (13760, 13889, 13758)
+# The fish painted after their icons (tools/waterline_art.py's FISH and FAT): inv_misc_fish_NN is fish_NN, and
+# inv_misc_monsterhead_NN, on a fish, head_NN. A bloated fish is the fat one of its icon.
+PAINTED = ["fish_%02d" % n for n in (1, 2, 3, 4, 5, 6, 8, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 68)] + ["head_%02d" % n for n in (1, 2, 3, 4)]
+FAT = ("fish_02", "fish_04", "fish_06", "fish_08", "fish_20", "fish_24", "fish_27", "fish_30", "fish_31", "head_01", "head_03", "head_04")
+
+
+def painted(icon, shape):
+    """The painted fish an item drawn as `shape` is, by its icon; None when it is no fish or its icon isn't painted."""
+    m = re.match(r"inv_misc_(fish|monsterhead)_(\d+)$", icon)
+    name = m and ("fish_" if m.group(1) == "fish" else "head_") + m.group(2)
+    if shape not in ("fish", "slim", "bloated") or name not in PAINTED:
+        return None
+    return name + "_fat" if shape == "bloated" and name in FAT else name
 
 # ---- colours, by a word of the name; the first that fits. shapes: the pictures it is for ----
 METAL = ("bar", "ore")
@@ -219,10 +232,10 @@ def main():
     def look(it):
         """An item's picture, whether the class rule alone gives it, and its colour's name."""
         id = it["id"]
-        if id in big:
-            return big[id], True, None
-        if id in own_shape:
-            return own_shape[id], True, None
+        own = big.get(id) or own_shape.get(id)
+        if own:
+            fish = painted(it["icon"], own)
+            return fish or own, not fish, None
         rule = by_class(id, it["class"], it["sub"], it["slot"])
         shape = by_item(it["name"], it["icon"], it["class"], it["sub"])
         if shape == "fish":      # a fish keeps the two bodies the class rule gives fish, wherever the game files it
@@ -230,6 +243,9 @@ def main():
         if shape is None and id in held:
             shape = "chest" if held[id] == "locked" else "crate"
         shape = shape or rule
+        fish = painted(it["icon"], shape)
+        if fish:
+            return fish, False, None
         return shape, shape == rule, tint(it["name"], shape)
 
     rows, missing = [], []
@@ -257,7 +273,7 @@ def main():
     shapes, tints = {}, {}
     for id in sorted(wide):
         shape, plain, colour = look(items[id])
-        if not plain and id not in own_shape and id not in big:
+        if not plain:
             shapes.setdefault(shape, []).append(id)
         if colour:
             tints.setdefault(colour, []).append(id)

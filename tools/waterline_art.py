@@ -95,6 +95,151 @@ def ball(x, y, r, n=28):
     return "M" + " L".join("%.3f %.3f" % (x + r * math.cos(i * 2 * math.pi / n), y + r * math.sin(i * 2 * math.pi / n)) for i in range(n)) + " Z "
 
 
+def fish(name, top, belly, fin, eye=(0.95, 0.85, 0.3), form="std", fat=False, spines=False, spots=None, stripes=None,
+         mouth=None, teeth=False, whiskers=False, scales=False):
+    """A fish in its own colours, after its icon in the game: facing right, the back in `top`, the belly in `belly`.
+    form: std, slim, deep, snout (a long pointed head), beak (smooth, the mouth open) or blunt (a great head and mouth).
+    fat: a bloated one."""
+    n = 16
+    w, h = 64 * n, 32 * n
+    k = w / 28.4
+    half = {"std": 4.6, "slim": 3.4, "deep": 5.2, "snout": 3.6, "beak": 4.4, "blunt": 5.0}[form] * (1.3 if fat else 1)
+    half = min(half, 4.6 if spines else 5.3)
+    rise = min(2.2, 6.5 - half)
+    mid = {"blunt": 0.70, "deep": 0.6}.get(form, 0.56)
+    nose = {"blunt": 3.4, "snout": 1.25, "beak": 1.6}.get(form, 2.0)
+    x0, x1, thin = -7.2, 12.4 if form != "blunt" else 11.4, 1.2
+    cy = 1.0 if spines else 0.3
+    at = lambda x, y: (w / 2 + x * k, h / 2 + (y + cy) * k)
+    rgb = lambda c, f=1.0: tuple(max(0, min(255, round(v * 255 * f))) for v in c) + (255,)
+
+    def tall(t):
+        if t < mid:
+            u = (mid - t) / mid
+            return thin + (half - thin) * (1 - u * u)
+        u = (t - mid) / (1 - mid)
+        return half * max(0.0, 1 - u ** nose) ** (1 / nose)
+    ts = [i / 60 for i in range(61)]
+    xs = [x0 + (x1 - x0) * t for t in ts]
+    body = [(x, -tall(t)) for x, t in zip(xs, ts)] + [(x, tall(t) * (1.1 if fat else 1)) for x, t in reversed(list(zip(xs, ts)))]
+    im = Image.new("RGBA", (w, h), rgb(top)[:3] + (0,))
+    d = ImageDraw.Draw(im)
+    poly = lambda pts, c: d.polygon([at(*q) for q in pts], fill=c)
+    # the fins behind the body
+    fc, fd = rgb(fin), rgb(fin, 0.72)
+    poly([(x0 + 0.6, -thin), (-13.2, -5.6), (-11.4, 0), (-13.2, 5.6), (x0 + 0.6, thin)], fc)
+    for a in (-3.4, 0, 3.4):
+        d.line([at(x0, a * 0.2), at(-12.4, a)], fill=fd, width=round(0.3 * k))
+    a, b = (0.24, 0.74) if spines else (0.34, 0.66)
+    span = [t for t in ts if a <= t <= b]
+    if spines:
+        saw = []
+        for i, t in enumerate(span):
+            x = x0 + (x1 - x0) * t
+            up = (3.4 if i % 4 == 0 else 1.0) * (0.55 + 0.45 * (i / len(span)))
+            saw.append((x - (0.9 if i % 4 == 0 else 0), -tall(t) - up + 0.6))
+        poly([(x0 + (x1 - x0) * a, -tall(a) + 0.8)] + saw + [(x0 + (x1 - x0) * b, -tall(b) + 0.8)], fc)
+    else:
+        poly([(x0 + (x1 - x0) * a, -tall(a) + 0.6)] + [(x0 + (x1 - x0) * t - 1.2, -tall(t) - rise * math.sin(math.pi * (t - a) / (b - a)) ** 0.6) for t in span]
+             + [(x0 + (x1 - x0) * b, -tall(b) + 0.6)], fc)
+    low = tall(0.42) * (1.1 if fat else 1)
+    poly([(x0 + (x1 - x0) * 0.5, low - 0.6), (x0 + (x1 - x0) * 0.36, min(low + 2.2, 6.4)), (x0 + (x1 - x0) * 0.3, low - 0.6)], fc)
+    # the body: the back's colour running into the belly's, lit from above
+    mask = Image.new("L", (w, h))
+    ImageDraw.Draw(mask).polygon([at(*q) for q in body], fill=255)
+    skin = Image.new("RGBA", (w, h))
+    for y in range(h):
+        v = ((y - h / 2) / k - cy) / half                    # -1 the back, 1 the belly
+        t = max(0.0, min(1.0, (v + 0.05) / 0.7))
+        lit = 1.1 - 0.2 * max(0.0, min(1.0, (v + 1) / 2))
+        ImageDraw.Draw(skin).line([(0, y), (w, y)], fill=rgb(tuple(p + (q - p) * t for p, q in zip(top, belly)), lit))
+    sd = ImageDraw.Draw(skin)
+    if stripes:
+        for t in (0.26, 0.4, 0.54, 0.68):
+            x = x0 + (x1 - x0) * t
+            sd.line([at(x + 0.8, -half), at(x - 0.6, half * 0.35)], fill=rgb(stripes), width=round(0.8 * k))
+    if spots:
+        for i in range(16):
+            x, y, r = x0 + 2 + (i * 11 % 15), -half * 0.8 + (i * 5 % 9) * half / 7.5, 0.45 + (i % 3) * 0.16
+            sd.ellipse((at(x - r, y - r), at(x + r, y + r)), fill=rgb(spots))
+    if scales:
+        for i in range(5):
+            for j in range(4):
+                x, y = x0 + 3 + i * 2.1 + (j % 2), -half * 0.6 + j * half * 0.42
+                sd.arc((at(x - 1, y - 1), at(x + 1, y + 1)), -70, 70, fill=rgb(top, 0.6), width=round(0.22 * k))
+    hx = x0 + (x1 - x0) * (0.80 if form != "blunt" else 0.74)
+    big = form == "blunt"
+    sd.arc((at(hx - 3.2, -half * 1.1), at(hx - 0.6, half * 1.1)), -62, 62, fill=rgb(top, 0.62), width=round(0.32 * k))     # the gill
+    if mouth:
+        if big:      # a great open mouth, low on the head
+            mx, my, mr = x1 - 2.6, half * 0.36, half * 0.5
+            sd.ellipse((at(mx - mr * 1.2, my - mr), at(mx + mr * 1.5, my + mr * 0.9)), fill=rgb(mouth))
+            if teeth:
+                for i in range(5):
+                    tx = mx - mr + i * mr * 0.55
+                    sd.polygon([at(tx, my - mr * 0.9), at(tx + mr * 0.42, my - mr * 0.9), at(tx + mr * 0.21, my - mr * 0.25)], fill=(250, 248, 236, 255))
+                    sd.polygon([at(tx, my + mr * 0.85), at(tx + mr * 0.42, my + mr * 0.85), at(tx + mr * 0.21, my + mr * 0.3)], fill=(250, 248, 236, 255))
+        else:        # jaws parted at the nose
+            sd.polygon([at(x1 + 0.4, -0.2), at(x1 - 3.4, 0.5), at(x1 + 0.4, 1.9)], fill=rgb(mouth))
+            if teeth:
+                for i in range(4):
+                    tx = x1 - 3 + i * 0.8
+                    sd.polygon([at(tx, 0.3), at(tx + 0.6, 0.2), at(tx + 0.3, 1.0)], fill=(250, 248, 236, 255))
+    else:
+        sd.line([at(x1 - 0.2, 0.6), at(x1 - 2.6, 0.9)], fill=rgb(top, 0.5), width=round(0.28 * k))
+    ex, ey, er = hx + (1.4 if big else 1.2), -half * (0.42 if big else 0.34), 1.5 if big else 1.05
+    sd.ellipse((at(ex - er, ey - er), at(ex + er, ey + er)), fill=(246, 246, 238, 255))
+    sd.ellipse((at(ex - er * 0.74, ey - er * 0.74), at(ex + er * 0.74, ey + er * 0.74)), fill=rgb(eye))
+    sd.ellipse((at(ex - er * 0.36, ey - er * 0.36), at(ex + er * 0.36, ey + er * 0.36)), fill=(16, 16, 22, 255))
+    px = hx - 2.6
+    sd.polygon([at(px, half * 0.15), at(px - 3, half * 0.62), at(px - 0.4, half * 0.5)], fill=fd)                       # the fin at its side
+    im.paste(skin, (0, 0), mask)
+    if whiskers:
+        d = ImageDraw.Draw(im)
+        for dy in (1.6, 3.0):
+            d.line([at(x1 - 1.4, 1.2), at(x1 - 0.2, 1.2 + dy), at(x1 + 1.4, 1.6 + dy)], fill=rgb(top, 0.7), width=round(0.26 * k))
+    # a dark edge round all of it, so that it reads against the water
+    edge = im.getchannel("A").filter(ImageFilter.MaxFilter(2 * round(0.2 * k) + 1))
+    out = Image.new("RGBA", (w, h), rgb(top, 0.34)[:3] + (0,))
+    out.putalpha(edge)
+    out.alpha_composite(im)
+    save(out.resize((64, 32), Image.LANCZOS), name)
+
+
+# The fish by the number of their icon (inv_misc_fish_NN and, for head_NN, inv_misc_monsterhead_NN), in the icon's colours.
+# FAT: the icons a bloated fish has. tools/catch_art.py says which item has which icon.
+PINK = (0.86, 0.34, 0.50)
+FISH = {
+    "fish_01": dict(top=(0.62, 0.74, 0.26), belly=(0.86, 0.93, 0.96), fin=(0.80, 0.82, 0.34), form="snout", mouth=(0.2, 0.22, 0.16), teeth=True, eye=(0.75, 0.85, 0.5)),
+    "fish_02": dict(top=(0.24, 0.55, 0.56), belly=(0.86, 0.94, 0.94), fin=(0.20, 0.46, 0.44), eye=(0.8, 0.9, 0.9)),
+    "fish_03": dict(top=(0.86, 0.72, 0.20), belly=(0.96, 0.90, 0.62), fin=(0.82, 0.50, 0.18), mouth=(0.3, 0.16, 0.1), teeth=True, eye=(0.95, 0.9, 0.5)),
+    "fish_04": dict(top=(0.28, 0.70, 0.50), belly=(0.80, 0.93, 0.86), fin=(0.92, 0.60, 0.20), spines=True, scales=True, eye=(0.5, 0.85, 0.5)),
+    "fish_05": dict(top=(0.56, 0.30, 0.28), belly=(0.86, 0.68, 0.62), fin=(0.44, 0.22, 0.22), spots=(0.90, 0.78, 0.70), mouth=(0.25, 0.1, 0.1), eye=(0.9, 0.6, 0.5)),
+    "fish_06": dict(top=(0.78, 0.30, 0.36), belly=(0.96, 0.82, 0.84), fin=(0.70, 0.22, 0.26), mouth=(0.35, 0.1, 0.14), eye=(0.9, 0.75, 0.75)),
+    "fish_08": dict(top=(0.28, 0.60, 0.82), belly=(0.74, 0.88, 0.94), fin=(0.92, 0.56, 0.46), form="deep", spines=True, eye=(0.9, 0.9, 0.95)),
+    "fish_19": dict(top=(0.76, 0.62, 0.30), belly=(0.92, 0.86, 0.62), fin=(0.90, 0.84, 0.60), spines=True, eye=(0.3, 0.3, 0.6)),
+    "fish_20": dict(top=(0.34, 0.60, 0.86), belly=(0.80, 0.90, 0.96), fin=(0.78, 0.90, 0.96), spines=True, eye=(0.5, 0.8, 0.95)),
+    "fish_21": dict(top=(0.54, 0.40, 0.82), belly=(0.82, 0.78, 0.96), fin=(0.80, 0.78, 0.96), spines=True, eye=(0.8, 0.6, 0.95)),
+    "fish_22": dict(top=(0.80, 0.34, 0.20), belly=(0.94, 0.86, 0.72), fin=(0.62, 0.24, 0.16), form="beak", mouth=(0.2, 0.1, 0.1), eye=(0.95, 0.9, 0.8)),
+    "fish_23": dict(top=(0.20, 0.28, 0.62), belly=(0.92, 0.90, 0.70), fin=(0.16, 0.22, 0.50), form="beak", mouth=(0.1, 0.1, 0.2), eye=(0.9, 0.9, 0.95)),
+    "fish_24": dict(top=(0.24, 0.70, 0.66), belly=(0.92, 0.84, 0.88), fin=(0.18, 0.54, 0.52), form="beak", mouth=(0.1, 0.2, 0.2), eye=(0.95, 0.9, 0.4)),
+    "fish_25": dict(top=(0.46, 0.62, 0.42), belly=(0.76, 0.84, 0.70), fin=(0.34, 0.48, 0.34), form="blunt", mouth=PINK, teeth=True, eye=(0.3, 0.3, 0.2)),
+    "fish_26": dict(top=(0.42, 0.50, 0.78), belly=(0.74, 0.80, 0.92), fin=(0.30, 0.38, 0.62), form="blunt", mouth=(0.16, 0.44, 0.34), teeth=True, eye=(0.3, 0.8, 0.5)),
+    "fish_27": dict(top=(0.76, 0.60, 0.40), belly=(0.92, 0.84, 0.68), fin=(0.60, 0.46, 0.30), form="blunt", mouth=PINK, teeth=True, eye=(0.3, 0.2, 0.2)),
+    "fish_28": dict(top=(0.72, 0.72, 0.50), belly=(0.88, 0.88, 0.74), fin=(0.58, 0.60, 0.42), form="slim", eye=(0.85, 0.85, 0.5)),
+    "fish_30": dict(top=(0.34, 0.56, 0.56), belly=(0.80, 0.88, 0.86), fin=(0.26, 0.44, 0.44), stripes=(0.80, 0.42, 0.42), whiskers=True, eye=(0.9, 0.9, 0.9)),
+    "fish_31": dict(top=(0.62, 0.60, 0.46), belly=(0.90, 0.88, 0.74), fin=(0.48, 0.46, 0.36), form="blunt", mouth=(0.2, 0.18, 0.14), teeth=True, eye=(0.6, 0.85, 0.95)),
+    "fish_32": dict(top=(0.30, 0.46, 0.58), belly=(0.74, 0.84, 0.90), fin=(0.22, 0.34, 0.44), form="blunt", mouth=(0.1, 0.16, 0.2), teeth=True, eye=(0.7, 0.9, 0.95)),
+    "fish_33": dict(top=(0.52, 0.26, 0.32), belly=(0.92, 0.78, 0.72), fin=(0.40, 0.18, 0.24), form="blunt", mouth=(0.2, 0.08, 0.1), teeth=True, eye=(0.75, 0.85, 0.95)),
+    "fish_68": dict(top=(0.96, 0.70, 0.14), belly=(0.98, 0.88, 0.48), fin=(0.34, 0.60, 0.86), form="deep", eye=(0.3, 0.3, 0.5)),
+    "head_01": dict(top=(0.92, 0.76, 0.16), belly=(0.96, 0.88, 0.50), fin=(0.86, 0.26, 0.16), form="blunt", stripes=(0.86, 0.26, 0.16), mouth=(0.3, 0.1, 0.08), teeth=True, eye=(0.2, 0.3, 0.9)),
+    "head_02": dict(top=(0.14, 0.50, 0.72), belly=(0.36, 0.76, 0.80), fin=(0.10, 0.32, 0.56), form="blunt", stripes=(0.08, 0.30, 0.52), mouth=(0.06, 0.14, 0.26), teeth=True, eye=(0.8, 0.2, 0.6)),
+    "head_03": dict(top=(0.30, 0.76, 0.40), belly=(0.62, 0.90, 0.56), fin=(0.18, 0.52, 0.30), form="blunt", stripes=(0.16, 0.52, 0.30), mouth=(0.08, 0.24, 0.14), teeth=True, eye=(0.2, 0.6, 0.85)),
+    "head_04": dict(top=(0.40, 0.30, 0.62), belly=(0.62, 0.54, 0.80), fin=(0.28, 0.20, 0.46), form="blunt", stripes=(0.26, 0.18, 0.44), mouth=(0.12, 0.08, 0.2), teeth=True, eye=(0.5, 0.7, 0.2)),
+}
+FAT = ("fish_02", "fish_04", "fish_06", "fish_08", "fish_20", "fish_24", "fish_27", "fish_30", "fish_31", "head_01", "head_03", "head_04")
+
+
 def things():
     """What comes out of the water that never swam, each as itself: white, for the addon to colour. Waterline.lua's Looks
     says which item is which. The small ones are as wide as they are high; a weapon, a bar and a scroll lie on their side."""
@@ -460,6 +605,10 @@ def main():
         pearl(name, *colours)
     shape("crate", "M-8 -6 L8 -6 L8 6 L-8 6 Z", marks=((-8, -2, 8, -2), (-8, 2, 8, 2), (-5, -6, -5, 6), (5, -6, 5, 6)))
     things()
+    for name, look in FISH.items():
+        fish(name, **look)
+        if name in FAT:
+            fish(name + "_fat", fat=True, **look)
     shape("drop", "M0 -7 C4 -1 5 1 5 3 C5 5.8 2.8 7 0 7 C-2.8 7 -5 5.8 -5 3 C-5 1 -4 -1 0 -7 Z")
     bobber()
     disc("disc", 30)
